@@ -1,8 +1,8 @@
-name: KM Ardour Mac build preparation
+name: KM Ardour Intel dependency retrieval
 
 on:
   push:
-    branches: [km/macos-custom]
+    branches: [km/intel-stack-check]
     paths:
       - .github/workflows/km-macos-build-probe.yml
   workflow_dispatch:
@@ -17,12 +17,12 @@ concurrency:
 jobs:
   prepare:
     if: github.repository == 'km999metz/KM-Ardour'
-    # The macos-15 arm64 pool could not allocate a runner. Try the other
-    # supported Apple Silicon image without restarting the full build queue.
-    runs-on: macos-26
+    # Retrieve and review dependency sources on a separate Intel runner.
+    # This workflow does not compile or execute the retrieved dependency stack.
+    runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
-      - name: Verify Apple Silicon build environment
+      - name: Verify Intel build environment
         shell: bash
         run: |
           set -euo pipefail
@@ -36,7 +36,7 @@ jobs:
             git --version
             df -h "$RUNNER_TEMP"
           } | tee "$RUNNER_TEMP/km-build-preparation/environment.txt"
-          test "$(uname -m)" = arm64
+          test "$(uname -m)" = x86_64
 
       - name: Retrieve official pinned dependency build tools for review
         shell: bash
