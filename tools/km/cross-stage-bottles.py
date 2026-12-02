@@ -91,6 +91,19 @@ def documentation_only(path, keg):
     return len(parts) >= 2 and parts[0] == "share" and parts[1] in DOCUMENTATION_DIRS
 
 
+def java_class_data(path):
+    """Disambiguate Java data from fat Mach-O without running target code."""
+    if path.suffix != ".class":
+        return False
+    with path.open("rb") as source:
+        if source.read(4) != b"\xca\xfe\xba\xbe":
+            return False
+    description = subprocess.check_output(
+        ["/usr/bin/file", "-b", "--", str(path)], text=True,
+        env={**os.environ, "LC_ALL": "C"})
+    return description.startswith("compiled Java class data")
+
+
 def extract_bottle(name, archive, prefix):
     cellar = prefix / "Cellar"
     links = []
@@ -139,6 +152,11 @@ def extract_bottle(name, archive, prefix):
 
 
 def relocate(path):
+    # Some gettext helper data also lives outside share/doc. Require the .class
+    # suffix, shared magic and the host inspector's Java identification; every
+    # other file still goes through the strict Mach-O parser below.
+    if java_class_data(path):
+        return 0, 0
     info = bundle.macho_info(path)
     if info:
         if bundle.ARM64 not in info["architectures"]:
