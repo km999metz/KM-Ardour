@@ -1,8 +1,24 @@
 #!/bin/bash
-# Assemble, relocate, verify, sign and smoke-test a self-contained Apple Silicon app.
+# Assemble, relocate, verify and sign a self-contained Apple Silicon app.
+# Native builds also require runtime smoke tests; explicit Intel cross builds
+# record those tests as not run and produce a candidate for testing on arm64.
 set -euo pipefail
 test "$(uname -s)" = Darwin
-test "$(uname -m)" = arm64
+KM_HOST_ARCH="$(uname -m)"
+KM_CROSS_BUILD="${KM_CROSS_BUILD:-0}"
+case "$KM_CROSS_BUILD" in
+  0)
+    test "$KM_HOST_ARCH" = arm64
+    KM_DEPENDENCY_ROOT="$(brew --prefix)"
+    ;;
+  1)
+    test "$KM_HOST_ARCH" = x86_64
+    test "${KM_STACK_PREFIX:-}" = /tmp/km-arm64
+    test -d "$KM_STACK_PREFIX/lib"
+    KM_DEPENDENCY_ROOT="$KM_STACK_PREFIX"
+    ;;
+  *) printf 'KM_CROSS_BUILD must be 0 or 1.\n' >&2; exit 1 ;;
+esac
 
 KM_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$KM_ROOT"
@@ -13,9 +29,18 @@ KM_DELIVERY="$KM_STAGE/KM-Ardour"
 KM_BUNDLE="$KM_DELIVERY/KM Ardour.app"
 KM_REVISION="$(git rev-parse HEAD)"
 KM_BUILD_NUMBER="${GITHUB_RUN_NUMBER:-0}"
-KM_BREW_PREFIX="$(brew --prefix)"
 mkdir -p "$KM_LOG_DIR" "$KM_DIST_DIR" "$KM_DELIVERY"
+# gettext is a build tool and must run on the host, including in cross mode.
 export PATH="$(brew --prefix gettext)/bin:$PATH"
+
+KM_SOURCE_EXECUTABLE="$(
+  cd tools/osx_packaging
+  . ../define_versions.sh
+  printf '%s' "$KM_ROOT/build/gtk2_ardour/ardour-$release_version"
+)"
+# lipo inspects the file without executing it. Fail before packaging any Intel
+# executable under the Apple Silicon archive name.
+/usr/bin/lipo -verify_arch arm64 "$KM_SOURCE_EXECUTABLE"
 
 python3 tools/km/branding.py prepare
 python3 ./waf i18n 2>&1 | tee "$KM_LOG_DIR/translations.log"
@@ -23,17 +48,19 @@ python3 ./waf i18n 2>&1 | tee "$KM_LOG_DIR/translations.log"
   cd tools/osx_packaging
   # Add optional components below with bounded HTTPS downloads and a manifest.
   # The upstream default remains unchanged for other users of osx_build.
-  bash ./osx_build --public --stack "$KM_BREW_PREFIX" --nostrip \
+  bash ./osx_build --public --stack "$KM_DEPENDENCY_ROOT" --nostrip \
     --bundle-only --no-extra-downloads
 ) 2>&1 | tee "$KM_LOG_DIR/upstream-packaging.log"
 
 python3 tools/km/branding.py finish tools/osx_packaging/Ardour/Ardour9.app \
   "$KM_BUNDLE" --revision "$KM_REVISION" --build-number "$KM_BUILD_NUMBER"
 
-python3 - "$KM_ROOT" "$KM_BUNDLE" <<'PY'
+python3 - "$KM_ROOT" "$KM_BUNDLE" "$KM_CROSS_BUILD" "$KM_HOST_ARCH" <<'PY'
 import json, plistlib, shutil, sys
 from pathlib import Path
-root, bundle = map(Path, sys.argv[1:])
+root, bundle = map(Path, sys.argv[1:3])
+cross_build = sys.argv[3] == '1'
+host_architecture = sys.argv[4]
 contents = bundle / 'Contents'
 plist = contents / 'Info.plist'
 with plist.open('rb') as stream:
@@ -63,6 +90,8 @@ exec "$KM_CONTENTS/lib/''' + name + '''" "$@"
 metadata_file = contents / 'Resources/km-build.json'
 metadata = json.loads(metadata_file.read_text())
 metadata.update({'minimum_macos': '15.0', 'architecture': 'arm64',
+                 'host_architecture': host_architecture,
+                 'cross_compiled': cross_build, 'runtime_tested': False,
                  'signature': 'ad-hoc', 'notarized': False, 'gui_tested': False,
                  'hardware_audio_tested': False, 'third_party_plugins_tested': False})
 metadata_file.write_text(json.dumps(metadata, indent=2) + '\n')
@@ -75,18 +104,48 @@ python3 tools/km/bundle-macos-extras.py "$KM_BUNDLE" \
 # Upstream packaging handles its usual dependencies. This completes @rpath and
 # Homebrew keg relocation, then rejects every remaining non-Apple external link.
 python3 tools/km/verify-macos-bundle.py "$KM_BUNDLE" --repair \
-  --dependency-root "$KM_BREW_PREFIX" --source-build "$KM_ROOT/build" \
+  --dependency-root "$KM_DEPENDENCY_ROOT" --source-build "$KM_ROOT/build" \
   --require-ardour --report "$KM_LOG_DIR/bundle-verification.json"
 
-python3 - "$KM_ROOT" "$KM_BUNDLE" "$KM_LOG_DIR" "$KM_DELIVERY" <<'PY'
+python3 - "$KM_ROOT" "$KM_BUNDLE" "$KM_LOG_DIR" "$KM_DELIVERY" "$KM_CROSS_BUILD" <<'PY'
 import importlib.util, json, os, plistlib, subprocess, sys, tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
-root, app, logs, delivery = map(Path, sys.argv[1:])
+root, app, logs, delivery = map(Path, sys.argv[1:5])
+cross_build = sys.argv[5] == '1'
 spec = importlib.util.spec_from_file_location('km_bundle', root / 'tools/km/verify-macos-bundle.py')
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 bundle = module.Bundle(app)
+resource_audit = None
+if cross_build:
+    # A valid Mach-O dependency graph does not prove that compiled-in data paths
+    # were relocated. Reject build paths in active text configuration and record
+    # remaining binary strings for review; they may be fallback paths or debug
+    # information. The fonts.conf default is explicitly overridden by the app.
+    prefixes = (b'/tmp/km-arm64', b'/opt/homebrew')
+    resource_audit = {'configuration_paths': [], 'binary_prefix_strings': [],
+                      'runtime_fallbacks_tested': False}
+    active_suffixes = {'.conf', '.rc', '.ini', '.xml', '.plist', '.ttl', '.json',
+                       '.sh', '.cfg', '.config', '.menus'}
+    active_names = {'system_config', 'default_ui_config'}
+    for path in sorted(app.rglob('*')):
+        if path.is_symlink() or not path.is_file():
+            continue
+        info = module.macho_info(path)
+        active_config = (path.suffix in active_suffixes or path.name in active_names
+                         or path.parent == app / 'Contents/MacOS')
+        if not info and not active_config:
+            continue
+        data = path.read_bytes()
+        found = [prefix.decode() for prefix in prefixes if prefix in data]
+        if found:
+            key = 'binary_prefix_strings' if info else 'configuration_paths'
+            resource_audit[key].append({'file': str(path.relative_to(app)), 'prefixes': found})
+    (logs / 'cross-resource-path-audit.json').write_text(json.dumps(resource_audit, indent=2) + '\n')
+    if resource_audit['configuration_paths']:
+        raise RuntimeError('Cross-build paths remain in packaged configuration: ' +
+                           json.dumps(resource_audit['configuration_paths']))
 for path, _ in sorted(bundle.images(), key=lambda item: len(item[0].parts), reverse=True):
     subprocess.run(['codesign', '--force', '--sign', '-', '--timestamp=none', str(path)], check=True)
 for nested in sorted(app.rglob('*.app'), key=lambda path: len(path.parts), reverse=True):
@@ -113,19 +172,24 @@ def check(name, command, timeout=60):
         raise RuntimeError(name + ' failed:\n' + result.stdout[-4000:])
     return result.stdout
 
-version = check('app-version', [bundle.main, '--version'])
-if '9.10' not in version:
-    raise RuntimeError('The packaged app did not report the expected Ardour version')
-with tempfile.TemporaryDirectory(prefix='km-audio-smoke-') as temporary:
-    session = Path(temporary) / 'SmokeSession'
-    helper = app / 'Contents/MacOS/kmardour9-new_empty_session'
-    if not helper.is_file():
-        raise RuntimeError('The packaged session creation utility is missing')
-    check('dummy-session', [helper, '-s', '48000', session, 'SmokeSession'], timeout=90)
-    state = ET.parse(session / 'SmokeSession.ardour').getroot()
-    if state.tag != 'Session' or state.get('sample-rate') != '48000':
-        raise RuntimeError('Dummy backend did not create the expected usable session')
-    checks['dummy-session']['session_xml_valid'] = True
+helper = app / 'Contents/MacOS/kmardour9-new_empty_session'
+if not helper.is_file() or not os.access(helper, os.X_OK):
+    raise RuntimeError('The packaged session creation utility is missing or not executable')
+if cross_build:
+    for name in ('app-version', 'dummy-session'):
+        checks[name] = {'status': 'not_run', 'passed': None,
+                        'reason': 'arm64 executable cannot run on the x86_64 build host'}
+else:
+    version = check('app-version', [bundle.main, '--version'])
+    if '9.10' not in version:
+        raise RuntimeError('The packaged app did not report the expected Ardour version')
+    with tempfile.TemporaryDirectory(prefix='km-audio-smoke-') as temporary:
+        session = Path(temporary) / 'SmokeSession'
+        check('dummy-session', [helper, '-s', '48000', session, 'SmokeSession'], timeout=90)
+        state = ET.parse(session / 'SmokeSession.ardour').getroot()
+        if state.tag != 'Session' or state.get('sample-rate') != '48000':
+            raise RuntimeError('Dummy backend did not create the expected usable session')
+        checks['dummy-session']['session_xml_valid'] = True
 
 verification = bundle.verify(require_ardour=True)
 if not verification['passed']:
@@ -134,6 +198,13 @@ metadata_file = app / 'Contents/Resources/km-build.json'
 metadata = json.loads(metadata_file.read_text())
 metadata['automated_checks'] = checks
 metadata['self_contained_dependencies_verified'] = True
+metadata['signature_verified'] = True
+metadata['runtime_tested'] = not cross_build
+if resource_audit is not None:
+    metadata['cross_build_resource_path_audit'] = {
+        'configuration_staging_paths_found': len(resource_audit['configuration_paths']),
+        'compiled_images_with_prefix_strings': len(resource_audit['binary_prefix_strings']),
+        'runtime_fallbacks_tested': False}
 metadata_file.write_text(json.dumps(metadata, indent=2) + '\n')
 (logs / 'smoke-tests.json').write_text(json.dumps(checks, indent=2) + '\n')
 components = json.loads((app / 'Contents/Resources/km-optional-components.json').read_text())
@@ -143,11 +214,19 @@ notes = ['KM Ardour — Apple Silicon test build', '',
          'It uses its own name and preferences and can coexist with standard Ardour.',
          'Source: https://github.com/km999metz/KM-Ardour', '',
          'This app has an ad-hoc signature; it has not been notarized by Apple.',
-         'If macOS requests approval, use System Settings > Privacy & Security.', '',
-         'Automated checks: arm64 libraries, self-contained dependencies, app version,',
-         'and creating a 48 kHz session with the dummy audio backend passed.',
-         'Interactive GUI, real audio hardware, trackpad gestures and third-party',
-         'plug-in windows still need testing on a Mac.', '']
+         'If macOS requests approval, use System Settings > Privacy & Security.', '']
+if cross_build:
+    notes += ['This is a cross-compiled candidate built on an Intel Mac for Apple Silicon.',
+              'Static checks passed: arm64 libraries, self-contained dependencies,',
+              'required resources, bundle symlinks and the ad-hoc code signature.',
+              'Runtime tests were NOT RUN: launching the app and creating a dummy',
+              'audio session require an Apple Silicon Mac.',
+              'This build has not yet been shown to launch or play audio.', '']
+else:
+    notes += ['Automated checks: arm64 libraries, self-contained dependencies, app version,',
+              'and creating a 48 kHz session with the dummy audio backend passed.', '']
+notes += ['Interactive GUI, real audio hardware, trackpad gestures and third-party',
+          'plug-in windows still need testing on a Mac.', '']
 if missing:
     notes += ['Optional components not included in this build:']
     notes += ['- ' + entry['name'] + ': ' + entry['reason'] for entry in missing]
@@ -165,4 +244,8 @@ test ! -e "$KM_ARCHIVE"
   cd "$KM_DIST_DIR"
   shasum -a 256 KM-Ardour-macOS-arm64.zip > KM-Ardour-macOS-arm64.zip.sha256
 )
-printf 'Verified test build: %s\n' "$KM_ARCHIVE"
+if test "$KM_CROSS_BUILD" = 1; then
+  printf 'Statically checked cross-compiled test candidate: %s\n' "$KM_ARCHIVE"
+else
+  printf 'Verified test build: %s\n' "$KM_ARCHIVE"
+fi

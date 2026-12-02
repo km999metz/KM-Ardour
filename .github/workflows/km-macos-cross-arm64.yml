@@ -1,0 +1,98 @@
+name: KM Ardour Apple Silicon cross build
+
+on:
+  push:
+    branches: [km/macos-cross-arm64]
+    paths:
+      - .github/workflows/km-macos-cross-arm64.yml
+      - tools/km/**
+      - tools/osx_packaging/**
+      - gtk2_ardour/**
+      - libs/**
+      - wscript
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: km-cross-arm64-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compile:
+    if: github.repository == 'km999metz/KM-Ardour'
+    runs-on: macos-15-intel
+    timeout-minutes: 180
+    env:
+      KM_PROGRAM_NAME: KM Ardour
+      KM_CROSS_BUILD: '1'
+      KM_STACK_PREFIX: /tmp/km-arm64
+      KM_BOTTLE_CACHE: ${{ runner.temp }}/km-arm64-bottle-cache
+    steps:
+      - name: Check out the source and version tags
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Prepare custom branding
+        run: python3 tools/km/branding.py prepare
+
+      - name: Restore checksum-addressed target downloads
+        id: bottles
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/km-arm64-bottle-cache
+          key: km-arm64-bottles-${{ hashFiles('tools/km/cross-arm64-bottles.json') }}
+
+      - name: Restore partial cross compilation
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: build
+          key: km-cross-arm64-${{ hashFiles('tools/km/cross-arm64-bottles.json', 'tools/km/cross-compile-arm64.sh', 'tools/km/cross-stage-bottles.py') }}-${{ github.sha }}-${{ github.run_attempt }}
+          restore-keys: |
+            km-cross-arm64-${{ hashFiles('tools/km/cross-arm64-bottles.json', 'tools/km/cross-compile-arm64.sh', 'tools/km/cross-stage-bottles.py') }}-
+
+      - name: Stage verified target libraries and compile arm64
+        run: bash tools/km/cross-compile-arm64.sh
+
+      - name: Save verified bottle downloads
+        if: always() && steps.bottles.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/km-arm64-bottle-cache
+          key: km-arm64-bottles-${{ hashFiles('tools/km/cross-arm64-bottles.json') }}
+
+      - name: Save partial compilation
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: build
+          key: km-cross-arm64-${{ hashFiles('tools/km/cross-arm64-bottles.json', 'tools/km/cross-compile-arm64.sh', 'tools/km/cross-stage-bottles.py') }}-${{ github.sha }}-${{ github.run_attempt }}
+
+      - name: Package and verify the arm64 candidate
+        run: bash tools/km/package-macos.sh
+
+      - name: Upload the packaged candidate
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: KM-Ardour-macOS-arm64
+          path: |
+            dist/KM-Ardour-macOS-arm64.zip
+            dist/KM-Ardour-macOS-arm64.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload build diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: km-cross-arm64-build-logs
+          path: |
+            km-build-logs
+            build/config.log
+          retention-days: 7
+          if-no-files-found: warn

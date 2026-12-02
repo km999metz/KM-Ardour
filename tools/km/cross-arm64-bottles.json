@@ -1,0 +1,954 @@
+{
+  "schema": 1,
+  "source": "https://formulae.brew.sh/api/formula/",
+  "target_tag": "arm64_sequoia",
+  "minimum_macos": "15.0",
+  "roots": [
+    "boost",
+    "glibmm@2.66",
+    "pangomm@2.46",
+    "cairomm@1.14",
+    "libsigc++@2",
+    "glib",
+    "pango",
+    "cairo",
+    "gettext",
+    "libpng",
+    "jpeg-turbo",
+    "fontconfig",
+    "libsndfile",
+    "libsamplerate",
+    "liblo",
+    "taglib",
+    "vamp-plugin-sdk",
+    "rubberband",
+    "aubio",
+    "fftw",
+    "flac",
+    "libogg",
+    "libusb",
+    "lilv",
+    "lv2",
+    "serd",
+    "sord",
+    "sratom",
+    "libarchive",
+    "libxml2",
+    "curl",
+    "lrdf",
+    "readline"
+  ],
+  "formulae": {
+    "aubio": {
+      "version": "0.4.9",
+      "revision": 4,
+      "tag": "arm64_sequoia",
+      "cellar": "/opt/homebrew/Cellar",
+      "sha256": "b9bbe3be57a540aed82157cb8332378f589ee49ff8fee62d224c52e0668ff971",
+      "url": "https://ghcr.io/v2/homebrew/core/aubio/blobs/sha256:b9bbe3be57a540aed82157cb8332378f589ee49ff8fee62d224c52e0668ff971",
+      "dependencies": [
+        "libsndfile",
+        "numpy",
+        "python@3.15"
+      ]
+    },
+    "boost": {
+      "version": "1.92.0",
+      "revision": 1,
+      "tag": "arm64_sequoia",
+      "cellar": "/opt/homebrew/Cellar",
+      "sha256": "bc88ce997d845e2aac0a1cebc6c89447ae4c31489064f000744fa5c3683c48a6",
+      "url": "https://ghcr.io/v2/homebrew/core/boost/blobs/sha256:bc88ce997d845e2aac0a1cebc6c89447ae4c31489064f000744fa5c3683c48a6",
+      "dependencies": [
+        "icu4c@79",
+        "xz",
+        "zstd"
+      ]
+    },
+    "brotli": {
+      "version": "1.2.1",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "7b92f3978056e44ac3f4bb6f5fc1ec31278a6b5972706236e8988e7c255cb3d4",
+      "url": "https://ghcr.io/v2/homebrew/core/brotli/blobs/sha256:7b92f3978056e44ac3f4bb6f5fc1ec31278a6b5972706236e8988e7c255cb3d4",
+      "dependencies": []
+    },
+    "ca-certificates": {
+      "version": "2026-11-05",
+      "revision": 0,
+      "tag": "all",
+      "cellar": ":any_skip_relocation",
+      "sha256": "8a5a35e1a3223e6bc6ca7c853e0ac3d2568de2cc329b61688682bdf57165dab9",
+      "url": "https://ghcr.io/v2/homebrew/core/ca-certificates/blobs/sha256:8a5a35e1a3223e6bc6ca7c853e0ac3d2568de2cc329b61688682bdf57165dab9",
+      "dependencies": []
+    },
+    "cairo": {
+      "version": "1.18.6",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "2eb1ea8f47088a4bddf68c052eef3ef5e52a5bc1369118d432db6bea2e363853",
+      "url": "https://ghcr.io/v2/homebrew/core/cairo/blobs/sha256:2eb1ea8f47088a4bddf68c052eef3ef5e52a5bc1369118d432db6bea2e363853",
+      "dependencies": [
+        "fontconfig",
+        "freetype",
+        "glib",
+        "libpng",
+        "libx11",
+        "libxcb",
+        "libxext",
+        "libxrender",
+        "lzo",
+        "pixman",
+        "gettext"
+      ]
+    },
+    "cairomm@1.14": {
+      "version": "1.14.6",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "e33f2d072d63f550e21c87789221905a84f4d9437719edf3120723dd63dc7a3f",
+      "url": "https://ghcr.io/v2/homebrew/core/cairomm/1.14/blobs/sha256:e33f2d072d63f550e21c87789221905a84f4d9437719edf3120723dd63dc7a3f",
+      "dependencies": [
+        "cairo",
+        "libpng",
+        "libsigc++@2"
+      ]
+    },
+    "curl": {
+      "version": "8.23.0",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "d0245613b94f81fbb069090f4310a6a0c71830a3bf6b3f14ebef30c6ae49b957",
+      "url": "https://ghcr.io/v2/homebrew/core/curl/blobs/sha256:d0245613b94f81fbb069090f4310a6a0c71830a3bf6b3f14ebef30c6ae49b957",
+      "dependencies": [
+        "brotli",
+        "libnghttp2",
+        "libnghttp3",
+        "libngtcp2",
+        "libpsl",
+        "libssh2",
+        "openssl@4",
+        "zstd"
+      ]
+    },
+    "fftw": {
+      "version": "3.3.11",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "7aa76fc0dc0dd1b8941fb7361283bcd229df8a13628b9650507a910087138cf2",
+      "url": "https://ghcr.io/v2/homebrew/core/fftw/blobs/sha256:7aa76fc0dc0dd1b8941fb7361283bcd229df8a13628b9650507a910087138cf2",
+      "dependencies": [
+        "libomp"
+      ]
+    },
+    "flac": {
+      "version": "1.5.0",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "c9698bcebe8e99ab84adf49a347cad5a9f122c45b80622a9fe2acbaeab902545",
+      "url": "https://ghcr.io/v2/homebrew/core/flac/blobs/sha256:c9698bcebe8e99ab84adf49a347cad5a9f122c45b80622a9fe2acbaeab902545",
+      "dependencies": [
+        "libogg"
+      ]
+    },
+    "fontconfig": {
+      "version": "2.18.4",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": "/opt/homebrew/Cellar",
+      "sha256": "cec32d9ebf57d27a1c7e7b306d6fa3fdbbaeccfeec06d14ab5a6d46662b1820b",
+      "url": "https://ghcr.io/v2/homebrew/core/fontconfig/blobs/sha256:cec32d9ebf57d27a1c7e7b306d6fa3fdbbaeccfeec06d14ab5a6d46662b1820b",
+      "dependencies": [
+        "freetype",
+        "gettext"
+      ]
+    },
+    "freetype": {
+      "version": "2.15.0",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "74ee3577ff475f019e379070f89dca205e9d90742fe18623722ea455482a4d05",
+      "url": "https://ghcr.io/v2/homebrew/core/freetype/blobs/sha256:74ee3577ff475f019e379070f89dca205e9d90742fe18623722ea455482a4d05",
+      "dependencies": [
+        "brotli",
+        "libpng"
+      ]
+    },
+    "fribidi": {
+      "version": "1.0.18",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "a6b2601a1cfa7c14ecc0b98a2018a5ec1b11a8ca939918442b770964abf601ca",
+      "url": "https://ghcr.io/v2/homebrew/core/fribidi/blobs/sha256:a6b2601a1cfa7c14ecc0b98a2018a5ec1b11a8ca939918442b770964abf601ca",
+      "dependencies": []
+    },
+    "gcc": {
+      "version": "16.2.0",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": "/opt/homebrew/Cellar",
+      "sha256": "8c57a4e5c65c93b90b280e3e761833f946b5a7d186f2067d239af44b71c5a577",
+      "url": "https://ghcr.io/v2/homebrew/core/gcc/blobs/sha256:8c57a4e5c65c93b90b280e3e761833f946b5a7d186f2067d239af44b71c5a577",
+      "dependencies": [
+        "gmp",
+        "isl",
+        "libmpc",
+        "mpfr",
+        "zstd"
+      ]
+    },
+    "gettext": {
+      "version": "1.0",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": "/opt/homebrew/Cellar",
+      "sha256": "98a116d35792ccd730360ffc8c0d8fc5799b2282b96bb7696192c573f064a331",
+      "url": "https://ghcr.io/v2/homebrew/core/gettext/blobs/sha256:98a116d35792ccd730360ffc8c0d8fc5799b2282b96bb7696192c573f064a331",
+      "dependencies": [
+        "json-c",
+        "libunistring"
+      ]
+    },
+    "glib": {
+      "version": "2.90.2",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": "/opt/homebrew/Cellar",
+      "sha256": "dd40f39cd7e7f58755022628bd75ff0a38fc18b92090339a99251f006cec2c15",
+      "url": "https://ghcr.io/v2/homebrew/core/glib/blobs/sha256:dd40f39cd7e7f58755022628bd75ff0a38fc18b92090339a99251f006cec2c15",
+      "dependencies": [
+        "pcre2",
+        "gettext"
+      ]
+    },
+    "glibmm@2.66": {
+      "version": "2.66.10",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "bce012b3a12e40f864a36c45d90cf6adbc6c344855c8d62cd7b49f2394a0be01",
+      "url": "https://ghcr.io/v2/homebrew/core/glibmm/2.66/blobs/sha256:bce012b3a12e40f864a36c45d90cf6adbc6c344855c8d62cd7b49f2394a0be01",
+      "dependencies": [
+        "glib",
+        "libsigc++@2"
+      ]
+    },
+    "gmp": {
+      "version": "6.3.0",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "b30bf31c50c294e0981d2a7cb4c149e9c43f50f3cf4f7f552c3dcf9da66b95b5",
+      "url": "https://ghcr.io/v2/homebrew/core/gmp/blobs/sha256:b30bf31c50c294e0981d2a7cb4c149e9c43f50f3cf4f7f552c3dcf9da66b95b5",
+      "dependencies": []
+    },
+    "graphite2": {
+      "version": "1.3.15",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "bcbf8282acc59c6ed6a0c9a7cf076935735c21de1495bb4e22c3d6bf32f31ee0",
+      "url": "https://ghcr.io/v2/homebrew/core/graphite2/blobs/sha256:bcbf8282acc59c6ed6a0c9a7cf076935735c21de1495bb4e22c3d6bf32f31ee0",
+      "dependencies": []
+    },
+    "harfbuzz": {
+      "version": "15.2.0",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "2ff0502456c4f74bed13cba420f13e25e4ddf511f91259958eeda940df48475e",
+      "url": "https://ghcr.io/v2/homebrew/core/harfbuzz/blobs/sha256:2ff0502456c4f74bed13cba420f13e25e4ddf511f91259958eeda940df48475e",
+      "dependencies": [
+        "cairo",
+        "freetype",
+        "glib",
+        "graphite2",
+        "icu4c@79",
+        "libpng"
+      ]
+    },
+    "icu4c@79": {
+      "version": "79.1",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "7d05da26db392a008abe89706adcf8b089e08d3431535ac95a5c984ceda88153",
+      "url": "https://ghcr.io/v2/homebrew/core/icu4c/79/blobs/sha256:7d05da26db392a008abe89706adcf8b089e08d3431535ac95a5c984ceda88153",
+      "dependencies": []
+    },
+    "isl": {
+      "version": "0.28",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "a0b9da629db115bc15e5762887c455fdb13ac0a8028f20ee2639eae1f578c762",
+      "url": "https://ghcr.io/v2/homebrew/core/isl/blobs/sha256:a0b9da629db115bc15e5762887c455fdb13ac0a8028f20ee2639eae1f578c762",
+      "dependencies": [
+        "gmp"
+      ]
+    },
+    "jpeg-turbo": {
+      "version": "3.2.1",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "802413c7772789ae8c9d0444042e9a766bcff1beae3919ea5716022aa9dafce7",
+      "url": "https://ghcr.io/v2/homebrew/core/jpeg-turbo/blobs/sha256:802413c7772789ae8c9d0444042e9a766bcff1beae3919ea5716022aa9dafce7",
+      "dependencies": []
+    },
+    "json-c": {
+      "version": "0.19",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "5624048dbb067f1a6d3784081029c3d738edeefd57188ce6724bb93d01aa53aa",
+      "url": "https://ghcr.io/v2/homebrew/core/json-c/blobs/sha256:5624048dbb067f1a6d3784081029c3d738edeefd57188ce6724bb93d01aa53aa",
+      "dependencies": []
+    },
+    "lame": {
+      "version": "4.0",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "552d24d56ff0d3255e9a3519a368d0ce45de86b5b2967b338209c1a22cd12969",
+      "url": "https://ghcr.io/v2/homebrew/core/lame/blobs/sha256:552d24d56ff0d3255e9a3519a368d0ce45de86b5b2967b338209c1a22cd12969",
+      "dependencies": [
+        "mpg123"
+      ]
+    },
+    "libarchive": {
+      "version": "3.8.11",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "93fd0ff4cb92c465817383520120baae8d404fb1c97e7bd1c48ed2d23687ab4e",
+      "url": "https://ghcr.io/v2/homebrew/core/libarchive/blobs/sha256:93fd0ff4cb92c465817383520120baae8d404fb1c97e7bd1c48ed2d23687ab4e",
+      "dependencies": [
+        "libb2",
+        "lz4",
+        "xz",
+        "zstd"
+      ]
+    },
+    "libb2": {
+      "version": "0.98.1",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "cc4304b760722128b914944f85788795f1f02de3072d1fd8e921b836b508776f",
+      "url": "https://ghcr.io/v2/homebrew/core/libb2/blobs/sha256:cc4304b760722128b914944f85788795f1f02de3072d1fd8e921b836b508776f",
+      "dependencies": []
+    },
+    "libdatrie": {
+      "version": "0.2.14",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "59dcf66f922dd1edaa379fb0ef30034585a7a1760ad0887c95afc0ff00ea667c",
+      "url": "https://ghcr.io/v2/homebrew/core/libdatrie/blobs/sha256:59dcf66f922dd1edaa379fb0ef30034585a7a1760ad0887c95afc0ff00ea667c",
+      "dependencies": []
+    },
+    "liblo": {
+      "version": "0.36",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "0ecd70af8934a06beeefe747b9e3ef582c94ea9614755e50ae3e56b6378ef0b7",
+      "url": "https://ghcr.io/v2/homebrew/core/liblo/blobs/sha256:0ecd70af8934a06beeefe747b9e3ef582c94ea9614755e50ae3e56b6378ef0b7",
+      "dependencies": []
+    },
+    "libmpc": {
+      "version": "1.4.1",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "e7723a06cf55d69322ada010ad25c6b34627674729e41d89f2526edfa7ba6995",
+      "url": "https://ghcr.io/v2/homebrew/core/libmpc/blobs/sha256:e7723a06cf55d69322ada010ad25c6b34627674729e41d89f2526edfa7ba6995",
+      "dependencies": [
+        "gmp",
+        "mpfr"
+      ]
+    },
+    "libnghttp2": {
+      "version": "1.71.0",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "88d1ab4c79c450318c8e65a3070578a533a11eff7dad6d3a4b79c580b0fbe6bb",
+      "url": "https://ghcr.io/v2/homebrew/core/libnghttp2/blobs/sha256:88d1ab4c79c450318c8e65a3070578a533a11eff7dad6d3a4b79c580b0fbe6bb",
+      "dependencies": []
+    },
+    "libnghttp3": {
+      "version": "1.19.0",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "a7e6e8dadb7a218166d75d2849a7afec01588e27fb53fb18f11d3fce7f1ec853",
+      "url": "https://ghcr.io/v2/homebrew/core/libnghttp3/blobs/sha256:a7e6e8dadb7a218166d75d2849a7afec01588e27fb53fb18f11d3fce7f1ec853",
+      "dependencies": []
+    },
+    "libngtcp2": {
+      "version": "1.26.0",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "ee6c605ea834e91eb3a47c1dc64bf49f005b9f6053eaf9d549ba883a1f80ceef",
+      "url": "https://ghcr.io/v2/homebrew/core/libngtcp2/blobs/sha256:ee6c605ea834e91eb3a47c1dc64bf49f005b9f6053eaf9d549ba883a1f80ceef",
+      "dependencies": [
+        "openssl@4"
+      ]
+    },
+    "libogg": {
+      "version": "1.3.6",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "2423ff6b931f0393cd314052a7328a61fdd6f1d8519b65c4dff5ab560f82c52d",
+      "url": "https://ghcr.io/v2/homebrew/core/libogg/blobs/sha256:2423ff6b931f0393cd314052a7328a61fdd6f1d8519b65c4dff5ab560f82c52d",
+      "dependencies": []
+    },
+    "libomp": {
+      "version": "23.1.7",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "fb1add8ed517bc2a4af1e2e370f88dadb1fb89e453d9869bb875e9a9b2134ad5",
+      "url": "https://ghcr.io/v2/homebrew/core/libomp/blobs/sha256:fb1add8ed517bc2a4af1e2e370f88dadb1fb89e453d9869bb875e9a9b2134ad5",
+      "dependencies": []
+    },
+    "libpng": {
+      "version": "1.6.59",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "6461c4dde6a693b559c531357b32126bd649ab67f53db5a5b70c25a5c12de4f1",
+      "url": "https://ghcr.io/v2/homebrew/core/libpng/blobs/sha256:6461c4dde6a693b559c531357b32126bd649ab67f53db5a5b70c25a5c12de4f1",
+      "dependencies": []
+    },
+    "libpsl": {
+      "version": "0.23.3",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "392f0aceca4e4febcb583688fa4bb701853e4a41a3d11446b0deac5231c32a53",
+      "url": "https://ghcr.io/v2/homebrew/core/libpsl/blobs/sha256:392f0aceca4e4febcb583688fa4bb701853e4a41a3d11446b0deac5231c32a53",
+      "dependencies": []
+    },
+    "libsamplerate": {
+      "version": "0.2.2",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "d51907988e3ab62f6e49ddd1253a723fd5964b78a0361453e8d9b75a2106b4e7",
+      "url": "https://ghcr.io/v2/homebrew/core/libsamplerate/blobs/sha256:d51907988e3ab62f6e49ddd1253a723fd5964b78a0361453e8d9b75a2106b4e7",
+      "dependencies": []
+    },
+    "libsigc++@2": {
+      "version": "2.12.2",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "6ca9585abc36d3fa9699c5c0e8951f9ed0c70db8c6d1f8d14efb77beb21ae4c8",
+      "url": "https://ghcr.io/v2/homebrew/core/libsigcxx/2/blobs/sha256:6ca9585abc36d3fa9699c5c0e8951f9ed0c70db8c6d1f8d14efb77beb21ae4c8",
+      "dependencies": []
+    },
+    "libsndfile": {
+      "version": "1.2.2",
+      "revision": 1,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "2d6a8173ef41359c3da4c78a5d5eb402846e480c509b868f671b80a17726f9c4",
+      "url": "https://ghcr.io/v2/homebrew/core/libsndfile/blobs/sha256:2d6a8173ef41359c3da4c78a5d5eb402846e480c509b868f671b80a17726f9c4",
+      "dependencies": [
+        "flac",
+        "lame",
+        "libogg",
+        "libvorbis",
+        "mpg123",
+        "opus"
+      ]
+    },
+    "libssh2": {
+      "version": "1.11.1",
+      "revision": 7,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "e0cd7666188510728b2e133ddfab7357437f4df5c347dfbe12cc89d8c06bd2ee",
+      "url": "https://ghcr.io/v2/homebrew/core/libssh2/blobs/sha256:e0cd7666188510728b2e133ddfab7357437f4df5c347dfbe12cc89d8c06bd2ee",
+      "dependencies": [
+        "openssl@4"
+      ]
+    },
+    "libthai": {
+      "version": "0.1.30",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": "/opt/homebrew/Cellar",
+      "sha256": "428726b804e7bb80faef7381ba27b0be1a0087e54746d0f355c0af7575220ac6",
+      "url": "https://ghcr.io/v2/homebrew/core/libthai/blobs/sha256:428726b804e7bb80faef7381ba27b0be1a0087e54746d0f355c0af7575220ac6",
+      "dependencies": [
+        "libdatrie"
+      ]
+    },
+    "libunistring": {
+      "version": "1.5",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "5001abe192babcfaf0f97ad322e2e59958d0d991de3da9f2e941b24924b8a2b8",
+      "url": "https://ghcr.io/v2/homebrew/core/libunistring/blobs/sha256:5001abe192babcfaf0f97ad322e2e59958d0d991de3da9f2e941b24924b8a2b8",
+      "dependencies": []
+    },
+    "libusb": {
+      "version": "1.0.30",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "a8d271bd5d9e7065987960caa52a9130d7fe6321ff1bad751499e465d0413e38",
+      "url": "https://ghcr.io/v2/homebrew/core/libusb/blobs/sha256:a8d271bd5d9e7065987960caa52a9130d7fe6321ff1bad751499e465d0413e38",
+      "dependencies": []
+    },
+    "libvorbis": {
+      "version": "1.3.7",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "c28d1e0b461a4cf6f5aee72e664ac6f5f6f3efaab44f15b91924f08474cfafe1",
+      "url": "https://ghcr.io/v2/homebrew/core/libvorbis/blobs/sha256:c28d1e0b461a4cf6f5aee72e664ac6f5f6f3efaab44f15b91924f08474cfafe1",
+      "dependencies": [
+        "libogg"
+      ]
+    },
+    "libx11": {
+      "version": "1.8.14",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": "/opt/homebrew/Cellar",
+      "sha256": "fdc6503c67fb5814bf7de665629b8dbda0807eda7b07d3c2668807768b4ae103",
+      "url": "https://ghcr.io/v2/homebrew/core/libx11/blobs/sha256:fdc6503c67fb5814bf7de665629b8dbda0807eda7b07d3c2668807768b4ae103",
+      "dependencies": [
+        "libxcb",
+        "xorgproto"
+      ]
+    },
+    "libxau": {
+      "version": "1.0.12",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "e8a5fedbd9e5c49f10006171decc5b1e56c48fbd4267e7668f813e47c0da984f",
+      "url": "https://ghcr.io/v2/homebrew/core/libxau/blobs/sha256:e8a5fedbd9e5c49f10006171decc5b1e56c48fbd4267e7668f813e47c0da984f",
+      "dependencies": [
+        "xorgproto"
+      ]
+    },
+    "libxcb": {
+      "version": "1.17.0",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "cce8d9e12c3f0b2fdbffbb3f7ba02f7e25cf3fa495b3e759d34a6264599543b3",
+      "url": "https://ghcr.io/v2/homebrew/core/libxcb/blobs/sha256:cce8d9e12c3f0b2fdbffbb3f7ba02f7e25cf3fa495b3e759d34a6264599543b3",
+      "dependencies": [
+        "libxau",
+        "libxdmcp"
+      ]
+    },
+    "libxdmcp": {
+      "version": "1.1.5",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "b09a915dae5b45371a86f20a4ccce13c16c7a8eadc843b665e91bc5b2d2143ce",
+      "url": "https://ghcr.io/v2/homebrew/core/libxdmcp/blobs/sha256:b09a915dae5b45371a86f20a4ccce13c16c7a8eadc843b665e91bc5b2d2143ce",
+      "dependencies": [
+        "xorgproto"
+      ]
+    },
+    "libxext": {
+      "version": "1.3.7",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "71225436c92940977248a28433951e8e26732d3a9eed954ce1999a770f93f98e",
+      "url": "https://ghcr.io/v2/homebrew/core/libxext/blobs/sha256:71225436c92940977248a28433951e8e26732d3a9eed954ce1999a770f93f98e",
+      "dependencies": [
+        "libx11",
+        "xorgproto"
+      ]
+    },
+    "libxml2": {
+      "version": "2.15.4",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "c527df2ccbb8e3603718b7cfc318fc8907ebbc898813832ee5cdaef3c953401a",
+      "url": "https://ghcr.io/v2/homebrew/core/libxml2/blobs/sha256:c527df2ccbb8e3603718b7cfc318fc8907ebbc898813832ee5cdaef3c953401a",
+      "dependencies": [
+        "readline"
+      ]
+    },
+    "libxrender": {
+      "version": "0.9.13",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "d281b755455ee77f28bcf83c93501b525d7eb2c7a4b8eb8fdf640ee2c6e4b69b",
+      "url": "https://ghcr.io/v2/homebrew/core/libxrender/blobs/sha256:d281b755455ee77f28bcf83c93501b525d7eb2c7a4b8eb8fdf640ee2c6e4b69b",
+      "dependencies": [
+        "libx11",
+        "xorgproto"
+      ]
+    },
+    "lilv": {
+      "version": "0.28.0",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "46cbff610130f72c345a23cf8e24ca6cda1f778fbd676bac1bea80011df9bea0",
+      "url": "https://ghcr.io/v2/homebrew/core/lilv/blobs/sha256:46cbff610130f72c345a23cf8e24ca6cda1f778fbd676bac1bea80011df9bea0",
+      "dependencies": [
+        "libsndfile",
+        "lv2",
+        "serd",
+        "sord",
+        "sratom",
+        "zix"
+      ]
+    },
+    "lrdf": {
+      "version": "0.6.1",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "e4f7f5611084a0b10affb934cbec578c9b021da49d439b605539da12666ee47c",
+      "url": "https://ghcr.io/v2/homebrew/core/lrdf/blobs/sha256:e4f7f5611084a0b10affb934cbec578c9b021da49d439b605539da12666ee47c",
+      "dependencies": [
+        "raptor"
+      ]
+    },
+    "lv2": {
+      "version": "1.18.10",
+      "revision": 0,
+      "tag": "all",
+      "cellar": ":any_skip_relocation",
+      "sha256": "25dce655720f7e01dee8e5b7db09049d887a4a0633ffac40a5333eec39283ce8",
+      "url": "https://ghcr.io/v2/homebrew/core/lv2/blobs/sha256:25dce655720f7e01dee8e5b7db09049d887a4a0633ffac40a5333eec39283ce8",
+      "dependencies": []
+    },
+    "lz4": {
+      "version": "1.11.1",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "69c0c38e660f81b36bbd165a77d7619d2b8b6b175bf670a4840aaaaddd86a520",
+      "url": "https://ghcr.io/v2/homebrew/core/lz4/blobs/sha256:69c0c38e660f81b36bbd165a77d7619d2b8b6b175bf670a4840aaaaddd86a520",
+      "dependencies": []
+    },
+    "lzo": {
+      "version": "2.10",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "6bb0401c41a18fd37071ec9591fe053a808f07552ff7ea22542faa470eb8e589",
+      "url": "https://ghcr.io/v2/homebrew/core/lzo/blobs/sha256:6bb0401c41a18fd37071ec9591fe053a808f07552ff7ea22542faa470eb8e589",
+      "dependencies": []
+    },
+    "mpdecimal": {
+      "version": "4.0.1",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "9e2dc44e47e91465c3cefa8969baa6af53a1ec339eda8443b18a30786147203e",
+      "url": "https://ghcr.io/v2/homebrew/core/mpdecimal/blobs/sha256:9e2dc44e47e91465c3cefa8969baa6af53a1ec339eda8443b18a30786147203e",
+      "dependencies": []
+    },
+    "mpfr": {
+      "version": "4.2.2",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "ed822b7e77645d7c17abb3ee9cc2b2a82a4d0f003acc7615b5df6226031479b2",
+      "url": "https://ghcr.io/v2/homebrew/core/mpfr/blobs/sha256:ed822b7e77645d7c17abb3ee9cc2b2a82a4d0f003acc7615b5df6226031479b2",
+      "dependencies": [
+        "gmp"
+      ]
+    },
+    "mpg123": {
+      "version": "1.33.7",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": "/opt/homebrew/Cellar",
+      "sha256": "80869bcfed43252f222be16fd652b8e691cb4a144778681853ed76e1d45a7143",
+      "url": "https://ghcr.io/v2/homebrew/core/mpg123/blobs/sha256:80869bcfed43252f222be16fd652b8e691cb4a144778681853ed76e1d45a7143",
+      "dependencies": []
+    },
+    "numpy": {
+      "version": "2.5.5",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "5e93cdbb12d3d14625f0d519d30e4c410c0b5beea23f7990a7e36903288da393",
+      "url": "https://ghcr.io/v2/homebrew/core/numpy/blobs/sha256:5e93cdbb12d3d14625f0d519d30e4c410c0b5beea23f7990a7e36903288da393",
+      "dependencies": [
+        "openblas"
+      ]
+    },
+    "openblas": {
+      "version": "0.3.34",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "779aa71127f0c6ce10db5f68a0a00fbeccb9146c4a2889d0f423d538fb9d4f60",
+      "url": "https://ghcr.io/v2/homebrew/core/openblas/blobs/sha256:779aa71127f0c6ce10db5f68a0a00fbeccb9146c4a2889d0f423d538fb9d4f60",
+      "dependencies": [
+        "gcc",
+        "libomp"
+      ]
+    },
+    "openssl@4": {
+      "version": "4.1.1",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": "/opt/homebrew/Cellar",
+      "sha256": "5113ce59c9aa7434c1bc3fd30e0c6d8d37454e345d1dba5fbe2d0492a88fc8b9",
+      "url": "https://ghcr.io/v2/homebrew/core/openssl/4/blobs/sha256:5113ce59c9aa7434c1bc3fd30e0c6d8d37454e345d1dba5fbe2d0492a88fc8b9",
+      "dependencies": [
+        "ca-certificates"
+      ]
+    },
+    "opus": {
+      "version": "1.6.1",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "85d6f1e885117016478e468f92033f648d9bab05210708fe195cacefe5be8266",
+      "url": "https://ghcr.io/v2/homebrew/core/opus/blobs/sha256:85d6f1e885117016478e468f92033f648d9bab05210708fe195cacefe5be8266",
+      "dependencies": []
+    },
+    "pango": {
+      "version": "1.58.2",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "4fa58f7090be47c43b3d7411aa961bd0a67cf84850554f08eb7b0a41cab0b0e9",
+      "url": "https://ghcr.io/v2/homebrew/core/pango/blobs/sha256:4fa58f7090be47c43b3d7411aa961bd0a67cf84850554f08eb7b0a41cab0b0e9",
+      "dependencies": [
+        "cairo",
+        "fontconfig",
+        "freetype",
+        "fribidi",
+        "glib",
+        "harfbuzz",
+        "libthai"
+      ]
+    },
+    "pangomm@2.46": {
+      "version": "2.46.5",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "7237ca0532ff36e67b2bd882cc4dcb5dd5b3daa86fd33764295b557c40ee1828",
+      "url": "https://ghcr.io/v2/homebrew/core/pangomm/2.46/blobs/sha256:7237ca0532ff36e67b2bd882cc4dcb5dd5b3daa86fd33764295b557c40ee1828",
+      "dependencies": [
+        "cairomm@1.14",
+        "glib",
+        "glibmm@2.66",
+        "libsigc++@2",
+        "pango"
+      ]
+    },
+    "pcre2": {
+      "version": "10.49",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "0ec47d18c50f5770db2b3f07b5b85644284cc6ee8e07e23b11d2727e95932b77",
+      "url": "https://ghcr.io/v2/homebrew/core/pcre2/blobs/sha256:0ec47d18c50f5770db2b3f07b5b85644284cc6ee8e07e23b11d2727e95932b77",
+      "dependencies": []
+    },
+    "pixman": {
+      "version": "0.46.4",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "86f5fc013d2b22bbe41c1c14661287bf8e8e4c3ac95cd05b08b886d24918fe34",
+      "url": "https://ghcr.io/v2/homebrew/core/pixman/blobs/sha256:86f5fc013d2b22bbe41c1c14661287bf8e8e4c3ac95cd05b08b886d24918fe34",
+      "dependencies": []
+    },
+    "python@3.15": {
+      "version": "3.15.2",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": "/opt/homebrew/Cellar",
+      "sha256": "3b82ce3572a5aa75a3c0c33da828c1ede71812d7078b9752ed2224c8b02fa871",
+      "url": "https://ghcr.io/v2/homebrew/core/python/3.15/blobs/sha256:3b82ce3572a5aa75a3c0c33da828c1ede71812d7078b9752ed2224c8b02fa871",
+      "dependencies": [
+        "ca-certificates",
+        "mpdecimal",
+        "openssl@4",
+        "sqlite",
+        "xz",
+        "zstd"
+      ]
+    },
+    "raptor": {
+      "version": "2.0.16",
+      "revision": 1,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "d912659b927b80b53f507ae55e23bd3761c500f1e93d076b150f07b4b72ab9c9",
+      "url": "https://ghcr.io/v2/homebrew/core/raptor/blobs/sha256:d912659b927b80b53f507ae55e23bd3761c500f1e93d076b150f07b4b72ab9c9",
+      "dependencies": []
+    },
+    "readline": {
+      "version": "8.3.6",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "461763fa21c050a59e5bbceedf67dcacf24e4aa4604490d73f0c9fa0f40e7fe5",
+      "url": "https://ghcr.io/v2/homebrew/core/readline/blobs/sha256:461763fa21c050a59e5bbceedf67dcacf24e4aa4604490d73f0c9fa0f40e7fe5",
+      "dependencies": []
+    },
+    "rubberband": {
+      "version": "4.0.0",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "5ac29718f68b181de61e81dd42bc85cc74cb1fc4ed5fdca541a94224bc43feaa",
+      "url": "https://ghcr.io/v2/homebrew/core/rubberband/blobs/sha256:5ac29718f68b181de61e81dd42bc85cc74cb1fc4ed5fdca541a94224bc43feaa",
+      "dependencies": [
+        "libsamplerate",
+        "libsndfile"
+      ]
+    },
+    "serd": {
+      "version": "0.32.10",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "e5ec3d695060a86f1296d2a486231c905b2946ba9778e359294da8d76f3db2b2",
+      "url": "https://ghcr.io/v2/homebrew/core/serd/blobs/sha256:e5ec3d695060a86f1296d2a486231c905b2946ba9778e359294da8d76f3db2b2",
+      "dependencies": []
+    },
+    "sord": {
+      "version": "0.16.22",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "b5d34d39cee51b1ea2da94aa693aebc8b5413f109f20dd31469bc8f3d9da96ae",
+      "url": "https://ghcr.io/v2/homebrew/core/sord/blobs/sha256:b5d34d39cee51b1ea2da94aa693aebc8b5413f109f20dd31469bc8f3d9da96ae",
+      "dependencies": [
+        "pcre2",
+        "serd",
+        "zix"
+      ]
+    },
+    "sqlite": {
+      "version": "3.54.1",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "38bdb30f8e13a07cdcd86233de9ab4d8db29f2b81cb08c15c202ecea6835ab2f",
+      "url": "https://ghcr.io/v2/homebrew/core/sqlite/blobs/sha256:38bdb30f8e13a07cdcd86233de9ab4d8db29f2b81cb08c15c202ecea6835ab2f",
+      "dependencies": [
+        "readline"
+      ]
+    },
+    "sratom": {
+      "version": "0.6.22",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "00eb48d6d7b4806436f5b5643bee8a27d53e34258e2499e47c6f8df54736def8",
+      "url": "https://ghcr.io/v2/homebrew/core/sratom/blobs/sha256:00eb48d6d7b4806436f5b5643bee8a27d53e34258e2499e47c6f8df54736def8",
+      "dependencies": [
+        "lv2",
+        "serd",
+        "sord"
+      ]
+    },
+    "taglib": {
+      "version": "2.3.2",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "d0c4b888ad066f830a5725ae3cee6c96b871193214303629fb9f484e15e519f0",
+      "url": "https://ghcr.io/v2/homebrew/core/taglib/blobs/sha256:d0c4b888ad066f830a5725ae3cee6c96b871193214303629fb9f484e15e519f0",
+      "dependencies": [
+        "utf8cpp"
+      ]
+    },
+    "utf8cpp": {
+      "version": "5.0.0",
+      "revision": 0,
+      "tag": "all",
+      "cellar": ":any_skip_relocation",
+      "sha256": "6c905c42482c85254be51d84768c382c5a5a200e326447e3bbbebe9e7c8f5c50",
+      "url": "https://ghcr.io/v2/homebrew/core/utf8cpp/blobs/sha256:6c905c42482c85254be51d84768c382c5a5a200e326447e3bbbebe9e7c8f5c50",
+      "dependencies": []
+    },
+    "vamp-plugin-sdk": {
+      "version": "2.10.0",
+      "revision": 1,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "0fd18a6d81ea391818744555984ec3b2f8052f801a097be6511dc4589d9810fc",
+      "url": "https://ghcr.io/v2/homebrew/core/vamp-plugin-sdk/blobs/sha256:0fd18a6d81ea391818744555984ec3b2f8052f801a097be6511dc4589d9810fc",
+      "dependencies": [
+        "flac",
+        "libogg",
+        "libsndfile"
+      ]
+    },
+    "xorgproto": {
+      "version": "2026.1",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any_skip_relocation",
+      "sha256": "8327b24ee8a0d4b3cd9dfb6d49eb20a80484c0f25535be6e726d1b908f444514",
+      "url": "https://ghcr.io/v2/homebrew/core/xorgproto/blobs/sha256:8327b24ee8a0d4b3cd9dfb6d49eb20a80484c0f25535be6e726d1b908f444514",
+      "dependencies": []
+    },
+    "xz": {
+      "version": "5.8.4",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "c2724c0db0398134694b8366d30d14f4de376115fb54c559c331d5fd0474af76",
+      "url": "https://ghcr.io/v2/homebrew/core/xz/blobs/sha256:c2724c0db0398134694b8366d30d14f4de376115fb54c559c331d5fd0474af76",
+      "dependencies": []
+    },
+    "zix": {
+      "version": "0.8.2",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "73ab925a8aa5e59105e03ceeff0b010eba86db3605f9fd9d8939afb755fa7561",
+      "url": "https://ghcr.io/v2/homebrew/core/zix/blobs/sha256:73ab925a8aa5e59105e03ceeff0b010eba86db3605f9fd9d8939afb755fa7561",
+      "dependencies": [
+        "glib"
+      ]
+    },
+    "zstd": {
+      "version": "1.6.0",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "7c49194de54641895c5c965446472552d4619e30170eb8fd9d10eef223919730",
+      "url": "https://ghcr.io/v2/homebrew/core/zstd/blobs/sha256:7c49194de54641895c5c965446472552d4619e30170eb8fd9d10eef223919730",
+      "dependencies": [
+        "lz4",
+        "xz"
+      ]
+    }
+  }
+}

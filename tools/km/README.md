@@ -20,10 +20,10 @@ Plug-in undo/redo and native macOS file dialogs are deferred to a later version.
 
 ## Build status
 
-The repository contains work in progress, not a verified Mac release. The first
-GitHub Actions job checks the Apple Silicon runner and retrieves the pinned
-official Ardour dependency scripts for review. A successful preparation job
-does **not** mean the app has compiled.
+The repository contains work in progress, not a verified Mac release. The
+official dependency scripts have been retrieved and reviewed. An Intel Mac
+compile check has reached the application sources; build compatibility fixes
+are being verified. Apple Silicon hosted jobs have not acquired a runner.
 
 The **KM Ardour Mac test build** workflow compiles and packages the custom app
 using recorded Homebrew dependencies and Ardour's bundled YTK toolkit. This is
@@ -34,6 +34,16 @@ and build logs are retained with each run.
 Only after dependency, architecture, ad-hoc signature and dummy-session smoke
 checks pass does the workflow upload `KM-Ardour-macOS-arm64.zip`. It includes
 the application and installation/test notes. The test build is not notarized.
+
+The separate **KM Ardour Apple Silicon cross build** workflow uses an Intel
+Mac to compile an arm64 candidate. It downloads checksum-pinned arm64 Homebrew
+bottles into an isolated target SDK; target programs are never run on the Intel
+host. It retains bundle architecture, dependency, resource and signature
+checks, but explicitly records executable and audio-session tests as **not
+run**. Its download is a candidate for testing on an Apple Silicon Mac, not a
+runtime-verified release. The archive's `km-build.json` distinguishes the two
+build modes.
+
 Optional GM synth, video helpers and loops are attempted from their upstream
 sources, with a component manifest recording availability and archive hashes.
 Commercial Harrison demo plug-ins are not bundled.
@@ -63,6 +73,13 @@ The complete CI entry points are:
 python3 tools/km/branding.py prepare
 bash tools/km/macos-homebrew-compile.sh
 bash tools/km/package-macos.sh
+```
+
+For the Intel-hosted arm64 workflow, the compile and package steps are:
+
+```sh
+bash tools/km/cross-compile-arm64.sh
+KM_CROSS_BUILD=1 KM_STACK_PREFIX=/tmp/km-arm64 bash tools/km/package-macos.sh
 ```
 
 The bundle finishing script changes the macOS display name, executable name,
