@@ -61,8 +61,8 @@ python3 ./waf configure \
   "${KM_WAF_CONFIGURE_FLAGS[@]}" \
   --with-backends=coreaudio,dummy \
   --boost-include="$(brew --prefix boost)/include" \
-  --also-include="$KM_BREW_PREFIX/include,$(brew --prefix gettext)/include,$(brew --prefix jpeg-turbo)/include" \
-  --also-libdir="$KM_BREW_PREFIX/lib,$(brew --prefix gettext)/lib,$(brew --prefix jpeg-turbo)/lib" \
+  --also-include="$KM_BREW_PREFIX/include,$(brew --prefix gettext)/include,$(brew --prefix jpeg-turbo)/include,$(brew --prefix libarchive)/include" \
+  --also-libdir="$KM_BREW_PREFIX/lib,$(brew --prefix gettext)/lib,$(brew --prefix jpeg-turbo)/lib,$(brew --prefix libarchive)/lib" \
   --program-name="${KM_PROGRAM_NAME:-KM Ardour}" \
   2>&1 | tee "$KM_LOG_DIR/configure.log"
 
