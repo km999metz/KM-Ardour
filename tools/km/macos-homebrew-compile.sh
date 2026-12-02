@@ -18,7 +18,7 @@ export HOMEBREW_NO_ENV_HINTS=1
 # These versioned C++ wrappers preserve the ABI required by Ardour 9.10.
 KM_FORMULAE=(
   pkgconf boost glibmm@2.66 pangomm@2.46 cairomm@1.14 libsigc++@2
-  glib pango cairo gettext libpng fontconfig
+  glib pango cairo gettext libpng jpeg-turbo fontconfig
   libsndfile libsamplerate liblo taglib vamp-plugin-sdk rubberband
   aubio fftw flac libogg libusb lilv lv2 serd sord sratom
   libarchive libxml2 curl lrdf readline
@@ -54,8 +54,8 @@ python3 ./waf configure \
   --arm64 --optimize --ptformat --no-phone-home --versioned \
   --with-backends=coreaudio,dummy \
   --boost-include="$(brew --prefix boost)/include" \
-  --also-include="$KM_BREW_PREFIX/include,$(brew --prefix gettext)/include" \
-  --also-libdir="$KM_BREW_PREFIX/lib,$(brew --prefix gettext)/lib" \
+  --also-include="$KM_BREW_PREFIX/include,$(brew --prefix gettext)/include,$(brew --prefix jpeg-turbo)/include" \
+  --also-libdir="$KM_BREW_PREFIX/lib,$(brew --prefix gettext)/lib,$(brew --prefix jpeg-turbo)/lib" \
   --program-name="${KM_PROGRAM_NAME:-KM Ardour}" \
   2>&1 | tee "$KM_LOG_DIR/configure.log"
 
