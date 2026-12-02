@@ -4,12 +4,19 @@
 set -euo pipefail
 
 test "$(uname -s)" = Darwin
-test "$(uname -m)" = arm64
+KM_BUILD_ARCH="$(uname -m)"
+KM_WAF_CONFIGURE_FLAGS=(--optimize --ptformat --no-phone-home --versioned)
+case "$KM_BUILD_ARCH" in
+  arm64) KM_WAF_CONFIGURE_FLAGS+=(--arm64) ;;
+  x86_64) ;; # Native Intel compile validation; no cross-compilation flags.
+  *) printf 'Unsupported Mac architecture: %s\n' "$KM_BUILD_ARCH" >&2; exit 1 ;;
+esac
 test -f waf
 command -v brew >/dev/null
 
 KM_LOG_DIR="${KM_LOG_DIR:-$PWD/km-build-logs}"
 mkdir -p "$KM_LOG_DIR"
+printf '%s\n' "$KM_BUILD_ARCH" > "$KM_LOG_DIR/host-architecture.txt"
 export HOMEBREW_NO_AUTO_UPDATE=1
 export HOMEBREW_NO_INSTALL_CLEANUP=1
 export HOMEBREW_NO_ENV_HINTS=1
@@ -51,7 +58,7 @@ export CXX=clang++
 export MACOSX_DEPLOYMENT_TARGET=15.0
 
 python3 ./waf configure \
-  --arm64 --optimize --ptformat --no-phone-home --versioned \
+  "${KM_WAF_CONFIGURE_FLAGS[@]}" \
   --with-backends=coreaudio,dummy \
   --boost-include="$(brew --prefix boost)/include" \
   --also-include="$KM_BREW_PREFIX/include,$(brew --prefix gettext)/include,$(brew --prefix jpeg-turbo)/include" \
@@ -59,7 +66,8 @@ python3 ./waf configure \
   --program-name="${KM_PROGRAM_NAME:-KM Ardour}" \
   2>&1 | tee "$KM_LOG_DIR/configure.log"
 
-# Three physical cores and 7 GB RAM on standard arm64 hosted runners.
+# Keep the same conservative parallelism on either native Mac architecture.
+# Standard arm64 hosted runners have three physical cores and 7 GB RAM.
 python3 ./waf -j3 2>&1 | tee "$KM_LOG_DIR/compile.log"
 git rev-parse HEAD > "$KM_LOG_DIR/source-commit.txt"
 file build/gtk2_ardour/ardour-* > "$KM_LOG_DIR/executable-architecture.txt"
