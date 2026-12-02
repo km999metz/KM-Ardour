@@ -70,7 +70,7 @@ python3 ./waf configure \
   --arm64 --dist-target=bigsur --optimize --ptformat --no-phone-home --versioned \
   --with-backends=coreaudio,dummy \
   --boost-include="$KM_STACK_PREFIX/opt/boost/include" \
-  --also-include="$KM_STACK_PREFIX/include,$KM_STACK_PREFIX/opt/gettext/include,$KM_STACK_PREFIX/opt/jpeg-turbo/include,$KM_STACK_PREFIX/opt/libarchive/include" \
+  --also-include="$KM_STACK_PREFIX/include,$KM_STACK_PREFIX/opt/gettext/include,$KM_STACK_PREFIX/opt/jpeg-turbo/include,$KM_STACK_PREFIX/opt/libarchive/include,$KM_STACK_PREFIX/opt/raptor/include/raptor2" \
   --also-libdir="$KM_STACK_PREFIX/lib,$KM_STACK_PREFIX/opt/gettext/lib,$KM_STACK_PREFIX/opt/jpeg-turbo/lib,$KM_STACK_PREFIX/opt/libarchive/lib" \
   --program-name="${KM_PROGRAM_NAME:-KM Ardour}" \
   2>&1 | tee "$KM_LOG_DIR/configure.log"
