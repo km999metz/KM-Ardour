@@ -36,7 +36,9 @@
     "libxml2",
     "curl",
     "lrdf",
-    "readline"
+    "readline",
+    "libffi",
+    "zlib"
   ],
   "formulae": {
     "aubio": {
@@ -354,6 +356,15 @@
       "cellar": ":any",
       "sha256": "59dcf66f922dd1edaa379fb0ef30034585a7a1760ad0887c95afc0ff00ea667c",
       "url": "https://ghcr.io/v2/homebrew/core/libdatrie/blobs/sha256:59dcf66f922dd1edaa379fb0ef30034585a7a1760ad0887c95afc0ff00ea667c",
+      "dependencies": []
+    },
+    "libffi": {
+      "version": "3.8.2",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "ed031e1b9cea850906cccd747fdf9c3043d1b45a59a36e5823264b918162c973",
+      "url": "https://ghcr.io/v2/homebrew/core/libffi/blobs/sha256:ed031e1b9cea850906cccd747fdf9c3043d1b45a59a36e5823264b918162c973",
       "dependencies": []
     },
     "liblo": {
@@ -938,6 +949,15 @@
         "glib"
       ]
     },
+    "zlib": {
+      "version": "1.4",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "89a6f0a9841c9d3b38fd8733bd905fe2f2b218f803c77c7043a6116dd9f3b037",
+      "url": "https://ghcr.io/v2/homebrew/core/zlib/blobs/sha256:89a6f0a9841c9d3b38fd8733bd905fe2f2b218f803c77c7043a6116dd9f3b037",
+      "dependencies": []
+    },
     "zstd": {
       "version": "1.6.0",
       "revision": 0,
@@ -950,5 +970,9 @@
         "xz"
       ]
     }
+  },
+  "additional_pkg_config_roots": {
+    "libffi": "Supplies libffi.pc required by gobject-2.0 under the isolated target pkg-config search.",
+    "zlib": "Supplies zlib.pc required by libcurl and libssh2 under the isolated target pkg-config search."
   }
 }

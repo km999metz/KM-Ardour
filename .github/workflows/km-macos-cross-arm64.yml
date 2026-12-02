@@ -44,6 +44,8 @@ jobs:
         with:
           path: ${{ runner.temp }}/km-arm64-bottle-cache
           key: km-arm64-bottles-${{ hashFiles('tools/km/cross-arm64-bottles.json') }}
+          restore-keys: |
+            km-arm64-bottles-
 
       - name: Restore partial cross compilation
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
