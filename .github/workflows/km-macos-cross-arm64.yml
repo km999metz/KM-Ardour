@@ -28,7 +28,6 @@ jobs:
       KM_PROGRAM_NAME: KM Ardour
       KM_CROSS_BUILD: '1'
       KM_STACK_PREFIX: /tmp/km-arm64
-      KM_BOTTLE_CACHE: ${{ runner.temp }}/km-arm64-bottle-cache
     steps:
       - name: Check out the source and version tags
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
