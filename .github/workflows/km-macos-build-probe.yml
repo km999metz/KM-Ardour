@@ -1,0 +1,73 @@
+name: KM Ardour Mac build preparation
+
+on:
+  push:
+    branches: [km/macos-custom]
+    paths:
+      - .github/workflows/km-macos-build-probe.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: km-mac-build-preparation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  prepare:
+    if: github.repository == 'km999metz/KM-Ardour'
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - name: Verify Apple Silicon build environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/km-build-preparation"
+          {
+            uname -a
+            sw_vers
+            xcodebuild -version
+            clang --version
+            python3 --version
+            git --version
+            df -h "$RUNNER_TEMP"
+          } | tee "$RUNNER_TEMP/km-build-preparation/environment.txt"
+          test "$(uname -m)" = arm64
+
+      - name: Retrieve official pinned dependency build tools for review
+        shell: bash
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+          KM_STACK_REVISION: 3cbf14d1c2c556f327534141c848ff63460df91f
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/km-build-preparation"
+          git init build-tools
+          git -C build-tools remote add origin https://git.ardour.org/ardour/ardour-build-tools.git
+          git -c http.connectTimeout=20 -c http.lowSpeedLimit=1024 -c http.lowSpeedTime=30 \
+            -C build-tools fetch --depth 1 origin "$KM_STACK_REVISION" 2>&1 | tee retrieval.log
+          git -C build-tools checkout --detach FETCH_HEAD
+          test "$(git -C build-tools rev-parse HEAD)" = "$KM_STACK_REVISION"
+          git -C build-tools archive --format=tar.gz --output=../official-build-tools.tar.gz HEAD
+          git -C build-tools show --no-patch --format=fuller HEAD > source-revision.txt
+          test -f build-tools/build-stack
+          shasum -a 256 build-tools/build-stack > build-stack.sha256
+          # Retrieval only: review this script and its patches before executing it.
+          cp build-tools/build-stack ./build-stack
+
+      - name: Upload preparation diagnostics and dependency sources
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: km-mac-build-preparation
+          path: |
+            ${{ runner.temp }}/km-build-preparation/environment.txt
+            ${{ runner.temp }}/km-build-preparation/retrieval.log
+            ${{ runner.temp }}/km-build-preparation/source-revision.txt
+            ${{ runner.temp }}/km-build-preparation/build-stack
+            ${{ runner.temp }}/km-build-preparation/build-stack.sha256
+            ${{ runner.temp }}/km-build-preparation/official-build-tools.tar.gz
+          retention-days: 7
+          if-no-files-found: error
