@@ -22,6 +22,8 @@ WITH_HARRISON_VBM=
 WITH_COMMERCIAL_X42_LV2=
 WITH_GRATIS_X42_LV2=
 WITH_GMSYNTH=
+WITH_BUNDLED_CONTENT=1
+BUNDLE_ONLY=
 STRIP=1
 PRINT_SYSDEPS=
 WITH_NLS=1
@@ -92,7 +94,18 @@ while [ $# -gt 0 ] ; do
 	# specific build flags
 	#
 
-	--noharvid) shift ;;
+	--noharvid) WITH_HARVID= ; shift ;;
+	--no-xjadeo) WITH_XJADEO= ; shift ;;
+	--no-harrison-lv2) WITH_HARRISON_LV2= ; shift ;;
+	--no-gmsynth) WITH_GMSYNTH= ; shift ;;
+	--no-bundled-media) WITH_BUNDLED_CONTENT= ; shift ;;
+	# Leave optional downloads to a caller which records their provenance.
+	--no-extra-downloads)
+		WITH_HARVID= ; WITH_XJADEO= ; WITH_HARRISON_LV2= ;
+		WITH_HARRISON_VBM= ; WITH_COMMERCIAL_X42_LV2= ;
+		WITH_GRATIS_X42_LV2= ; WITH_GMSYNTH= ; WITH_BUNDLED_CONTENT= ;
+		shift ;;
+	--bundle-only) BUNDLE_ONLY=1 ; shift ;;
 	--nostrip) STRIP= ; shift ;;
 	--clean) CLEANBUILD=1 ; shift ;;
 	--sysdeps) PRINT_SYSDEPS=1; shift ;;
@@ -100,6 +113,7 @@ while [ $# -gt 0 ] ; do
 	--nls) WITH_NLS=1 ; shift ;;
 	--chanstrip) HARRISONCHANNELSTRIP=$2 ; shift; shift ;;
 	--stack) GTKSTACK_ROOT=$2 ; shift; shift ;;
+	*) echo "Unknown packaging option: $1" >&2 ; exit 2 ;;
 	esac
 done
 
@@ -479,6 +493,7 @@ chmod +x $Frameworks/ardour-util.sh
 HAVE_SESSION_UTILS=false
 if test -d $BUILD_ROOT/session_utils/; then
 	for file in $BUILD_ROOT/session_utils/${lower_case_appname}${major_version}-*; do
+		test -f "$file" || continue
 		BN=$(basename $file)
 		cp $file $Frameworks/
 		if test x$STRIP = xall ; then
@@ -898,7 +913,7 @@ if test -n "$MIXBUS"; then
 		bsdtar -C "${PRODUCT_PKG_DIR}/${MediaClips}" -xf \
 			"${CACHEDIR}/MixbusBundledMedia.zip"
 	fi
-elif test -z "$LIVETRAX" -a -z "$VBM" ; then
+elif test -z "$LIVETRAX" -a -z "$VBM" -a -n "$WITH_BUNDLED_CONTENT" ; then
 	echo "Fetching Ardour bundled content"
 	curl ${CURLOPT} --fail -#  \
 		-z "${CACHEDIR}/ArdourBundledMedia.zip" \
@@ -914,8 +929,8 @@ elif test -z "$LIVETRAX" -a -z "$VBM" ; then
 fi
 
 echo "Setting Bundled Media dir/file permissions"
-find "${MediaClips}" -type d -exec chmod 755 "{}" \;
-find "${MediaClips}" -type f -exec chmod 644 "{}" \;
+find "${PRODUCT_PKG_DIR}/${MediaClips}" -type d -exec chmod 755 "{}" \;
+find "${PRODUCT_PKG_DIR}/${MediaClips}" -type f -exec chmod 644 "{}" \;
 
 ################################################################################
 if test -n "$MIXBUS"; then
@@ -937,6 +952,13 @@ fi
 
 if test -n "$CLEANBUILD"; then
 	rm -rf $BUILD_ROOT
+fi
+
+# CI callers finish branding and signing before archiving the application.
+# This avoids the Finder automation required by the legacy DMG builder.
+if test -n "$BUNDLE_ONLY"; then
+	echo "Application bundle ready: ${PRODUCT_PKG_DIR}/${APPDIR}"
+	exit 0
 fi
 
 ##### App Signing ##############################################################

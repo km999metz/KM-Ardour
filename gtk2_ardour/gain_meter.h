@@ -72,6 +72,10 @@ namespace ArdourWidgets {
 	class SliderController;
 }
 
+namespace Gtkmm2ext {
+	class PersistentTooltip;
+}
+
 enum MeterPointChangeTarget {
 	MeterPointChangeAll,
 	MeterPointChangeGroup,
@@ -225,6 +229,7 @@ private:
 
 	int _unscaled_fader_length;
 	int _unscaled_fader_girth;
+	Gtkmm2ext::PersistentTooltip* _gain_tooltip;
 
 	PBD::ScopedConnection _level_meter_connection;
 

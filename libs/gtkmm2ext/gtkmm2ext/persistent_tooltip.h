@@ -39,6 +39,12 @@ class LIBGTKMM2EXT_API PersistentTooltip : public sigc::trackable
 	void set_tip (std::string);
 	void set_font (Pango::FontDescription font);
 
+	/** Show the current value immediately when a control gesture starts, and
+	 * keep it visible until the gesture ends, even outside the target widget.
+	 */
+	void begin_drag ();
+	void end_drag ();
+
 	virtual bool dragging () const;
 	static void set_tooltips_enabled (bool en) { _tooltips_enabled = en; }
 	static bool tooltips_enabled () { return _tooltips_enabled; }

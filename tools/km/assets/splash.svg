@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="348" viewBox="0 0 400 348">
+  <rect width="400" height="348" fill="#16232e"/>
+  <g fill="none" stroke="#eef5f7" stroke-width="12" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M119 53v92m53-92-52 49 56 43"/>
+    <path d="M215 145V53l34 54 34-54v92"/>
+  </g>
+  <g stroke="#f3ad55" stroke-width="6" stroke-linecap="round">
+    <path d="M112 178v8m18-15v22m18-27v32m18-20v8m18-4v1m18-22v38m18-29v20m18-16v12m18-23v34m18-24v14m18-10v6"/>
+  </g>
+  <text x="200" y="245" fill="#eef5f7" font-family="DejaVu Sans,Arial,sans-serif" font-size="32" text-anchor="middle">KM Ardour</text>
+  <text x="200" y="274" fill="#b3c4cf" font-family="DejaVu Sans,Arial,sans-serif" font-size="12" text-anchor="middle">Based on Ardour 9.10</text>
+</svg>

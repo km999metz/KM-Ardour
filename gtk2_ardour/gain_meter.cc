@@ -45,6 +45,7 @@
 
 #include "gtkmm2ext/utils.h"
 #include "gtkmm2ext/gtk_ui.h"
+#include "gtkmm2ext/persistent_tooltip.h"
 
 #include "widgets/slider_controller.h"
 #include "widgets/tooltips.h"
@@ -114,6 +115,7 @@ GainMeterBase::GainMeterBase (Session* s, bool horizontal, int fader_length, int
 	, _meter_peaked (false)
 	, _unscaled_fader_length (fader_length)
 	, _unscaled_fader_girth (fader_girth)
+	, _gain_tooltip (0)
 {
 	using namespace Menu_Helpers;
 
@@ -130,6 +132,8 @@ GainMeterBase::GainMeterBase (Session* s, bool horizontal, int fader_length, int
 	if (horizontal) {
 		gain_slider = manage (new HSliderController (&gain_adjustment, std::shared_ptr<PBD::Controllable>(), fader_length, fader_girth));
 		gain_slider->set_tweaks (ArdourFader::Tweaks(ArdourFader::NoButtonForward | ArdourFader::NoVerticalScroll));
+		_gain_tooltip = new PersistentTooltip (gain_slider, true);
+		set_no_tooltip_whatsoever (*gain_slider);
 	} else {
 		gain_slider = manage (new VSliderController (&gain_adjustment, std::shared_ptr<PBD::Controllable>(), fader_length, fader_girth));
 		gain_slider->set_tweaks (ArdourFader::NoButtonForward);
@@ -226,6 +230,7 @@ GainMeterBase::GainMeterBase (Session* s, bool horizontal, int fader_length, int
 
 GainMeterBase::~GainMeterBase ()
 {
+	delete _gain_tooltip;
 	delete meter_menu;
 	delete level_meter;
 }
@@ -242,6 +247,10 @@ GainMeterBase::set_controls (std::shared_ptr<Stripable> s,
 	/* no meter and no control? nothing to do ... */
 
 	if (!pm && !control) {
+		if (_gain_tooltip) {
+			_gain_tooltip->set_tip ("");
+			_gain_tooltip->end_drag ();
+		}
 		level_meter->set_meter (0);
 		gain_slider->set_controllable (std::shared_ptr<PBD::Controllable>());
 		_meter.reset ();
@@ -586,6 +595,10 @@ GainMeterBase::show_gain ()
 	}
 
 	gain_display.set_text (buf);
+	if (_gain_tooltip) {
+		std::string const value = _data_type == DataType::AUDIO ? string (buf) + " dB" : string (buf);
+		_gain_tooltip->set_tip (Gtkmm2ext::markup_escape_text (value));
+	}
 }
 
 void
@@ -774,6 +787,10 @@ GainMeterBase::meter_point_clicked (MeterPoint mp)
 void
 GainMeterBase::amp_start_touch (int state)
 {
+	if (_gain_tooltip) {
+		show_gain ();
+		_gain_tooltip->begin_drag ();
+	}
 	if (_stripable) {
 		StripableList sl;
 
@@ -796,6 +813,9 @@ GainMeterBase::amp_stop_touch (int state)
 		_touch_control_group.reset ();
 	}
 	effective_gain_display ();
+	if (_gain_tooltip) {
+		_gain_tooltip->end_drag ();
+	}
 }
 
 gint

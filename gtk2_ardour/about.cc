@@ -647,7 +647,7 @@ About::About ()
 	set_translator_credits (t);
 	set_copyright (_("Copyright (C) 1999-2026 Paul Davis\n"));
 	set_license (gpl);
-	set_name (X_("Ardour"));
+	set_name (PROGRAM_NAME);
 	set_website (X_("https://ardour.org/"));
 	set_website_label (_("http://ardour.org/"));
 	set_version ((string_compose(_("%1%2\n(rev %3)\n%4%5"),

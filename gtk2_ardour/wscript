@@ -694,7 +694,7 @@ def build(bld):
     if sys.platform == 'darwin':
         obj.uselib += ' AUDIOUNITS OSX '
         obj.use    += ' libappleutility'
-        obj.source += [ 'cocoacarbon.mm', 'bundle_env_cocoa.cc' ]
+        obj.source += [ 'cocoacarbon.mm', 'bundle_env_cocoa.cc', 'editor_macos_gestures.mm' ]
     elif bld.env['build_target'] == 'mingw':
         obj.source += [ 'bundle_env_mingw.cc' ]
         obj.source += [ 'windows_icon.rc' ]
@@ -1000,7 +1000,7 @@ def build(bld):
 
     # Application/Product specific resources (icon, splash)
     pgmname = bld.env['PROGRAM_NAME']
-    bld.install_files(os.path.join(bld.env['DATADIR'], 'resources'), bld.path.ant_glob('resources/' + pgmname + '*'))
+    bld.install_files(os.path.join(bld.env['DATADIR'], 'resources'), bld.path.ant_glob(['resources/' + pgmname + '*']))
 
     if bld.env['build_target'] == 'mingw' or bld.env['build_target'] == 'msvc':
         # These icons need to overwrite the files already installed in the icons
@@ -1012,7 +1012,7 @@ def build(bld):
     bld.install_files(bld.env['CONFDIR'], 'default_ui_config')
     # Color Themes. Find each color file for this program only
     # and install
-    bld.install_files (os.path.join(bld.env['DATADIR'], 'themes'), bld.path.ant_glob ('themes/*-' + pgmname.lower() + '.colors'))
+    bld.install_files (os.path.join(bld.env['DATADIR'], 'themes'), bld.path.ant_glob (['themes/*-' + pgmname.lower() + '.colors']))
 
     # Default export stuff
     bld.install_files(os.path.join(bld.env['CONFDIR'], 'export'), bld.path.ant_glob('export/*.format'))

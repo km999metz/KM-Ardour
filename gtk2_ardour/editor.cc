@@ -799,6 +799,9 @@ Editor::Editor ()
 
 Editor::~Editor()
 {
+#ifdef __APPLE__
+	gdk_window_remove_filter (nullptr, &Editor::canvas_magnify_filter, this);
+#endif
 	delete own_bindings;
 	delete tempo_marker_menu;
 	delete meter_marker_menu;
@@ -5484,6 +5487,10 @@ Editor::super_rapid_screen_update ()
 void
 Editor::session_going_away ()
 {
+	_canvas_click_pending = false;
+#ifdef __APPLE__
+	_pinch_active = false;
+#endif
 	_have_idled = false;
 
 	_session_connections.drop_connections ();

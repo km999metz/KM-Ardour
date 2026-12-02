@@ -1096,6 +1096,13 @@ private:
 	bool button_release_handler (ArdourCanvas::Item*, GdkEvent*, ItemType);
 	bool button_press_dispatch (GdkEventButton*);
 	bool button_release_dispatch (GdkEventButton*);
+	void begin_canvas_click (GdkEventButton*, bool surface);
+	void update_canvas_click_motion (GdkEventMotion*);
+	bool take_canvas_click (GdkEventButton*);
+	void locate_canvas_click (GdkEventButton*);
+	bool _canvas_click_pending = false;
+	double _canvas_click_root_x = 0;
+	double _canvas_click_root_y = 0;
 	bool motion_handler (ArdourCanvas::Item*, GdkEvent*, bool from_autoscroll = false);
 	bool enter_handler (ArdourCanvas::Item*, GdkEvent*, ItemType);
 	bool leave_handler (ArdourCanvas::Item*, GdkEvent*, ItemType);
@@ -1613,6 +1620,16 @@ private:
 	bool track_canvas_button_press_event (GdkEventButton* event);
 	bool track_canvas_button_release_event (GdkEventButton* event);
 	bool track_canvas_motion_notify_event (GdkEventMotion* event);
+
+#ifdef __APPLE__
+	static GdkFilterReturn canvas_magnify_filter (GdkXEvent*, GdkEvent*, gpointer);
+	bool _pinch_active = false;
+	bool _pinch_saved_visual = false;
+	double _pinch_samples_per_pixel = 0;
+	double _pinch_maximum_samples_per_pixel = 1;
+	double _pinch_anchor_x = 0;
+	double _pinch_anchor_sample = 0;
+#endif
 
 	Gtk::Allocation _canvas_viewport_allocation;
 	void track_canvas_viewport_allocate (Gtk::Allocation alloc);

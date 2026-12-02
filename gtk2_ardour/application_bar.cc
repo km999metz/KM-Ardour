@@ -213,8 +213,7 @@ ApplicationBar::on_parent_changed (Gtk::Widget*)
 	int col = 0;
 #define TCOL col, col + 1
 
-	_table.attach (_transport_ctrl, TCOL, 0, 1 , SHRINK, SHRINK, 0, 0);
-	_table.attach (*ssbox,         TCOL, 1, 2 , FILL,   SHRINK, 0, 0);
+	_table.attach (*ssbox, TCOL, 0, 2, FILL, SHRINK, 0, 0);
 	++col;
 
 	_table.attach (_recpunch_spacer, TCOL, 0, 2 , SHRINK, EXPAND|FILL, 3, 0);
@@ -229,6 +228,10 @@ ApplicationBar::on_parent_changed (Gtk::Widget*)
 	_table.attach (_punch_out_button,     col + 2,  col + 3, 0, 1 , FILL, SHRINK, hpadding, vpadding);
 	_table.attach (_record_mode_selector, col,      col + 3, 1, 2 , FILL, SHRINK, hpadding, vpadding);
 	col += 3;
+
+	/* Keep the global Solo/Audition/Feedback indicators beside Punch Out. */
+	_table.attach (*alert_box, TCOL, 0, 2, SHRINK, EXPAND|FILL, hpadding, 0);
+	++col;
 
 	_table.attach (_latency_spacer, TCOL, 0, 2 , SHRINK, EXPAND|FILL, 3, 0);
 	++col;
@@ -246,6 +249,7 @@ ApplicationBar::on_parent_changed (Gtk::Widget*)
 	_table.attach (_primary_clock_spacer, TCOL, 0, 2 , SHRINK, EXPAND|FILL, 3, 0);
 	++col;
 
+	const int clock_start_col = col;
 	_table.attach (_primary_clock,                col,     col + 2, 0, 1 , FILL, SHRINK, hpadding, 0);
 	_table.attach (*(_primary_clock.left_btn()),  col,     col + 1, 1, 2 , FILL, SHRINK, hpadding, 0);
 	_table.attach (*(_primary_clock.right_btn()), col + 1, col + 2, 1, 2 , FILL, SHRINK, hpadding, 0);
@@ -264,6 +268,11 @@ ApplicationBar::on_parent_changed (Gtk::Widget*)
 		col += 2;
 	}
 
+	/* A separate row keeps the transport centered under the visible clocks.
+	 * Sharing their columns avoids adding another wide group to the toolbar.
+	 */
+	_table.attach (_transport_ctrl, clock_start_col, col, 2, 3, SHRINK, SHRINK, 0, vpadding);
+
 	_table.attach (_cuectrl_spacer, TCOL, 0, 2 , SHRINK, EXPAND|FILL, 3, 0);
 	++col;
 
@@ -277,9 +286,6 @@ ApplicationBar::on_parent_changed (Gtk::Widget*)
 	++col;
 
 	_table.attach (*monitor_box, TCOL, 0, 2 , SHRINK, EXPAND|FILL, 3, 0);
-	++col;
-
-	_table.attach (*alert_box, TCOL, 0, 2, SHRINK, EXPAND|FILL, hpadding, 0);
 	++col;
 
 	_table.attach (*(manage (new ArdourVSpacer ())), TCOL, 0, 2 , SHRINK, EXPAND|FILL, 3, 0);

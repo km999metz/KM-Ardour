@@ -1420,9 +1420,60 @@ Editor::button_press_handler_3 (ArdourCanvas::Item* item, GdkEvent* event, ItemT
 	return false;
 }
 
+void
+Editor::begin_canvas_click (GdkEventButton* event, bool surface)
+{
+	Editing::MouseMode const mode = effective_mouse_mode();
+	_canvas_click_pending = surface && event->type == GDK_BUTTON_PRESS && event->button == 1 &&
+	        UIConfiguration::instance().get_click_to_locate() &&
+	        Keyboard::modifier_state_equals (event->state, Keyboard::ModifierMask (0)) &&
+	        (mode == MouseObject || mode == MouseRange) && !internal_editing() &&
+	        _session && !_session->actively_recording() && !_session->config.get_external_sync();
+	_canvas_click_root_x = event->x_root;
+	_canvas_click_root_y = event->y_root;
+}
+
+void
+Editor::update_canvas_click_motion (GdkEventMotion* event)
+{
+	if (_canvas_click_pending && gtk_drag_check_threshold (GTK_WIDGET (_track_canvas->gobj()),
+	        (int) _canvas_click_root_x, (int) _canvas_click_root_y, (int) event->x_root, (int) event->y_root)) {
+		_canvas_click_pending = false;
+	}
+}
+
+bool
+Editor::take_canvas_click (GdkEventButton* event)
+{
+	bool const pending = _canvas_click_pending;
+	_canvas_click_pending = false;
+	Editing::MouseMode const mode = effective_mouse_mode();
+	return pending && event->button == 1 && UIConfiguration::instance().get_click_to_locate() &&
+	        Keyboard::modifier_state_equals (event->state, Keyboard::ModifierMask (0)) &&
+	        (mode == MouseObject || mode == MouseRange) && !internal_editing() &&
+	        _session && !_session->actively_recording() && !_session->config.get_external_sync() &&
+	        !gtk_drag_check_threshold (GTK_WIDGET (_track_canvas->gobj()),
+	                (int) _canvas_click_root_x, (int) _canvas_click_root_y, (int) event->x_root, (int) event->y_root);
+}
+
+void
+Editor::locate_canvas_click (GdkEventButton* event)
+{
+	/* Same transport disposition as clicking a time ruler. The event must
+	 * have canvas coordinates, including the horizontal scroll offset. */
+	timepos_t where (canvas_event_time (reinterpret_cast<GdkEvent*> (event)));
+	snap_to_with_modifier (where, reinterpret_cast<GdkEvent*> (event));
+	_pending_locate_request = true;
+	_session->request_locate (where.samples(), false, _session->transport_rolling() ? MustRoll : RollIfAppropriate);
+}
+
 bool
 Editor::button_press_handler (ArdourCanvas::Item* item, GdkEvent* event, ItemType item_type)
 {
+	bool const surface = item_type == StreamItem || item_type == DropZoneItem || item_type == SelectionItem ||
+	        (item_type == RegionItem && !dynamic_cast<AutomationRegionView*> (clicked_regionview));
+	begin_canvas_click (&event->button, surface);
+
 	if (event->type == GDK_2BUTTON_PRESS) {
 		_drags->mark_double_click ();
 		gdk_pointer_ungrab (GDK_CURRENT_TIME);
@@ -1512,6 +1563,7 @@ bool
 Editor::button_release_handler (ArdourCanvas::Item* item, GdkEvent* event, ItemType item_type)
 {
 	timepos_t where (canvas_event_time (event));
+	bool const locate_on_release = take_canvas_click (&event->button);
 
 	/* no action if we're recording */
 
@@ -1770,6 +1822,9 @@ Editor::button_release_handler (ArdourCanvas::Item* item, GdkEvent* event, ItemT
 
 		/* do any (de)selection operations that should occur on button release */
 		button_selection (item, event, item_type);
+		if (locate_on_release) {
+			locate_canvas_click (&event->button);
+		}
 
 		return true;
 		break;
@@ -1848,6 +1903,9 @@ Editor::determine_mapping_grid_snap (timepos_t t)
 bool
 Editor::motion_handler (ArdourCanvas::Item* item, GdkEvent* event, bool from_autoscroll)
 {
+	if (!from_autoscroll) {
+		update_canvas_click_motion (&event->motion);
+	}
 	auto mouse_mode = current_mouse_mode ();
 
 	_last_motion_y = event->motion.y;
@@ -2254,6 +2312,7 @@ Editor::start_selection_grab (ArdourCanvas::Item* /*item*/, GdkEvent* event)
 void
 Editor::escape ()
 {
+	_canvas_click_pending = false;
 	if (_drags->active ()) {
 		_drags->abort ();
 	} else if (_session) {

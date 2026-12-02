@@ -171,6 +171,7 @@ Editor::canvas_scroll_event (GdkEventScroll *event, bool from_canvas)
 bool
 Editor::track_canvas_button_press_event (GdkEventButton *event)
 {
+	begin_canvas_click (event, true);
 	_track_canvas->grab_focus();
 	if (!internal_editing() && !Keyboard::is_context_menu_event (event)) {
 		begin_reversible_selection_op (X_("Clear Selection Click (track canvas)"));
@@ -183,25 +184,27 @@ Editor::track_canvas_button_press_event (GdkEventButton *event)
 bool
 Editor::track_canvas_button_release_event (GdkEventButton *event)
 {
+	bool const locate_on_release = take_canvas_click (event);
+	GdkEvent copy = *((GdkEvent*) event);
+	Duple const where = _track_canvas->window_to_canvas (Duple (event->x, event->y));
+	copy.button.x = where.x;
+	copy.button.y = where.y;
+	bool moved = false;
 	if (!Keyboard::is_context_menu_event (event)) {
 		if (_drags->active ()) {
-
-			GdkEvent copy = *((GdkEvent*) event);
-			Duple winpos = Duple (event->x, event->y);
-			Duple where = _track_canvas->window_to_canvas (winpos);
-
-			copy.button.x = where.x;
-			copy.button.y = where.y;
-
-			_drags->end_grab (&copy);
+			moved = _drags->end_grab (&copy);
 		}
+	}
+	if (locate_on_release && !moved) {
+		locate_canvas_click (&copy.button);
 	}
 	return false;
 }
 
 bool
-Editor::track_canvas_motion_notify_event (GdkEventMotion */*event*/)
+Editor::track_canvas_motion_notify_event (GdkEventMotion *event)
 {
+	update_canvas_click_motion (event);
 	int x, y;
 	/* keep those motion events coming */
 	_track_canvas->get_pointer (x, y);

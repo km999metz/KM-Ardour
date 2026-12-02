@@ -43,11 +43,13 @@ PersistentTooltip::PersistentTooltip (Gtk::Widget* target, bool  draggable, int 
 	target->signal_leave_notify_event().connect (sigc::mem_fun (*this, &PersistentTooltip::leave), false);
 	target->signal_button_press_event().connect (sigc::mem_fun (*this, &PersistentTooltip::press), false);
 	target->signal_button_release_event().connect (sigc::mem_fun (*this, &PersistentTooltip::release), false);
+	target->signal_unmap().connect (sigc::mem_fun (*this, &PersistentTooltip::end_drag));
 	_tooltip_timeout = Gtk::Settings::get_default()->property_gtk_tooltip_timeout ();
 }
 
 PersistentTooltip::~PersistentTooltip ()
 {
+	_timeout.disconnect ();
 	delete _window;
 }
 
@@ -111,6 +113,33 @@ bool
 PersistentTooltip::dragging () const
 {
 	return _maybe_dragging && _draggable;
+}
+
+void
+PersistentTooltip::begin_drag ()
+{
+	_maybe_dragging = true;
+	_timeout.disconnect ();
+	show ();
+}
+
+void
+PersistentTooltip::end_drag ()
+{
+	_maybe_dragging = false;
+	_timeout.disconnect ();
+
+	/* A pointer grab can end outside the target without another leave event.
+	 * Keep the final value visible only when the pointer is still over it.
+	 */
+	int x = -1;
+	int y = -1;
+	if (_target->get_mapped ()) {
+		_target->get_pointer (x, y);
+	}
+	if (x < 0 || y < 0 || x >= _target->get_width () || y >= _target->get_height ()) {
+		hide ();
+	}
 }
 
 void
@@ -215,6 +244,9 @@ void
 PersistentTooltip::set_tip (string t)
 {
 	_tip = t;
+	if (_tip.empty ()) {
+		hide ();
+	}
 
 	if (_label) {
 		_label->set_markup (t);

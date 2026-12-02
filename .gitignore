@@ -26,6 +26,13 @@ depcomp
 # OSX
 .DS_STORE
 
+# Generated KM branding resources (tools/km/branding.py prepare)
+/gtk2_ardour/resources/KM Ardour-*.png
+/gtk2_ardour/themes/*-km ardour.colors
+/tools/osx_packaging/KM-Ardour/
+/km-build-logs/
+/dist/
+
 # misc editor/tools
 *~
 *.swp

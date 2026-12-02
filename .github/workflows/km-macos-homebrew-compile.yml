@@ -1,0 +1,79 @@
+name: KM Ardour Mac test build
+
+on:
+  push:
+    branches: [km/macos-custom]
+    paths:
+      - .github/workflows/km-macos-homebrew-compile.yml
+      - tools/km/**
+      - tools/osx_packaging/**
+      - gtk2_ardour/**
+      - libs/**
+      - wscript
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: km-mac-experimental-compile-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compile:
+    if: github.repository == 'km999metz/KM-Ardour'
+    runs-on: macos-15
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Prepare KM branding resources
+        run: python3 tools/km/branding.py prepare
+      - name: Restore compilation cache
+        id: build-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: build/
+          key: km-macos15-arm64-v1-${{ hashFiles('tools/km/macos-homebrew-compile.sh') }}-${{ github.sha }}-${{ github.run_attempt }}
+          restore-keys: |
+            km-macos15-arm64-v1-${{ hashFiles('tools/km/macos-homebrew-compile.sh') }}-
+      - name: Compile with recorded experimental dependencies
+        id: compile
+        shell: bash
+        env:
+          KM_PROGRAM_NAME: KM Ardour
+        run: bash tools/km/macos-homebrew-compile.sh
+      - name: Package and verify the Mac test app
+        id: package
+        shell: bash
+        run: bash tools/km/package-macos.sh
+      - name: Upload the verified test app
+        if: success() && steps.package.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: KM-Ardour-macOS-arm64
+          path: |
+            dist/KM-Ardour-macOS-arm64.zip
+            dist/KM-Ardour-macOS-arm64.zip.sha256
+          retention-days: 14
+          if-no-files-found: error
+      - name: Save compilation cache
+        if: always() && steps.compile.outcome != 'skipped' && steps.build-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: build/
+          key: ${{ steps.build-cache.outputs.cache-primary-key }}
+      - name: Upload compilation diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: km-mac-build-logs
+          path: |
+            km-build-logs/
+            build/config.log
+            build/c4che/_cache.py
+          retention-days: 7
+          if-no-files-found: warn
