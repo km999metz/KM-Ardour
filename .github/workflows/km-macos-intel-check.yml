@@ -49,6 +49,10 @@ jobs:
         env:
           KM_PROGRAM_NAME: KM Ardour
         run: bash tools/km/macos-homebrew-compile.sh
+      - name: Smoke-test native Intel application and dummy session
+        id: runtime-smoke
+        if: success() && steps.compile.outcome == 'success'
+        run: python3 tools/km/smoke-native-macos.py
       - name: Save Intel compilation cache
         if: always() && steps.compile.outcome != 'skipped' && steps.build-cache.outputs.cache-hit != 'true'
         continue-on-error: true
