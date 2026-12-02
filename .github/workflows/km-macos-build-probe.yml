@@ -17,7 +17,9 @@ concurrency:
 jobs:
   prepare:
     if: github.repository == 'km999metz/KM-Ardour'
-    runs-on: macos-15
+    # The macos-15 arm64 pool could not allocate a runner. Try the other
+    # supported Apple Silicon image without restarting the full build queue.
+    runs-on: macos-26
     timeout-minutes: 15
     steps:
       - name: Verify Apple Silicon build environment
@@ -46,8 +48,13 @@ jobs:
           cd "$RUNNER_TEMP/km-build-preparation"
           git init build-tools
           git -C build-tools remote add origin https://git.ardour.org/ardour/ardour-build-tools.git
-          git -c http.connectTimeout=20 -c http.lowSpeedLimit=1024 -c http.lowSpeedTime=30 \
-            -C build-tools fetch --depth 1 origin "$KM_STACK_REVISION" 2>&1 | tee retrieval.log
+          if ! git -c http.connectTimeout=20 -c http.lowSpeedLimit=1024 -c http.lowSpeedTime=30 \
+            -C build-tools fetch --depth 1 origin "$KM_STACK_REVISION" 2>&1 | tee retrieval.log; then
+            # Ardour also documents this public, read-only transport. The
+            # expected commit is still verified before any source is used.
+            git -C build-tools remote set-url origin git://git.ardour.org/ardour/ardour-build-tools.git
+            git -C build-tools fetch --depth 1 origin "$KM_STACK_REVISION" 2>&1 | tee -a retrieval.log
+          fi
           git -C build-tools checkout --detach FETCH_HEAD
           test "$(git -C build-tools rev-parse HEAD)" = "$KM_STACK_REVISION"
           git -C build-tools archive --format=tar.gz --output=../official-build-tools.tar.gz HEAD
