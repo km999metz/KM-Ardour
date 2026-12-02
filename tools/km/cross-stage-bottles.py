@@ -24,6 +24,7 @@ import urllib.request
 OLD_PREFIX = "/opt/homebrew"
 TARGET_PREFIX = "/tmp/km-arm64"
 MARKER = ".km-cross-sdk.json"
+DOCUMENTATION_DIRS = {"doc", "man", "info"}
 
 spec = importlib.util.spec_from_file_location(
     "km_bundle", Path(__file__).with_name("verify-macos-bundle.py"))
@@ -83,6 +84,11 @@ def download(item, cache):
 
 def inside(path, root):
     return path.resolve().is_relative_to(root.resolve())
+
+
+def documentation_only(path, keg):
+    parts = path.relative_to(keg).parts
+    return len(parts) >= 2 and parts[0] == "share" and parts[1] in DOCUMENTATION_DIRS
 
 
 def extract_bottle(name, archive, prefix):
@@ -203,7 +209,7 @@ def merge_view(source, destination):
         destination.mkdir(parents=True, exist_ok=True)
         for child in source.iterdir():
             # Documentation does not belong in the compiler's shared view.
-            if source.name == "share" and child.name in {"doc", "man", "info"}:
+            if source.name == "share" and child.name in DOCUMENTATION_DIRS:
                 continue
             merge_view(child, destination / child.name)
     elif destination.exists() or destination.is_symlink():
@@ -249,6 +255,11 @@ def stage(manifest, cache, physical):
     for name, keg in kegs.items():
         for path in sorted(keg.rglob("*")):
             if path.is_symlink() or not path.is_file():
+                continue
+            # Documentation may include foreign-format example binaries, such
+            # as Java .class files sharing the fat Mach-O CAFEBABE signature.
+            # These directories are not exposed in the compiler SDK or bundle.
+            if documentation_only(path, keg):
                 continue
             identity = (path.stat().st_dev, path.stat().st_ino)
             if identity in inodes:
