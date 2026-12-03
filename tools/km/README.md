@@ -38,7 +38,8 @@ isolated directories and successful-stage checkpoints. It records any required
 host configuration adjustments. Cairo explicitly receives the macOS backend
 options from the same upstream `build-stack`: Quartz enabled, Xlib and XCB
 disabled. This prevents detection of the hosted Mac's unrelated Intel X11
-headers and libraries. The old Homebrew-only toolkit visibility
+headers and libraries. Pango explicitly links CoreFoundation for the Apple
+language APIs already used in its source. The old Homebrew-only toolkit visibility
 workarounds have been removed; the six custom runtime features are preserved.
 
 ### Fidelity and validation limits

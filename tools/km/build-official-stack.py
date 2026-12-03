@@ -49,6 +49,13 @@ STAGE_ADJUSTMENTS: dict[str, list[tuple[str, str, str]]] = {
         'the hosted Mac has Intel X11 headers/libraries in /usr/local that '
         'the cross recipe otherwise auto-detects.',
     )],
+    '052-pango-1.42.4': [(
+        'autoconfbuild --with-included-modules=yes --enable-introspection=no --disable-doc-cross-references',
+        'LIBS="${LIBS:+$LIBS }-framework CoreFoundation" '
+        'autoconfbuild --with-included-modules=yes --enable-introspection=no --disable-doc-cross-references',
+        'Link the Apple framework used by pango-language.c directly into '
+        'libpango; the upstream Makefile only adds it to libpangocairo.',
+    )],
 }
 
 
