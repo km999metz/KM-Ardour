@@ -56,6 +56,31 @@ STAGE_ADJUSTMENTS: dict[str, list[tuple[str, str, str]]] = {
         'Link the Apple framework used by pango-language.c directly into '
         'libpango; the upstream Makefile only adds it to libpangocairo.',
     )],
+    '071-rubberband-3.3.0': [(
+        'cp $this_script_dir/rb-wscript ./wscript\nwafbuild',
+        r'''cp $this_script_dir/rb-wscript ./wscript
+"${BLDDEP}/bin/python" - <<'KM_RUBBERBAND_VERSION'
+import re
+
+with open('rubberband/RubberBandStretcher.h', 'r') as source:
+    versions = re.findall(r'^#define\s+RUBBERBAND_VERSION\s+"([^"]+)"\s*$',
+                          source.read(), re.M)
+if versions != ['3.3.0']:
+    raise SystemExit('Expected exactly RUBBERBAND_VERSION 3.3.0, got %r' % versions)
+with open('wscript', 'r') as source:
+    script = source.read()
+old = "dict = {'PREFIX' : bld.env.PREFIX }"
+if script.count(old) != 1:
+    raise SystemExit('Expected exactly one pinned Rubber Band substitution dictionary')
+new = "dict = {'PREFIX' : bld.env.PREFIX, 'VERSION' : %r }" % versions[0]
+with open('wscript', 'w') as output:
+    output.write(script.replace(old, new, 1))
+KM_RUBBERBAND_VERSION
+wafbuild''',
+        'Populate rubberband.pc VERSION from the verified 3.3.0 source header; '
+        'the pinned rb-wscript supplies PREFIX but omits VERSION. Only the '
+        'copied local metadata substitution dictionary changes.',
+    )],
 }
 
 
