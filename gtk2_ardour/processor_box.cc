@@ -263,7 +263,7 @@ static std::unique_ptr<KMPluginEdit>
 km_capture_plugin_edit (Session* session, std::shared_ptr<Route> const& route,
                         std::shared_ptr<Processor> const& processor, bool adding)
 {
-	if (!session || !route || !KMPluginEdit::supported (processor)) {
+	if (!session || !route || !processor || !KMPluginEdit::supported (processor)) {
 		return {};
 	}
 	try {
@@ -302,8 +302,9 @@ km_remove_plugin_with_undo (Session* session, std::shared_ptr<Route> const& rout
 {
 	std::unique_ptr<KMPluginEdit> command = km_capture_plugin_edit (session, route, processor, false);
 	const std::string name = string_compose (_("Delete %1 from %2"), processor->display_name (), route->name ());
+	const PBD::ID id = processor->id ();
 	const int rv = route->remove_processor (processor);
-	if (rv == 0 && !route->processor_by_id (processor->id ())) {
+	if (rv == 0 && !route->processor_by_id (id)) {
 		km_commit_plugin_edit (session, std::move (command), name);
 	}
 	return rv;
@@ -2443,7 +2444,7 @@ ProcessorBox::object_drop (DnDVBox<ProcessorEntry>* source, ProcessorEntry* posi
 		XMLNode& state = (*i)->get_state ();
 		XMLNodeList nlist;
 		nlist.push_back (&state);
-		paste_processor_state (nlist, p);
+		paste_processor_state (nlist, p, context->get_suggested_action () != Gdk::ACTION_MOVE);
 		delete &state;
 	}
 
@@ -3914,7 +3915,7 @@ ProcessorBox::paste_processors (std::shared_ptr<Processor> before)
 }
 
 void
-ProcessorBox::paste_processor_state (const XMLNodeList& nlist, std::shared_ptr<Processor> p)
+ProcessorBox::paste_processor_state (const XMLNodeList& nlist, std::shared_ptr<Processor> p, bool record_undo)
 {
 	XMLNodeConstIterator niter;
 	list<std::shared_ptr<Processor> > copies;
@@ -4082,7 +4083,7 @@ probably because the I/O configuration of the plugins\n\
 could not match the configuration of this track.");
 		MessageDialog am (msg);
 		am.run ();
-	} else {
+	} else if (record_undo) {
 		for (auto const& processor : copies) {
 			km_record_added_plugin (_session, _route, processor);
 		}
