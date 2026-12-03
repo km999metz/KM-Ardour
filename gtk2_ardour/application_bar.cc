@@ -148,8 +148,13 @@ ApplicationBar::on_parent_changed (Gtk::Widget*)
 	assert (!_have_layout);
 	_have_layout = true;
 
-	_transport_ctrl.setup (ARDOUR_UI::instance ());
+	_transport_ctrl.setup (ARDOUR_UI::instance (), TransportControlUI::ToolbarLayout);
 	_transport_ctrl.map_actions ();
+
+	HBox* utility_box = manage (new HBox);
+	utility_box->set_spacing (PX_SCALE(2));
+	utility_box->pack_start (_transport_ctrl.midi_panic_button (), false, false);
+	utility_box->pack_start (_transport_ctrl.click_button (), false, false);
 
 	/* sync_button */
 	_sync_button.signal_button_press_event().connect (sigc::mem_fun (*this, &ApplicationBar::sync_button_clicked), false);
@@ -185,9 +190,9 @@ ApplicationBar::on_parent_changed (Gtk::Widget*)
 	alert_box->set_homogeneous (true);
 	alert_box->set_spacing (1);
 	alert_box->set_border_width (0);
-	alert_box->pack_start (_solo_alert_button, true, true);
 	alert_box->pack_start (_auditioning_alert_button, true, true);
 	alert_box->pack_start (_feedback_alert_button, true, true);
+	_solo_alert_button.set_size_request (PX_SCALE(64), -1);
 
 	/* monitor section sub-group */
 	VBox* monitor_box = manage (new VBox);
@@ -227,10 +232,12 @@ ApplicationBar::on_parent_changed (Gtk::Widget*)
 	_table.attach (_punch_space,          col + 1,  col + 2, 0, 1 , FILL, SHRINK, 0, vpadding);
 	_table.attach (_punch_out_button,     col + 2,  col + 3, 0, 1 , FILL, SHRINK, hpadding, vpadding);
 	_table.attach (_record_mode_selector, col,      col + 3, 1, 2 , FILL, SHRINK, hpadding, vpadding);
+	_table.attach (*utility_box,          col,      col + 3, 2, 3 , SHRINK, SHRINK, hpadding, vpadding);
 	col += 3;
 
-	/* Keep the global Solo/Audition/Feedback indicators beside Punch Out. */
-	_table.attach (*alert_box, TCOL, 0, 2, SHRINK, EXPAND|FILL, hpadding, 0);
+	/* Audition and Feedback remain compact above the wider Solo control. */
+	_table.attach (*alert_box, TCOL, 0, 2, FILL, SHRINK, hpadding, 0);
+	_table.attach (_solo_alert_button, TCOL, 2, 3, FILL, SHRINK, hpadding, vpadding);
 	++col;
 
 	_table.attach (_latency_spacer, TCOL, 0, 2 , SHRINK, EXPAND|FILL, 3, 0);
@@ -249,10 +256,21 @@ ApplicationBar::on_parent_changed (Gtk::Widget*)
 	_table.attach (_primary_clock_spacer, TCOL, 0, 2 , SHRINK, EXPAND|FILL, 3, 0);
 	++col;
 
+	/* Place tempo, meter and sync information to the left of the clocks. */
+	_table.attach (*_primary_clock.left_btn(),  col,     col + 1, 0, 1, FILL, SHRINK, hpadding, 0);
+	_table.attach (*_primary_clock.right_btn(), col + 1, col + 2, 0, 1, FILL, SHRINK, hpadding, 0);
+	col += 2;
+
+	if (!ARDOUR::Profile->get_small_screen()) {
+		_table.attach (*_secondary_clock.left_btn(), TCOL, 0, 1, FILL, SHRINK, hpadding, 0);
+		/* Usually blank with the internal clock; retain the sync delta and
+		 * other secondary-clock details beneath its source indicator. */
+		_table.attach (*_secondary_clock.right_btn(), TCOL, 1, 2, FILL, SHRINK, hpadding, 0);
+		++col;
+	}
+
 	const int clock_start_col = col;
-	_table.attach (_primary_clock,                col,     col + 2, 0, 1 , FILL, SHRINK, hpadding, 0);
-	_table.attach (*(_primary_clock.left_btn()),  col,     col + 1, 1, 2 , FILL, SHRINK, hpadding, 0);
-	_table.attach (*(_primary_clock.right_btn()), col + 1, col + 2, 1, 2 , FILL, SHRINK, hpadding, 0);
+	_table.attach (_primary_clock, col, col + 2, 0, 1, FILL, SHRINK, hpadding, 0);
 	col += 2;
 
 	if (!ARDOUR::Profile->get_small_screen()) {
@@ -260,18 +278,16 @@ ApplicationBar::on_parent_changed (Gtk::Widget*)
 		++col;
 
 		_table.attach (_secondary_clock,                col,     col + 2, 0, 1 , FILL, SHRINK, hpadding, 0);
-		_table.attach (*(_secondary_clock.left_btn()),  col,     col + 1, 1, 2 , FILL, SHRINK, hpadding, 0);
-		_table.attach (*(_secondary_clock.right_btn()), col + 1, col + 2, 1, 2 , FILL, SHRINK, hpadding, 0);
 		(ARDOUR_UI::instance()->secondary_clock)->set_no_show_all (true);
 		(ARDOUR_UI::instance()->secondary_clock)->left_btn()->set_no_show_all (true);
 		(ARDOUR_UI::instance()->secondary_clock)->right_btn()->set_no_show_all (true);
 		col += 2;
 	}
 
-	/* A separate row keeps the transport centered under the visible clocks.
-	 * Sharing their columns avoids adding another wide group to the toolbar.
+	/* The large transport spans the two lower rows, centered under the clocks.
+	 * Its size group is independent of the normal-height toolbar controls.
 	 */
-	_table.attach (_transport_ctrl, clock_start_col, col, 2, 3, SHRINK, SHRINK, 0, vpadding);
+	_table.attach (_transport_ctrl, clock_start_col, col, 1, 3, SHRINK, SHRINK, 0, vpadding);
 
 	_table.attach (_cuectrl_spacer, TCOL, 0, 2 , SHRINK, EXPAND|FILL, 3, 0);
 	++col;
@@ -332,7 +348,9 @@ ApplicationBar::on_parent_changed (Gtk::Widget*)
 
 	/*sizing */
 	Glib::RefPtr<SizeGroup> button_height_size_group = ARDOUR_UI::instance()->button_height_size_group;
-	button_height_size_group->add_widget (_transport_ctrl.size_button ());
+	button_height_size_group->add_widget (_transport_ctrl.click_button ());
+	button_height_size_group->add_widget (_transport_ctrl.midi_panic_button ());
+	button_height_size_group->add_widget (_solo_alert_button);
 	button_height_size_group->add_widget (_sync_button);
 	button_height_size_group->add_widget (_punch_in_button);
 	button_height_size_group->add_widget (_punch_out_button);

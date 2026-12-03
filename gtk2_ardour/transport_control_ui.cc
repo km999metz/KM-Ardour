@@ -82,8 +82,10 @@ TransportControlUI::map_actions ()
 }
 
 void
-TransportControlUI::setup (TransportControlProvider* ui)
+TransportControlUI::setup (TransportControlProvider* ui, Layout layout)
 {
+	const bool toolbar_layout = layout == ToolbarLayout;
+
 	_click_button.signal_button_press_event().connect (sigc::mem_fun (*ui, &TransportControlProvider::click_button_clicked), false);
 	_click_button.signal_scroll_event().connect (sigc::mem_fun (*this, &TransportControlUI::click_button_scroll), false);
 
@@ -110,20 +112,33 @@ TransportControlUI::setup (TransportControlProvider* ui)
 		transport_button_size_group->add_widget (_play_selection_button);
 		transport_button_size_group->add_widget (_roll_button);
 		transport_button_size_group->add_widget (_stop_button);
-		transport_button_size_group->add_widget (_midi_panic_button);
-		transport_button_size_group->add_widget (_click_button);
+		if (toolbar_layout) {
+			Glib::RefPtr<SizeGroup> utility_size_group = SizeGroup::create (SIZE_GROUP_BOTH);
+			utility_size_group->add_widget (_midi_panic_button);
+			utility_size_group->add_widget (_click_button);
+		} else {
+			transport_button_size_group->add_widget (_midi_panic_button);
+			transport_button_size_group->add_widget (_click_button);
+		}
 	}
 
 #define PX_SCALE(px) std::max((float)px, rintf((float)px * UIConfiguration::instance().get_ui_scale()))
 
 	_click_button.set_size_request (PX_SCALE(20), PX_SCALE(20));
+	if (toolbar_layout) {
+		/* The seven playback controls share this larger square size. Their
+		 * vector icons scale with the allocation; utility buttons stay small. */
+		_stop_button.set_size_request (PX_SCALE(40), PX_SCALE(40));
+	}
 	set_spacing (PX_SCALE(2));
 
 #undef PX_SCALE
 
 	if (!ARDOUR::Profile->get_mixbus()) {
-		pack_start (_midi_panic_button, true, true, 0);
-		pack_start (_click_button, true, true, 0);
+		if (!toolbar_layout) {
+			pack_start (_midi_panic_button, true, true, 0);
+			pack_start (_click_button, true, true, 0);
+		}
 		pack_start (_goto_start_button, true, true);
 		pack_start (_goto_end_button, true, true);
 		pack_start (_auto_loop_button, true, true);

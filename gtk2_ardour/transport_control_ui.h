@@ -36,7 +36,11 @@ class TransportControlUI : public ARDOUR::SessionHandlePtr, public Gtk::HBox
 public:
 	TransportControlUI ();
 
-	void setup (TransportControlProvider*);
+	enum Layout { StandardLayout, ToolbarLayout };
+
+	/* ToolbarLayout leaves Panic and Metronome unparented so the application
+	 * bar can place them beside its recording controls. */
+	void setup (TransportControlProvider*, Layout = StandardLayout);
 	void map_actions ();
 	void set_session (ARDOUR::Session *s);
 

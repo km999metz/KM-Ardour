@@ -18,6 +18,34 @@ The first Apple Silicon version contains these six changes:
 
 Plug-in undo/redo and native macOS file dialogs are deferred to a later version.
 
+## Toolbar revision
+
+The December 3 interface mockup adds these layout changes to that baseline:
+
+- Seven larger transport buttons, centered below the two clocks. Their order
+  remains Start, End, Loop, Play Range, Play, Stop and Record.
+- The primary clock's tempo/time-signature information and secondary clock's
+  sync-source information sit to the left of the clocks. Secondary details
+  such as external sync delta remain available below its source indicator.
+- MIDI Panic and Metronome remain small and sit below the recording-mode
+  selector. Hiding optional recording controls does not hide these utilities.
+- Audition and Feedback sit above a wider Solo indicator beside Punch Out.
+
+The large controls use 40 logical pixels, utilities retain their 20-pixel
+minimum, and Solo has a 64-pixel minimum width, all through the existing UI
+scale. This layout applies to the main toolbar; the separate Big Transport
+window retains its existing layout. Clock formats, visibility preferences,
+button actions and shortcuts retain their existing behavior.
+
+## Build baseline for future revisions
+
+On **2026-12-03**, the user reported that the delivered **9.10.26**
+official-stack build "works better" and requested that future revisions use
+the same build configuration. Preserve the pinned compiler, SDK, dependency
+recipe, configure flags and packaging workflow described below when making
+further source or interface changes. [Project instructions](../../AGENTS.md)
+record this requirement for subsequent work.
+
 ## Official dependency rebuild
 
 The first Apple Silicon build launched on the user's M2 Mac, and the user
@@ -74,15 +102,18 @@ the package and source identities. Build-time metadata still correctly says the
 Intel builder did not run the ARM executable; the later native check is recorded
 separately.
 
-Interactive playback, plug-in windows, gestures and performance with the user's
-song remain unverified for this rebuild. It is **not yet performance-validated**,
-and the rebuild alone does not prove the beachball problem is fixed. The app is
-not Apple notarized.
+The user's "works better" report is evidence of an improvement in their use of
+this rebuild. It is not a controlled performance comparison or confirmation
+that all responsiveness, beachball or shutdown issues are resolved. Automated
+validation covers launch and dummy-session creation; it does not cover
+interactive playback, plug-in windows, gestures or the user's full song. The
+app is not Apple notarized.
 
 Optional GM synth and video helpers use verified upstream archives. Availability
 is recorded in the packaged component manifest. Commercial Harrison demo
 plug-ins are not bundled. The original Homebrew build workflows remain in the
-repository as historical build paths, separate from this replacement workflow.
+repository for historical reference only; new revisions use
+`.github/workflows/km-macos-official-stack.yml`.
 
 ### Build entry points
 
@@ -111,33 +142,12 @@ configure output, compiler/SDK versions and bundle verification under
 
 ## Branding
 
-Before configuring the custom build:
-
-```sh
-python3 tools/km/branding.py prepare
-./waf configure --arm64 --program-name='KM Ardour' --optimize --versioned
-```
-
-The complete configure options also depend on the installed Ardour dependency
-stack; the command above documents the branding options, not a full build recipe.
+The official-stack workflow runs `python3 tools/km/branding.py prepare` before
+configuration. Its full configure command in `compile-official-arm64.sh`
+includes `--program-name='KM Ardour'` and `--versioned`.
 `PROGRAM_NAME` selects `~/Library/Preferences/KM Ardour9` and
 `~/Library/Caches/KM Ardour9`, separate from stock Ardour. No preferences or
 sessions are migrated or replaced automatically.
-
-The complete CI entry points are:
-
-```sh
-python3 tools/km/branding.py prepare
-bash tools/km/macos-homebrew-compile.sh
-bash tools/km/package-macos.sh
-```
-
-For the Intel-hosted arm64 workflow, the compile and package steps are:
-
-```sh
-bash tools/km/cross-compile-arm64.sh
-KM_CROSS_BUILD=1 KM_STACK_PREFIX=/tmp/km-arm64 bash tools/km/package-macos.sh
-```
 
 The bundle finishing script changes the macOS display name, executable name,
 bundle identifier, icons and metadata. Run it on a freshly packaged bundle,
@@ -155,6 +165,27 @@ number are recorded in `Contents/Resources/km-build.json`. The existing
 Editable icon/splash sources and their exports are in `assets/`. To regenerate
 those exports, use `python3 tools/km/render_artwork.py` with CairoSVG 2.9.1.
 This artwork utility is not a build or runtime dependency.
+
+## Historical build commands
+
+These commands document the earlier Homebrew builds. **Do not use them for
+new KM Ardour revisions**; use the official-stack workflow and build entry
+points above.
+
+The native Homebrew workflow used:
+
+```sh
+python3 tools/km/branding.py prepare
+bash tools/km/macos-homebrew-compile.sh
+bash tools/km/package-macos.sh
+```
+
+The earlier Intel-hosted cross-build used Homebrew bottles:
+
+```sh
+bash tools/km/cross-compile-arm64.sh
+KM_CROSS_BUILD=1 KM_STACK_PREFIX=/tmp/km-arm64 bash tools/km/package-macos.sh
+```
 
 ## Acceptance checks on a Mac
 
