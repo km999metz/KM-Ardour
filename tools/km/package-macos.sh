@@ -117,6 +117,33 @@ spec = importlib.util.spec_from_file_location('km_bundle', root / 'tools/km/veri
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 bundle = module.Bundle(app)
+# Shell launchers belong in Resources so they are sealed as data, rather than
+# treated as unsigned nested code. Keep the public MacOS entry points as relative
+# aliases: the kernel passes the invoked alias as $0, preserving the wrappers'
+# existing paths to Contents/lib and the embedded Jadeo application.
+launcher_resources = app / 'Contents/Resources/bin'
+for launcher in sorted((app / 'Contents/MacOS').iterdir()):
+    if launcher == bundle.main or launcher.is_symlink() or not launcher.is_file():
+        continue
+    with launcher.open('rb') as stream:
+        if stream.read(2) != b'#!':
+            continue
+    launcher_resources.mkdir(exist_ok=True)
+    destination = launcher_resources / launcher.name
+    if destination.exists() or destination.is_symlink():
+        raise RuntimeError('Duplicate launcher resource: ' + str(destination))
+    launcher.rename(destination)
+    launcher.symlink_to(Path('../Resources/bin') / launcher.name)
+
+# Signing a bundle's designated main executable can sign/inspect the enclosing
+# bundle. Defer each such executable until its enclosing app is signed, after
+# every inner code object and nested application has already been signed.
+nested_apps = sorted(app.rglob('*.app'), key=lambda path: len(path.parts), reverse=True)
+bundle_mains = {bundle.main.resolve()}
+for nested in nested_apps:
+    with (nested / 'Contents/Info.plist').open('rb') as stream:
+        nested_info = plistlib.load(stream)
+    bundle_mains.add((nested / 'Contents/MacOS' / nested_info['CFBundleExecutable']).resolve())
 resource_audit = None
 if cross_build:
     # A valid Mach-O dependency graph does not prove that compiled-in data paths
@@ -134,7 +161,8 @@ if cross_build:
             continue
         info = module.macho_info(path)
         active_config = (path.suffix in active_suffixes or path.name in active_names
-                         or path.parent == app / 'Contents/MacOS')
+                         or path.parent == app / 'Contents/MacOS'
+                         or path.parent == launcher_resources)
         if not info and not active_config:
             continue
         data = path.read_bytes()
@@ -147,8 +175,10 @@ if cross_build:
         raise RuntimeError('Cross-build paths remain in packaged configuration: ' +
                            json.dumps(resource_audit['configuration_paths']))
 for path, _ in sorted(bundle.images(), key=lambda item: len(item[0].parts), reverse=True):
+    if path.resolve() in bundle_mains:
+        continue
     subprocess.run(['codesign', '--force', '--sign', '-', '--timestamp=none', str(path)], check=True)
-for nested in sorted(app.rglob('*.app'), key=lambda path: len(path.parts), reverse=True):
+for nested in nested_apps:
     subprocess.run(['codesign', '--force', '--sign', '-', '--timestamp=none', str(nested)], check=True)
 subprocess.run(['codesign', '--force', '--sign', '-', '--timestamp=none', str(app)], check=True)
 subprocess.run(['codesign', '--verify', '--deep', '--strict', '--verbose=2', str(app)], check=True)

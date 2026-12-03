@@ -257,6 +257,8 @@ class Bundle:
         if require_ardour:
             required = ["lib/ardour-au-scanner", "lib/ardour-vst3-scanner", "Resources/system_config",
                         "Resources/ardour.menus", "Resources/default_ui_config", "Resources/km-build.json",
+                        "Resources/ardour.keys", "Resources/clearlooks.rc",
+                        "lib/gtkengines/engines/libclearlooks.so",
                         "Resources/fonts.conf", "Resources/ArdourMono.ttf", "Resources/ArdourSans.ttf",
                         "Resources/resources/KM Ardour-splash.png", "Resources/themes/dark-km ardour.colors"]
             for relative in required:
