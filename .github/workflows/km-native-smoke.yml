@@ -1,0 +1,358 @@
+name: KM Ardour native ARM smoke
+
+on:
+  push:
+    branches: [km/macos-native-smoke]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: km-native-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    # Set false and push this branch to disable the job and cancel an older run.
+    if: ${{ github.repository == 'km999metz/KM-Ardour' && true }}
+    runs-on: macos-26
+    timeout-minutes: 10
+    env:
+      SOURCE_REPOSITORY: km999metz/KM-Ardour
+      SOURCE_RUN_ID: 47050851355
+      SOURCE_SHA: ac869f3d8c7a229c84deb4413e68e5c076937a97
+      SOURCE_BRANCH: km/macos-official-stack
+      SOURCE_WORKFLOW_PATH: .github/workflows/km-macos-official-stack.yml
+      SOURCE_ARTIFACT: KM-Ardour-macOS-arm64-official-stack
+    steps:
+      # No checkout, compilation, dependency installation, or bundle changes.
+      - name: Verify and test the exact finished app
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import datetime
+          import hashlib
+          import json
+          import os
+          import platform
+          import plistlib
+          import posixpath
+          import re
+          import signal
+          import stat
+          import subprocess
+          import sys
+          import tempfile
+          import time
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+          import xml.etree.ElementTree as ET
+          import zipfile
+          from pathlib import Path, PurePosixPath
+
+          logs = Path(os.environ['RUNNER_TEMP']) / 'km-native-smoke-diagnostics'
+          logs.mkdir(parents=True, exist_ok=True)
+          # Never pass the API credential to the downloaded app or child tools.
+          token = os.environ.pop('GITHUB_TOKEN', '')
+          child_env = dict(os.environ)
+          deadline = time.monotonic() + 480  # Leave time to upload diagnostics.
+          max_zip_bytes = 512 * 1024 * 1024
+          report = {
+              'started_utc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              'passed': False,
+              'source': {},
+              'host': {},
+              'checks': {},
+              'bundle_modified_or_resigned': False,
+              'limitations': [
+                  'Native command-line launch and dummy-backend session creation only.',
+                  'No interactive GUI, gestures, hardware audio, or third-party plug-in tests.',
+                  'No user song was opened; no performance comparison or beachball fix is proven.',
+                  'This external report does not rewrite the build-time metadata in the app.',
+                  'The runner uses its current macOS; this does not test every supported macOS.',
+              ],
+          }
+
+          def budget(seconds):
+              remaining = deadline - time.monotonic()
+              if remaining <= 0:
+                  raise RuntimeError('Smoke-test time budget exhausted')
+              return min(seconds, remaining)
+
+          def check(name, command, timeout=60, env=None):
+              entry = report['checks'][name] = {'passed': False}
+              log = logs / (name + '.log')
+              with log.open('wb') as output:
+                  process = subprocess.Popen(
+                      [str(part) for part in command], env=env or child_env,
+                      stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
+                  try:
+                      process.wait(timeout=budget(timeout))
+                  except (subprocess.TimeoutExpired, RuntimeError):
+                      os.killpg(process.pid, signal.SIGKILL)
+                      process.wait(timeout=5)
+                      entry['timed_out'] = True
+                      raise RuntimeError(name + ' exceeded its time limit') from None
+              entry.update(exit_code=process.returncode, passed=process.returncode == 0)
+              if process.returncode:
+                  raise RuntimeError(name + ' failed; see its diagnostic log')
+              return log.read_text(errors='replace')[:65536]
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, request, response, code, message, headers, url):
+                  return None
+
+          class HTTPSOnlyRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, request, response, code, message, headers, url):
+                  require_https(url)
+                  return super().redirect_request(request, response, code, message, headers, url)
+
+          def require_https(url):
+              parsed = urllib.parse.urlsplit(url)
+              if parsed.scheme != 'https' or not parsed.hostname or parsed.username or parsed.password:
+                  raise RuntimeError('An artifact download URL was not a valid HTTPS URL')
+
+          authenticated = urllib.request.build_opener(NoRedirect())
+          anonymous = urllib.request.build_opener(HTTPSOnlyRedirect())
+
+          def api_request(path):
+              return urllib.request.Request('https://api.github.com' + path, headers={
+                  'Authorization': 'Bearer ' + token,
+                  'Accept': 'application/vnd.github+json',
+                  'X-GitHub-Api-Version': '2022-11-28',
+                  'User-Agent': 'KM-Ardour-native-smoke',
+              })
+
+          def api_json(path):
+              try:
+                  with authenticated.open(api_request(path), timeout=budget(25)) as response:
+                      data = response.read(2 * 1024 * 1024 + 1)
+                  if len(data) > 2 * 1024 * 1024:
+                      raise RuntimeError('GitHub API response exceeded its size limit')
+                  return json.loads(data)
+              except urllib.error.HTTPError as error:
+                  raise RuntimeError('GitHub API request failed: HTTP ' + str(error.code)) from None
+              except urllib.error.URLError:
+                  raise RuntimeError('GitHub API request failed at the network layer') from None
+
+          def download_artifact(path, destination):
+              # The authenticated endpoint redirects to a short-lived signed URL.
+              # Resolve it separately so Authorization is never forwarded to storage.
+              try:
+                  with authenticated.open(api_request(path), timeout=budget(25)):
+                      raise RuntimeError('Artifact endpoint did not return its expected redirect')
+              except urllib.error.HTTPError as error:
+                  if error.code not in (302, 303, 307, 308):
+                      raise RuntimeError('Artifact API failed: HTTP ' + str(error.code)) from None
+                  location = error.headers.get('Location', '')
+                  error.close()
+              except urllib.error.URLError:
+                  raise RuntimeError('Artifact API request failed at the network layer') from None
+              require_https(location)
+              digest = hashlib.sha256()
+              size = 0
+              download_deadline = min(deadline, time.monotonic() + 150)
+              try:
+                  with anonymous.open(location, timeout=budget(25)) as response, destination.open('wb') as output:
+                      while True:
+                          if time.monotonic() > download_deadline:
+                              raise RuntimeError('Artifact download exceeded its time limit')
+                          block = response.read(1024 * 1024)
+                          if not block:
+                              break
+                          size += len(block)
+                          if size > max_zip_bytes:
+                              raise RuntimeError('Artifact ZIP exceeded its size limit')
+                          digest.update(block)
+                          output.write(block)
+              except urllib.error.HTTPError as error:
+                  raise RuntimeError('Artifact download failed: HTTP ' + str(error.code)) from None
+              except urllib.error.URLError:
+                  raise RuntimeError('Artifact download failed at the network layer') from None
+              return digest.hexdigest(), size
+
+          def validate_bundle_archive(archive):
+              with zipfile.ZipFile(archive) as zipped:
+                  entries = zipped.infolist()
+                  if len(entries) > 100000 or sum(item.file_size for item in entries) > 4 * 1024**3:
+                      raise RuntimeError('Packaged ZIP exceeded extraction limits')
+                  for item in entries:
+                      name = PurePosixPath(item.filename)
+                      if name.is_absolute() or '..' in name.parts or '\\' in item.filename:
+                          raise RuntimeError('Packaged ZIP contained an unsafe path')
+                      if stat.S_ISLNK(item.external_attr >> 16):
+                          if item.file_size > 4096:
+                              raise RuntimeError('Packaged ZIP contained an oversized symlink')
+                          target = zipped.read(item).decode('utf-8')
+                          resolved = posixpath.normpath(posixpath.join(posixpath.dirname(item.filename), target))
+                          if target.startswith('/') or resolved == '..' or resolved.startswith('../'):
+                              raise RuntimeError('Packaged ZIP contained an escaping symlink')
+
+          try:
+              report['host'] = {
+                  'system': platform.system(),
+                  'machine': check('host-architecture', ['/usr/bin/uname', '-m'], timeout=10).strip(),
+                  'macos': check('host-macos', ['/usr/bin/sw_vers'], timeout=10).strip(),
+              }
+              if report['host']['system'] != 'Darwin' or report['host']['machine'] != 'arm64':
+                  raise RuntimeError('This smoke test requires a native arm64 macOS runner')
+              repo = os.environ['SOURCE_REPOSITORY']
+              run_id = os.environ['SOURCE_RUN_ID']
+              expected_sha = os.environ['SOURCE_SHA'].lower()
+              if repo != 'km999metz/KM-Ardour' or not re.fullmatch(r'[1-9][0-9]*', run_id):
+                  raise RuntimeError('Set the exact source repository and successful source run ID')
+              if not re.fullmatch(r'[0-9a-f]{40}', expected_sha):
+                  raise RuntimeError('Set SOURCE_SHA to the exact expected source commit')
+              if not token:
+                  raise RuntimeError('A GitHub artifact-download credential was not provided')
+              prefix = '/repos/' + repo
+              run = api_json(prefix + '/actions/runs/' + run_id)
+              report['source'] = {key: run.get(key) for key in (
+                  'id', 'run_attempt', 'status', 'conclusion', 'head_sha', 'head_branch', 'path')}
+              report['source']['repository'] = repo
+              report['source']['expected_sha'] = expected_sha
+              if run.get('status') != 'completed' or run.get('conclusion') != 'success':
+                  raise RuntimeError('The source workflow has not completed successfully')
+              if run.get('head_sha', '').lower() != expected_sha:
+                  raise RuntimeError('Source run SHA does not match SOURCE_SHA')
+              if run.get('repository', {}).get('full_name') != repo:
+                  raise RuntimeError('Source workflow repository did not match')
+              if run.get('head_branch') != os.environ['SOURCE_BRANCH']:
+                  raise RuntimeError('Source workflow branch did not match')
+              if run.get('path', '').split('@', 1)[0] != os.environ['SOURCE_WORKFLOW_PATH']:
+                  raise RuntimeError('Source workflow path did not match')
+              artifacts = api_json(prefix + '/actions/runs/' + run_id + '/artifacts?per_page=100')
+              if artifacts.get('total_count', 0) > 100:
+                  raise RuntimeError('Unexpected artifact count; select an unambiguous source run')
+              matching = [item for item in artifacts.get('artifacts', [])
+                          if item.get('name') == os.environ['SOURCE_ARTIFACT']]
+              if len(matching) != 1 or matching[0].get('expired'):
+                  raise RuntimeError('The exact non-expired source artifact was not uniquely available')
+              artifact = matching[0]
+              if not 0 < artifact.get('size_in_bytes', 0) <= max_zip_bytes:
+                  raise RuntimeError('Source artifact has an unexpected size')
+              report['source']['artifact'] = {key: artifact.get(key) for key in (
+                  'id', 'name', 'size_in_bytes', 'created_at', 'digest')}
+
+              with tempfile.TemporaryDirectory(prefix='km-native-smoke-', dir=os.environ['RUNNER_TEMP']) as temporary:
+                  work = Path(temporary)
+                  outer = work / 'github-artifact.zip'
+                  outer_sha, outer_size = download_artifact(
+                      prefix + '/actions/artifacts/' + str(artifact['id']) + '/zip', outer)
+                  report['source']['download_sha256'] = outer_sha
+                  report['source']['download_bytes'] = outer_size
+                  api_digest = artifact.get('digest')
+                  if api_digest and api_digest != 'sha256:' + outer_sha:
+                      raise RuntimeError('Downloaded artifact did not match the GitHub SHA256 digest')
+                  filename = 'KM-Ardour-macOS-arm64.zip'
+                  inner = work / filename
+                  with zipfile.ZipFile(outer) as zipped:
+                      def member(basename):
+                          found = [item for item in zipped.infolist()
+                                   if not item.is_dir() and PurePosixPath(item.filename).name == basename]
+                          if len(found) != 1:
+                              raise RuntimeError('Artifact did not contain exactly one ' + basename)
+                          return found[0]
+                      checksum_member = member(filename + '.sha256')
+                      package_member = member(filename)
+                      if checksum_member.file_size > 4096 or package_member.file_size > max_zip_bytes:
+                          raise RuntimeError('Artifact contents exceeded size limits')
+                      checksum = zipped.read(checksum_member).decode('ascii').strip()
+                      match = re.fullmatch(r'([0-9A-Fa-f]{64})\s+\*?' + re.escape(filename), checksum)
+                      if not match:
+                          raise RuntimeError('The packaged checksum file had an unexpected format')
+                      expected_zip_sha = match.group(1).lower()
+                      digest = hashlib.sha256()
+                      with zipped.open(package_member) as source, inner.open('wb') as output:
+                          while True:
+                              budget(1)
+                              block = source.read(1024 * 1024)
+                              if not block:
+                                  break
+                              digest.update(block)
+                              output.write(block)
+                      actual_zip_sha = digest.hexdigest()
+                  report['package'] = {
+                      'filename': filename, 'expected_sha256': expected_zip_sha,
+                      'sha256': actual_zip_sha, 'size_bytes': inner.stat().st_size,
+                  }
+                  if actual_zip_sha != expected_zip_sha:
+                      raise RuntimeError('The packaged app ZIP failed its supplied SHA256 checksum')
+                  report['checks']['package-sha256'] = {'passed': True}
+                  validate_bundle_archive(inner)
+                  extracted = work / 'extracted'
+                  check('extract-app', ['/usr/bin/ditto', '-x', '-k', inner, extracted], timeout=90)
+                  app = extracted / 'KM-Ardour/KM Ardour.app'
+                  contents = app / 'Contents'
+                  info = plistlib.loads((contents / 'Info.plist').read_bytes())
+                  if info.get('CFBundleExecutable') != 'KMArdour' or info.get('CFBundleIdentifier') != 'com.km999metz.kmardour':
+                      raise RuntimeError('The packaged application identity did not match KM Ardour')
+                  metadata = json.loads((contents / 'Resources/km-build.json').read_text())
+                  report['package']['source_revision'] = metadata.get('source_revision')
+                  report['package']['version'] = info.get('CFBundleShortVersionString')
+                  if metadata.get('source_revision', '').lower() != expected_sha:
+                      raise RuntimeError('The packaged app source revision did not match the source run')
+                  check('codesign-verify', ['/usr/bin/codesign', '--verify', '--deep', '--strict', '--verbose=2', app])
+
+                  runtime_env = {key: value for key, value in child_env.items() if not key.startswith('DYLD_')}
+                  runtime_env.pop('ARDOUR_BUNDLED', None)
+                  runtime_env.pop('ARDOUR_LOGGING', None)
+                  runtime_env.update({
+                      'PATH': str(contents / 'MacOS') + ':/usr/bin:/bin:/usr/sbin:/sbin',
+                      'ARDOUR_DATA_PATH': str(contents / 'Resources'),
+                      'ARDOUR_CONFIG_PATH': str(contents / 'Resources'),
+                      'ARDOUR_DLL_PATH': str(contents / 'lib'),
+                      'VAMP_PATH': str(contents / 'lib'),
+                      'SUIL_MODULE_DIR': str(contents / 'lib'),
+                  })
+                  main = contents / 'MacOS/KMArdour'
+                  helper = contents / 'MacOS/kmardour9-new_empty_session'
+                  if not main.is_file() or not os.access(main, os.X_OK) or not helper.is_file() or not os.access(helper, os.X_OK):
+                      raise RuntimeError('A required packaged executable was missing or not executable')
+                  version = check('app-version', [main, '--version'], env=runtime_env)
+                  if '9.10' not in version:
+                      report['checks']['app-version']['passed'] = False
+                      raise RuntimeError('The exact packaged app did not report Ardour 9.10')
+                  session = work / 'SmokeSession'
+                  check('dummy-session', [helper, '-s', '48000', session, 'SmokeSession'], timeout=90, env=runtime_env)
+                  state = ET.parse(session / 'SmokeSession.ardour').getroot()
+                  if state.tag != 'Session' or state.get('sample-rate') != '48000':
+                      report['checks']['dummy-session']['passed'] = False
+                      raise RuntimeError('The dummy backend did not create a valid 48 kHz session')
+                  report['checks']['dummy-session']['session_xml_valid'] = True
+                  report['passed'] = True
+          except Exception as error:
+              # Do not dump request objects, credentials, signed URLs, or the environment.
+              report['error_type'] = type(error).__name__
+              report['error'] = str(error)
+          finally:
+              report['finished_utc'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
+              (logs / 'native-smoke-report.json').write_text(json.dumps(report, indent=2) + '\n')
+              summary = [
+                  '## KM Ardour native ARM smoke',
+                  '',
+                  'Result: ' + ('passed' if report['passed'] else 'failed'),
+                  'Source SHA: ' + str(report['source'].get('head_sha', 'not verified')),
+                  'Packaged ZIP SHA256: ' + str(report.get('package', {}).get('sha256', 'not verified')),
+                  '',
+              ] + ['- ' + limitation for limitation in report['limitations']]
+              if os.environ.get('GITHUB_STEP_SUMMARY'):
+                  with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as output:
+                      output.write('\n'.join(summary) + '\n')
+              print('Native ARM smoke ' + ('passed' if report['passed'] else 'failed') + '; see diagnostic artifact.')
+          sys.exit(0 if report['passed'] else 1)
+          PY
+
+      - name: Upload native smoke diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: km-native-arm64-smoke
+          path: ${{ runner.temp }}/km-native-smoke-diagnostics
+          retention-days: 7
+          if-no-files-found: warn
