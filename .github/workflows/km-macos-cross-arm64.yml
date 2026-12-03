@@ -52,8 +52,11 @@ jobs:
         with:
           path: build
           key: km-cross-arm64-${{ hashFiles('tools/km/cross-arm64-bottles.json', 'tools/km/cross-compile-arm64.sh', 'tools/km/cross-stage-bottles.py') }}-${{ github.sha }}-${{ github.run_attempt }}
+          # This prior cache uses the same compilation settings; only the
+          # post-build executable selector changed. Require its exact SDK manifest.
           restore-keys: |
             km-cross-arm64-${{ hashFiles('tools/km/cross-arm64-bottles.json', 'tools/km/cross-compile-arm64.sh', 'tools/km/cross-stage-bottles.py') }}-
+            ${{ hashFiles('tools/km/cross-arm64-bottles.json') == '0a9b66d8f589ede2fa2382b29457e0cca36fb08472c5995ed56ec9b64a20c156' && 'km-cross-arm64-095bccd19f4be83f68c56c3ebe99e96a3ec59fe7c4a8e105c3227b884c69fad5-' || '' }}
 
       - name: Stage verified target libraries and compile arm64
         run: bash tools/km/cross-compile-arm64.sh

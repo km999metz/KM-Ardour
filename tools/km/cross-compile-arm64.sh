@@ -109,19 +109,27 @@ python3 ./waf configure \
 
 python3 ./waf -j4 2>&1 | tee "$KM_LOG_DIR/compile.log"
 git rev-parse HEAD > "$KM_LOG_DIR/source-commit.txt"
-file build/gtk2_ardour/ardour-* > "$KM_LOG_DIR/executable-architecture.txt"
+KM_SOURCE_EXECUTABLE="$(
+  cd tools/osx_packaging
+  . ../define_versions.sh
+  printf '%s' "build/gtk2_ardour/ardour-$release_version"
+)"
+file "$KM_SOURCE_EXECUTABLE" > "$KM_LOG_DIR/executable-architecture.txt"
 
 # Inspection only: never attempt to run an arm64 program on the Intel host.
-python3 - <<'PY'
+python3 - "$KM_SOURCE_EXECUTABLE" <<'PY'
 import importlib.util
+import sys
 from pathlib import Path
 spec = importlib.util.spec_from_file_location('km_bundle', 'tools/km/verify-macos-bundle.py')
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
-programs = list(Path('build/gtk2_ardour').glob('ardour-*'))
-images = [module.macho_info(p) for p in programs if p.is_file()]
-images = [i for i in images if i and i['executable']]
-if len(images) != 1 or module.ARM64 not in images[0]['architectures']:
-    raise SystemExit('Expected exactly one arm64 Ardour executable')
-print('Confirmed arm64 executable; runtime testing is not available on this Intel host.')
+program = Path(sys.argv[1])
+if not program.is_file():
+    raise SystemExit('Current Ardour executable is missing: ' + str(program))
+info = module.macho_info(program)
+if not info or not info['executable'] or module.ARM64 not in info['architectures']:
+    raise SystemExit('Current Ardour executable is not an arm64 Mach-O executable: ' + str(program))
+print('Confirmed current arm64 executable:', program)
+print('Runtime testing is not available on this Intel host.')
 PY
