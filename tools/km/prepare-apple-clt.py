@@ -56,7 +56,7 @@ def command(args, log, env=None):
 def check_signature(path, logs):
     output = command(["/usr/sbin/pkgutil", "--check-signature", str(path)],
                      logs / f"{path.name}.signature.txt")
-    if not re.search(r"Status:\s*signed by a certificate trusted by (?:macOS|Mac OS X)", output):
+    if not re.search(r"^\s*Status:\s*(?:signed Apple Software|signed by a certificate trusted by (?:macOS|Mac OS X))\s*$", output, re.M):
         raise ValueError(f"Apple package signature is not reported trusted: {path.name}")
     for number, subject in enumerate(("Software Update", "Apple Software Update Certification Authority", "Apple Root CA"), 1):
         if not re.search(rf"^\s*{number}\.\s+{re.escape(subject)}\s*$", output, re.M):
