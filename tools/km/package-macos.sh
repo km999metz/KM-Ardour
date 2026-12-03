@@ -6,6 +6,8 @@ set -euo pipefail
 test "$(uname -s)" = Darwin
 KM_HOST_ARCH="$(uname -m)"
 KM_CROSS_BUILD="${KM_CROSS_BUILD:-0}"
+KM_OFFICIAL_STACK="${KM_OFFICIAL_STACK:-0}"
+KM_MIN_MACOS=15.0
 case "$KM_CROSS_BUILD" in
   0)
     test "$KM_HOST_ARCH" = arm64
@@ -13,7 +15,13 @@ case "$KM_CROSS_BUILD" in
     ;;
   1)
     test "$KM_HOST_ARCH" = x86_64
-    test "${KM_STACK_PREFIX:-}" = /tmp/km-arm64
+    if test "$KM_OFFICIAL_STACK" = 1; then
+      test "${KM_STACK_PREFIX:-}" = /tmp/km-official-stack/gtk/inst
+      test -f /tmp/km-official-stack/gtk/.vers
+      KM_MIN_MACOS=11.0
+    else
+      test "${KM_STACK_PREFIX:-}" = /tmp/km-arm64
+    fi
     test -d "$KM_STACK_PREFIX/lib"
     KM_DEPENDENCY_ROOT="$KM_STACK_PREFIX"
     ;;
@@ -31,7 +39,13 @@ KM_REVISION="$(git rev-parse HEAD)"
 KM_BUILD_NUMBER="${GITHUB_RUN_NUMBER:-0}"
 mkdir -p "$KM_LOG_DIR" "$KM_DIST_DIR" "$KM_DELIVERY"
 # gettext is a build tool and must run on the host, including in cross mode.
-export PATH="$(brew --prefix gettext)/bin:$PATH"
+if test "$KM_OFFICIAL_STACK" = 1; then
+  export PATH="/tmp/km-official-stack/gtk/tool/bin:$KM_STACK_PREFIX/bin:$PATH"
+else
+  export PATH="$(brew --prefix gettext)/bin:$PATH"
+fi
+KM_PYTHON3="${KM_PYTHON3:-$(command -v python3)}"
+export KM_OFFICIAL_STACK KM_MIN_MACOS KM_DEPENDENCY_ROOT KM_LOG_DIR
 
 KM_SOURCE_EXECUTABLE="$(
   cd tools/osx_packaging
@@ -42,21 +56,24 @@ KM_SOURCE_EXECUTABLE="$(
 # executable under the Apple Silicon archive name.
 /usr/bin/lipo "$KM_SOURCE_EXECUTABLE" -verify_arch arm64
 
-python3 tools/km/branding.py prepare
-python3 ./waf i18n 2>&1 | tee "$KM_LOG_DIR/translations.log"
+"$KM_PYTHON3" tools/km/branding.py prepare
+"$KM_PYTHON3" ./waf i18n 2>&1 | tee "$KM_LOG_DIR/translations.log"
 (
   cd tools/osx_packaging
   # Add optional components below with bounded HTTPS downloads and a manifest.
   # The upstream default remains unchanged for other users of osx_build.
-  bash ./osx_build --public --stack "$KM_DEPENDENCY_ROOT" --nostrip \
-    --bundle-only --no-extra-downloads
+  KM_PACKAGE_OPTIONS=(--public --nls --stack "$KM_DEPENDENCY_ROOT" --bundle-only --no-extra-downloads)
+  if test "$KM_OFFICIAL_STACK" != 1; then
+    KM_PACKAGE_OPTIONS+=(--nostrip)
+  fi
+  bash ./osx_build "${KM_PACKAGE_OPTIONS[@]}"
 ) 2>&1 | tee "$KM_LOG_DIR/upstream-packaging.log"
 
-python3 tools/km/branding.py finish tools/osx_packaging/Ardour/Ardour9.app \
+"$KM_PYTHON3" tools/km/branding.py finish tools/osx_packaging/Ardour/Ardour9.app \
   "$KM_BUNDLE" --revision "$KM_REVISION" --build-number "$KM_BUILD_NUMBER"
 
-python3 - "$KM_ROOT" "$KM_BUNDLE" "$KM_CROSS_BUILD" "$KM_HOST_ARCH" <<'PY'
-import json, plistlib, shutil, sys
+"$KM_PYTHON3" - "$KM_ROOT" "$KM_BUNDLE" "$KM_CROSS_BUILD" "$KM_HOST_ARCH" <<'PY'
+import json, os, plistlib, shutil, sys
 from pathlib import Path
 root, bundle = map(Path, sys.argv[1:3])
 cross_build = sys.argv[3] == '1'
@@ -65,8 +82,8 @@ contents = bundle / 'Contents'
 plist = contents / 'Info.plist'
 with plist.open('rb') as stream:
     info = plistlib.load(stream)
-# The Homebrew arm64_sequoia dependency bottles require macOS 15 or newer.
-info['LSMinimumSystemVersion'] = '15.0'
+minimum_macos = os.environ['KM_MIN_MACOS']
+info['LSMinimumSystemVersion'] = minimum_macos
 with plist.open('wb') as stream:
     plistlib.dump(info, stream, sort_keys=False)
 for source in sorted((root / 'build/session_utils').glob('km ardour9-*')):
@@ -89,25 +106,41 @@ exec "$KM_CONTENTS/lib/''' + name + '''" "$@"
     wrapper.chmod(0o755)
 metadata_file = contents / 'Resources/km-build.json'
 metadata = json.loads(metadata_file.read_text())
-metadata.update({'minimum_macos': '15.0', 'architecture': 'arm64',
+metadata.update({'minimum_macos': minimum_macos, 'architecture': 'arm64',
                  'host_architecture': host_architecture,
                  'cross_compiled': cross_build, 'runtime_tested': False,
                  'signature': 'ad-hoc', 'notarized': False, 'gui_tested': False,
                  'hardware_audio_tested': False, 'third_party_plugins_tested': False})
+if os.environ['KM_OFFICIAL_STACK'] == '1':
+    logs = Path(os.environ['KM_LOG_DIR'])
+    metadata['dependency_recipe'] = {
+        'source': 'git://git.ardour.org/ardour/ardour-build-tools.git',
+        'commit': '3cbf14d1c2c556f327534141c848ff63460df91f',
+        'recipe': 'x-applearm.sh',
+        'reference': 'https://nightly.ardour.org/i/A_MAC_arm64/info.txt',
+        'reference_scope': 'published post-9.10 ARM64 nightly, not a verified release9.10 manifest',
+        'compiler_matches_reference': False,
+        'compiler': (logs / 'compiler-version.txt').read_text().strip(),
+        'xcode': (logs / 'xcode-version.txt').read_text().strip(),
+        'sdk': (logs / 'sdk-version.txt').read_text().strip(),
+        'reference_compiler': 'Apple clang 13.0.0 (clang-1300.0.29.30)',
+    }
+    shutil.copy2(root / 'tools/km/official-stack-sources.json',
+                 contents / 'Resources/km-dependency-sources.json')
 metadata_file.write_text(json.dumps(metadata, indent=2) + '\n')
 PY
 
-python3 tools/km/bundle-macos-extras.py "$KM_BUNDLE" \
+"$KM_PYTHON3" tools/km/bundle-macos-extras.py "$KM_BUNDLE" \
   --cache "${RUNNER_TEMP:-/tmp}/km-ardour-extra-cache" \
   2>&1 | tee "$KM_LOG_DIR/optional-components.log"
 
 # Upstream packaging handles its usual dependencies. This completes @rpath and
 # Homebrew keg relocation, then rejects every remaining non-Apple external link.
-python3 tools/km/verify-macos-bundle.py "$KM_BUNDLE" --repair \
+"$KM_PYTHON3" tools/km/verify-macos-bundle.py "$KM_BUNDLE" --repair \
   --dependency-root "$KM_DEPENDENCY_ROOT" --source-build "$KM_ROOT/build" \
   --require-ardour --report "$KM_LOG_DIR/bundle-verification.json"
 
-python3 - "$KM_ROOT" "$KM_BUNDLE" "$KM_LOG_DIR" "$KM_DELIVERY" "$KM_CROSS_BUILD" <<'PY'
+"$KM_PYTHON3" - "$KM_ROOT" "$KM_BUNDLE" "$KM_LOG_DIR" "$KM_DELIVERY" "$KM_CROSS_BUILD" <<'PY'
 import importlib.util, json, os, plistlib, subprocess, sys, tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -150,7 +183,8 @@ if cross_build:
     # were relocated. Reject build paths in active text configuration and record
     # remaining binary strings for review; they may be fallback paths or debug
     # information. The fonts.conf default is explicitly overridden by the app.
-    prefixes = (b'/tmp/km-arm64', b'/opt/homebrew')
+    prefixes = tuple({b'/tmp/km-arm64', b'/opt/homebrew',
+                      os.environ['KM_DEPENDENCY_ROOT'].encode()})
     resource_audit = {'configuration_paths': [], 'binary_prefix_strings': [],
                       'runtime_fallbacks_tested': False}
     active_suffixes = {'.conf', '.rc', '.ini', '.xml', '.plist', '.ttl', '.json',
@@ -240,11 +274,17 @@ metadata_file.write_text(json.dumps(metadata, indent=2) + '\n')
 components = json.loads((app / 'Contents/Resources/km-optional-components.json').read_text())
 missing = [entry for entry in components if entry['status'] != 'included']
 notes = ['KM Ardour — Apple Silicon test build', '',
-         'Requires macOS 15 or newer. Drag KM Ardour.app to Applications.',
+         'Requires macOS ' + os.environ['KM_MIN_MACOS'] + ' or newer. Drag KM Ardour.app to Applications.',
          'It uses its own name and preferences and can coexist with standard Ardour.',
          'Source: https://github.com/km999metz/KM-Ardour', '',
          'This app has an ad-hoc signature; it has not been notarized by Apple.',
          'If macOS requests approval, use System Settings > Privacy & Security.', '']
+if os.environ['KM_OFFICIAL_STACK'] == '1':
+    notes += ['Built using Ardour\'s published Apple Silicon dependency source recipe',
+              '(3cbf14d) and its library patches. The available compiler is Xcode16.4,',
+              'so this does not reproduce the official Xcode13.2 toolchain exactly.',
+              'The six KM features are retained. Plugin undo and native macOS file',
+              'dialogs remain deferred. Performance with your song requires testing.', '']
 if cross_build:
     notes += ['This is a cross-compiled candidate built on an Intel Mac for Apple Silicon.',
               'Static checks passed: arm64 libraries, self-contained dependencies,',

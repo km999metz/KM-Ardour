@@ -184,9 +184,6 @@ def build(bld):
     if sys.platform == 'darwin':
         obj.source   = libydk_sources + libydk_quartz_sources
         obj.cflags   += ['-xobjective-c']
-        # Darwin supports symbol visibility, but not GCC alias attributes.
-        # Disable both IA__ renaming and alias definitions via their shared guard.
-        obj.defines  += ['DISABLE_VISIBILITY']
         obj.uselib   += ' OSX' # -framework Cocoa -framework CoreFoundation -framework ApplicationServices
         obj.includes += ['quartz', 'quartz/ydk', 'ydk/quartz']
         obj.export_includes += ['quartz']

@@ -1,0 +1,146 @@
+name: KM Ardour official dependency stack
+
+on:
+  push:
+    branches: [km/macos-official-stack]
+    paths:
+      - .github/workflows/km-macos-official-stack.yml
+      - tools/km/**
+      - tools/osx_packaging/**
+      - gtk2_ardour/**
+      - libs/**
+      - wscript
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: km-official-arm64-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  compile:
+    if: github.repository == 'km999metz/KM-Ardour'
+    runs-on: macos-15-intel
+    timeout-minutes: 360
+    env:
+      KM_PROGRAM_NAME: KM Ardour
+      KM_CROSS_BUILD: '1'
+      KM_OFFICIAL_STACK: '1'
+      KM_STACK_PREFIX: /tmp/km-official-stack/gtk/inst
+      KM_STACK_REVISION: 3cbf14d1c2c556f327534141c848ff63460df91f
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+    steps:
+      - name: Check out the source and version tags
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Record the available Apple toolchain
+        run: |
+          mkdir -p km-build-logs
+          test -d "$DEVELOPER_DIR"
+          command -v python3
+          printf 'KM_PYTHON3=%s\n' "$(command -v python3)" >> "$GITHUB_ENV"
+          xcodebuild -version > km-build-logs/xcode-version.txt
+          xcrun clang --version > km-build-logs/compiler-version.txt
+          xcrun --show-sdk-version > km-build-logs/sdk-version.txt
+          sw_vers > km-build-logs/host-version.txt
+          python3 tools/km/branding.py prepare
+
+      - name: Retrieve the pinned official dependency recipe
+        run: |
+          git init "$RUNNER_TEMP/km-official-build-tools"
+          git -C "$RUNNER_TEMP/km-official-build-tools" remote add origin git://git.ardour.org/ardour/ardour-build-tools.git
+          git -C "$RUNNER_TEMP/km-official-build-tools" fetch --depth 1 origin "$KM_STACK_REVISION"
+          git -C "$RUNNER_TEMP/km-official-build-tools" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/km-official-build-tools" rev-parse HEAD)" = "$KM_STACK_REVISION"
+          git -C "$RUNNER_TEMP/km-official-build-tools" show --no-patch --format=fuller HEAD > km-build-logs/official-stack-revision.txt
+
+      - name: Restore verified source archive downloads
+        id: sources
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/km-official-sources
+          key: km-official-sources-${{ hashFiles('tools/km/official-stack-sources.json') }}
+          restore-keys: |
+            km-official-sources-
+
+      - name: Download and checksum the exact upstream sources
+        run: |
+          "$KM_PYTHON3" tools/km/fetch-official-sources.py --manifest tools/km/official-stack-sources.json --cache "$RUNNER_TEMP/km-official-sources"
+
+      - name: Restore completed dependency stages
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: /tmp/km-official-stack
+          key: km-official-stack-3cbf14d-xcode164-v1-${{ github.sha }}-${{ github.run_attempt }}
+          restore-keys: |
+            km-official-stack-3cbf14d-xcode164-v1-
+
+      - name: Build Ardour's official ARM dependency recipe
+        run: |
+          "$KM_PYTHON3" tools/km/build-official-stack.py --source-checkout "$RUNNER_TEMP/km-official-build-tools" --source-cache "$RUNNER_TEMP/km-official-sources" --manifest tools/km/official-stack-sources.json --root /tmp/km-official-stack --logs km-build-logs --jobs 4
+
+      - name: Restore partial Ardour compilation for this stack
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: build
+          key: km-official-arm64-v1-${{ hashFiles('tools/km/compile-official-arm64.sh', 'tools/km/build-official-stack.py', 'tools/km/official-stack-sources.json') }}-${{ github.sha }}-${{ github.run_attempt }}
+          restore-keys: |
+            km-official-arm64-v1-${{ hashFiles('tools/km/compile-official-arm64.sh', 'tools/km/build-official-stack.py', 'tools/km/official-stack-sources.json') }}-
+
+      - name: Compile the six KM changes against the official stack
+        run: bash tools/km/compile-official-arm64.sh
+
+      - name: Package and verify the ARM64 app
+        run: bash tools/km/package-macos.sh
+
+      - name: Save verified source downloads
+        if: always() && steps.sources.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/km-official-sources
+          key: km-official-sources-${{ hashFiles('tools/km/official-stack-sources.json') }}
+
+      - name: Save completed dependency stages
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: /tmp/km-official-stack
+          key: km-official-stack-3cbf14d-xcode164-v1-${{ github.sha }}-${{ github.run_attempt }}
+
+      - name: Save partial Ardour compilation
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: build
+          key: km-official-arm64-v1-${{ hashFiles('tools/km/compile-official-arm64.sh', 'tools/km/build-official-stack.py', 'tools/km/official-stack-sources.json') }}-${{ github.sha }}-${{ github.run_attempt }}
+
+      - name: Upload the packaged app
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: KM-Ardour-macOS-arm64-official-stack
+          path: |
+            dist/KM-Ardour-macOS-arm64.zip
+            dist/KM-Ardour-macOS-arm64.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload build diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: km-official-stack-build-logs
+          path: |
+            km-build-logs
+            build/config.log
+            /tmp/km-official-stack/gtk/src/**/config.log
+          retention-days: 7
+          if-no-files-found: warn

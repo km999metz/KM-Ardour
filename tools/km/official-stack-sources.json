@@ -1,0 +1,491 @@
+{
+  "build_tools_commit": "3cbf14d1c2c556f327534141c848ff63460df91f",
+  "recipe": "x-applearm.sh",
+  "hash_provenance": "SHA-256 values pin the exact bytes downloaded over certificate-verified HTTPS; they are reproducibility checks, not independent upstream signatures.",
+  "filename_note": "Filenames exactly preserve the build recipe, including suffixes and extensions that differ from the compression format.",
+  "sources": [
+    {
+      "filename": "m4-1.4.18.tar.gz",
+      "url": "https://ftp.gnu.org/gnu/m4/m4-1.4.18.tar.gz",
+      "original_url": "http://ftp.gnu.org/gnu/m4/m4-1.4.18.tar.gz",
+      "sha256": "ab2633921a5cd38e48797bf5521ad259bdc4b979078034a3b790d7fec5493fab",
+      "size": 2006643
+    },
+    {
+      "filename": "make-4.4.tar.gz",
+      "url": "https://ftp.gnu.org/gnu/make/make-4.4.tar.gz",
+      "original_url": "http://ftp.gnu.org/gnu/make/make-4.4.tar.gz",
+      "sha256": "581f4d4e872da74b3941c874215898a7d35802f03732bdccee1d4a7979105d18",
+      "size": 2307891
+    },
+    {
+      "filename": "autoconf-2.69.tar.xz",
+      "url": "https://ftp.gnu.org/gnu/autoconf/autoconf-2.69.tar.gz",
+      "original_url": "http://ftp.gnu.org/gnu/autoconf/autoconf-2.69.tar.gz",
+      "sha256": "954bd69b391edc12d6a4a51a2dd1476543da5c6bbf05a95b59dc0dd6fd4c2969",
+      "size": 1927468
+    },
+    {
+      "filename": "automake-1.14.1.tar.gz",
+      "url": "https://ftp.gnu.org/gnu/automake/automake-1.14.1.tar.gz",
+      "original_url": "http://ftp.gnu.org/gnu/automake/automake-1.14.1.tar.gz",
+      "sha256": "814c2333f350ce00034a1fe718e0e4239998ceea7b0aff67e9fd273ed6dfc23b",
+      "size": 2240681
+    },
+    {
+      "filename": "libtool-2.4.7.tar.gz",
+      "url": "https://ftp.gnu.org/gnu/libtool/libtool-2.4.7.tar.gz",
+      "original_url": "http://ftp.gnu.org/gnu/libtool/libtool-2.4.7.tar.gz",
+      "sha256": "04e96c2404ea70c590c546eba4202a4e12722c640016c12b9b2f1ce3d481e9a8",
+      "size": 1938886
+    },
+    {
+      "filename": "make-4.1.tar.gz",
+      "url": "https://ftp.gnu.org/gnu/make/make-4.1.tar.gz",
+      "original_url": "http://ftp.gnu.org/gnu/make/make-4.1.tar.gz",
+      "sha256": "9fc7a9783d3d2ea002aa1348f851875a2636116c433677453cc1d1acc3fc4d55",
+      "size": 1878787
+    },
+    {
+      "filename": "libiconv-1.16.tar.gz",
+      "url": "https://ftp.gnu.org/pub/gnu/libiconv/libiconv-1.16.tar.gz",
+      "original_url": "https://ftp.gnu.org/pub/gnu/libiconv/libiconv-1.16.tar.gz",
+      "sha256": "e6a1b1b589654277ee790cce3734f07876ac4ccfaecbee8afa0b649cf529cc04",
+      "size": 5166734
+    },
+    {
+      "filename": "libffi-3.4.2.tar.gz",
+      "url": "https://github.com/libffi/libffi/releases/download/v3.4.2/libffi-3.4.2.tar.gz",
+      "original_url": "https://github.com/libffi/libffi/releases/download/v3.4.2//libffi-3.4.2.tar.gz",
+      "sha256": "540fb721619a6aba3bdeef7d940d8e9e0e6d2c193595bc243241b77ff9e93620",
+      "size": 1351355
+    },
+    {
+      "filename": "gettext-0.21.tar.gz",
+      "url": "https://ftp.gnu.org/pub/gnu/gettext/gettext-0.21.tar.gz",
+      "original_url": "http://ftp.gnu.org/pub/gnu/gettext/gettext-0.21.tar.gz",
+      "sha256": "c77d0da3102aec9c07f43671e60611ebff89a996ef159497ce8e59d075786b12",
+      "size": 24181849
+    },
+    {
+      "filename": "glib-2.56.4.tar.xz",
+      "url": "https://download.gnome.org/sources/glib/2.56/glib-2.56.4.tar.xz",
+      "original_url": "https://download.gnome.org/sources/glib/2.56/glib-2.56.4.tar.xz",
+      "sha256": "27f703d125efb07f8a743666b580df0b4095c59fc8750e8890132c91d437504c",
+      "size": 7029768
+    },
+    {
+      "filename": "pkg-config-0.29.2.tar.gz",
+      "url": "https://pkgconfig.freedesktop.org/releases/pkg-config-0.29.2.tar.gz",
+      "original_url": "http://pkgconfig.freedesktop.org/releases/pkg-config-0.29.2.tar.gz",
+      "sha256": "6fc69c01688c9458a57eb9a1664c9aba372ccda420a02bf4429fe610e7e7d591",
+      "size": 2016830
+    },
+    {
+      "filename": "cmake-3.18.4.tar.gz",
+      "url": "https://www.cmake.org/files/v3.18/cmake-3.18.4.tar.gz",
+      "original_url": "http://www.cmake.org/files/v3.18/cmake-3.18.4.tar.gz",
+      "sha256": "597c61358e6a92ecbfad42a9b5321ddd801fc7e7eca08441307c9138382d4f77",
+      "size": 8976659,
+      "resolved_url": "https://cmake.org/files/v3.18/cmake-3.18.4.tar.gz"
+    },
+    {
+      "filename": "Python-2.7.18.tar.xz",
+      "url": "https://www.python.org/ftp/python/2.7.18/Python-2.7.18.tar.xz",
+      "original_url": "https://www.python.org/ftp/python/2.7.18/Python-2.7.18.tar.xz",
+      "sha256": "b62c0e7937551d0cc02b8fd5cb0f544f9405bafc9a54d3808ed4594812edef43",
+      "size": 12854736
+    },
+    {
+      "filename": "intltool-0.50.2.tar.gz",
+      "url": "https://launchpad.net/intltool/trunk/0.50.2/+download/intltool-0.50.2.tar.gz",
+      "original_url": "http://launchpad.net/intltool/trunk/0.50.2/+download/intltool-0.50.2.tar.gz",
+      "sha256": "67f25c5c6fb71d095793a7f895b245e65e829e8bde68c6c8b4c912144ff34406",
+      "size": 189483,
+      "resolved_url": "https://launchpadlibrarian.net/94524169/intltool-0.50.2.tar.gz"
+    },
+    {
+      "filename": "libxml2-2.9.14.tar.gz",
+      "url": "https://download.gnome.org/sources/libxml2/2.9/libxml2-2.9.14.tar.xz",
+      "original_url": "https://download.gnome.org/sources/libxml2/2.9/libxml2-2.9.14.tar.xz",
+      "sha256": "60d74a257d1ccec0475e749cba2f21559e48139efba6ff28224357c7c798dfee",
+      "size": 3129968
+    },
+    {
+      "filename": "libxslt-1.1.43.tar.gz",
+      "url": "https://download.gnome.org/sources/libxslt/1.1/libxslt-1.1.43.tar.xz",
+      "original_url": "https://download.gnome.org/sources/libxslt/1.1/libxslt-1.1.43.tar.xz",
+      "sha256": "5a3d6b383ca5afc235b171118e90f5ff6aa27e9fea3303065231a6d403f0183a",
+      "size": 1518364
+    },
+    {
+      "filename": "itstool-2.0.7.tar.bz2",
+      "url": "https://files.itstool.org/itstool/itstool-2.0.7.tar.bz2",
+      "original_url": "http://files.itstool.org/itstool/itstool-2.0.7.tar.bz2",
+      "sha256": "6b9a7cd29a12bb95598f5750e8763cee78836a1a207f85b74d8b3275b27e87ca",
+      "size": 104648
+    },
+    {
+      "filename": "gnome-common-2.34.0.tar.bz2",
+      "url": "https://download.gnome.org/sources/gnome-common/2.34/gnome-common-2.34.0.tar.bz2",
+      "original_url": "https://download.gnome.org/sources/gnome-common/2.34/gnome-common-2.34.0.tar.bz2",
+      "sha256": "7a9c4f9ab975501c36be3192aa61641abca045a215d519d7d00527706f1de1df",
+      "size": 151871
+    },
+    {
+      "filename": "gtk-osx-docbook-1.0.tar.gz",
+      "url": "https://downloads.sourceforge.net/project/gtk-osx/GTK-OSX%20Build/gtk-osx-docbook-1.0.tar.gz",
+      "original_url": "http://downloads.sourceforge.net/project/gtk-osx/GTK-OSX%20Build/gtk-osx-docbook-1.0.tar.gz",
+      "sha256": "5e099c26bafa22c00608bc596bba676ff6b1bba5bef2fa83c4b09c8d1ae53cbe",
+      "size": 1932109
+    },
+    {
+      "filename": "gnome-doc-utils-0.20.10.tar.xz",
+      "url": "https://download.gnome.org/sources/gnome-doc-utils/0.20/gnome-doc-utils-0.20.10.tar.xz",
+      "original_url": "https://download.gnome.org/sources/gnome-doc-utils/0.20/gnome-doc-utils-0.20.10.tar.xz",
+      "sha256": "cb0639ffa9550b6ddf3b62f3b1add92fb92ab4690d351f2353cffe668be8c4a6",
+      "size": 526700
+    },
+    {
+      "filename": "gtk-doc-1.21.tar.xz",
+      "url": "https://download.gnome.org/sources/gtk-doc/1.21/gtk-doc-1.21.tar.xz",
+      "original_url": "http://ftp.gnome.org/pub/GNOME/sources/gtk-doc/1.21/gtk-doc-1.21.tar.xz",
+      "sha256": "5d934d012ee08edd1585544792efa80da271652587ba5b843d2cea8e8b80ee3e",
+      "size": 647484
+    },
+    {
+      "filename": "jack_headers.tar.gz",
+      "url": "https://robin.linuxaudio.org/jack_headers.tar.gz",
+      "original_url": "http://robin.linuxaudio.org/jack_headers.tar.gz",
+      "sha256": "19c5a9c9b72b8ce0e5bee32b49eb08a83aa81e741c0072bac7354e980485631e",
+      "size": 40644
+    },
+    {
+      "filename": "xz-5.2.2.tar.bz2",
+      "url": "https://tukaani.org/xz/xz-5.2.2.tar.bz2",
+      "original_url": "http://tukaani.org/xz/xz-5.2.2.tar.bz2",
+      "sha256": "6ff5f57a4b9167155e35e6da8b529de69270efb2b4cf3fbabf41a4ee793840b5",
+      "size": 1192692
+    },
+    {
+      "filename": "zlib-1.3.2.tar.gz",
+      "url": "https://zlib.net/fossils/zlib-1.3.2.tar.gz",
+      "original_url": "https://zlib.net/fossils/zlib-1.3.2.tar.gz",
+      "sha256": "bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16",
+      "size": 1502830
+    },
+    {
+      "filename": "termcap-1.3.1.tar.gz",
+      "url": "https://ftp.gnu.org/gnu/termcap/termcap-1.3.1.tar.gz",
+      "original_url": "http://ftpmirror.gnu.org/termcap/termcap-1.3.1.tar.gz",
+      "sha256": "91a0e22e5387ca4467b5bcb18edf1c51b930262fd466d5fda396dd9d26719100",
+      "size": 439416
+    },
+    {
+      "filename": "readline-8.2.tar.gz",
+      "url": "https://ftp.gnu.org/gnu/readline/readline-8.2.tar.gz",
+      "original_url": "http://ftpmirror.gnu.org/readline/readline-8.2.tar.gz",
+      "sha256": "3feb7171f16a84ee82ca18a36d7b9be109a52c04f492a053331d7d1095007c35",
+      "size": 3043952
+    },
+    {
+      "filename": "tiff-4.0.10.tar.gz",
+      "url": "https://download.osgeo.org/libtiff/tiff-4.0.10.tar.gz",
+      "original_url": "http://download.osgeo.org/libtiff/tiff-4.0.10.tar.gz",
+      "sha256": "2c52d11ccaf767457db0c46795d9c7d1a8d8f76f68b0b800a3dfe45786b996e4",
+      "size": 2402867
+    },
+    {
+      "filename": "jpegsrc.v9a.tar.gz",
+      "url": "https://www.ijg.org/files/jpegsrc.v9a.tar.gz",
+      "original_url": "http://www.ijg.org/files/jpegsrc.v9a.tar.gz",
+      "sha256": "c133068c1adebed7c36b95445fca78cf74849cd3fed0d05c5d211c8325b22740",
+      "size": 969110
+    },
+    {
+      "filename": "libogg-1.3.2.tar.gz",
+      "url": "https://downloads.xiph.org/releases/ogg/libogg-1.3.2.tar.gz",
+      "original_url": "http://downloads.xiph.org/releases/ogg/libogg-1.3.2.tar.gz",
+      "sha256": "e19ee34711d7af328cb26287f4137e70630e7261b17cbe3cd41011d73a654692",
+      "size": 550250,
+      "resolved_url": "https://ftp.osuosl.org/pub/xiph/releases/ogg/libogg-1.3.2.tar.gz"
+    },
+    {
+      "filename": "libvorbis-1.3.4.tar.gz",
+      "url": "https://downloads.xiph.org/releases/vorbis/libvorbis-1.3.4.tar.gz",
+      "original_url": "http://downloads.xiph.org/releases/vorbis/libvorbis-1.3.4.tar.gz",
+      "sha256": "eee09a0a13ec38662ff949168fe897a25d2526529bc7e805305f381c219a1ecb",
+      "size": 1632091,
+      "resolved_url": "https://ftp.osuosl.org/pub/xiph/releases/vorbis/libvorbis-1.3.4.tar.gz"
+    },
+    {
+      "filename": "flac-1.3.2.tar.xz",
+      "url": "https://downloads.xiph.org/releases/flac/flac-1.3.2.tar.xz",
+      "original_url": "http://downloads.xiph.org/releases/flac/flac-1.3.2.tar.xz",
+      "sha256": "91cfc3ed61dc40f47f050a109b08610667d73477af6ef36dcad31c31a4a8d53f",
+      "size": 776192,
+      "resolved_url": "https://ftp.osuosl.org/pub/xiph/releases/flac/flac-1.3.2.tar.xz"
+    },
+    {
+      "filename": "opus-1.3.1.tar.gz",
+      "url": "https://archive.mozilla.org/pub/opus/opus-1.3.1.tar.gz",
+      "original_url": "https://archive.mozilla.org/pub/opus/opus-1.3.1.tar.gz",
+      "sha256": "65b58e1e25b2a114157014736a3d9dfeaad8d41be1c8179866f144a2fb44ff9d",
+      "size": 1040054
+    },
+    {
+      "filename": "libsndfile-1.1.0-41-gd8503a66.tar.xz",
+      "url": "https://ardour.org/files/deps/libsndfile-1.1.0-41-gd8503a66.tar.xz",
+      "original_url": "http://ardour.org/files/deps/libsndfile-1.1.0-41-gd8503a66.tar.xz",
+      "sha256": "a1fb3f96588f700fa04de20e9516004231ffdc87f080e3faaa1a97571e639c7a",
+      "size": 725620
+    },
+    {
+      "filename": "libsamplerate-0.1.9.tar.gz",
+      "url": "https://www.mega-nerd.com/SRC/libsamplerate-0.1.9.tar.gz",
+      "original_url": "http://www.mega-nerd.com/SRC/libsamplerate-0.1.9.tar.gz",
+      "sha256": "0a7eb168e2f21353fb6d84da152e4512126f7dc48ccb0be80578c565413444c1",
+      "size": 4336641
+    },
+    {
+      "filename": "expat-2.8.4.tar.xz",
+      "url": "https://github.com/libexpat/libexpat/releases/download/R_2_8_4/expat-2.8.4.tar.xz",
+      "original_url": "https://downloads.sourceforge.net/project/expat/expat/2.8.4/expat-2.8.4.tar.xz",
+      "sha256": "656ae1cc8da3b4ea513bb4e254f33e6243938084c0ec6239da873376b09985a7",
+      "size": 519688
+    },
+    {
+      "filename": "libpng-1.6.50.tar.xz",
+      "url": "https://downloads.sourceforge.net/project/libpng/libpng16/1.6.50/libpng-1.6.50.tar.xz",
+      "original_url": "https://downloads.sourceforge.net/project/libpng/libpng16/1.6.50/libpng-1.6.50.tar.xz",
+      "sha256": "4df396518620a7aa3651443e87d1b2862e4e88cad135a8b93423e01706232307",
+      "size": 1060992
+    },
+    {
+      "filename": "freetype-2.13.3.tar.gz",
+      "url": "https://downloads.sourceforge.net/project/freetype/freetype2/2.13.3/freetype-2.13.3.tar.xz",
+      "original_url": "https://downloads.sourceforge.net/project/freetype/freetype2/2.13.3/freetype-2.13.3.tar.xz",
+      "sha256": "0550350666d427c74daeb85d5ac7bb353acba5f76956395995311a9c6f063289",
+      "size": 2617564
+    },
+    {
+      "filename": "uuid-1.6.2.tar.gz",
+      "url": "https://www.mirrorservice.org/sites/ftp.ossp.org/pkg/lib/uuid/uuid-1.6.2.tar.gz",
+      "original_url": "http://www.mirrorservice.org/sites/ftp.ossp.org/pkg/lib/uuid/uuid-1.6.2.tar.gz",
+      "sha256": "11a615225baa5f8bb686824423f50e4427acd3f70d394765bdff32801f0fd5b0",
+      "size": 397048
+    },
+    {
+      "filename": "fontconfig-2.13.1.tar.bz2",
+      "url": "https://www.freedesktop.org/software/fontconfig/release/fontconfig-2.13.1.tar.bz2",
+      "original_url": "http://www.freedesktop.org/software/fontconfig/release/fontconfig-2.13.1.tar.bz2",
+      "sha256": "f655dd2a986d7aa97e052261b36aa67b0a64989496361eca8d604e6414006741",
+      "size": 1723639
+    },
+    {
+      "filename": "libarchive-3.6.1.tar.gz",
+      "url": "https://www.libarchive.org/downloads/libarchive-3.6.1.tar.gz",
+      "original_url": "http://www.libarchive.org/downloads/libarchive-3.6.1.tar.gz",
+      "sha256": "c676146577d989189940f1959d9e3980d28513d74eedfbc6b7f15ea45fe54ee2",
+      "size": 7431598
+    },
+    {
+      "filename": "pixman-0.42.2.tar.gz",
+      "url": "https://www.cairographics.org/releases/pixman-0.42.2.tar.gz",
+      "original_url": "https://www.cairographics.org/releases/pixman-0.42.2.tar.gz",
+      "sha256": "ea1480efada2fd948bc75366f7c349e1c96d3297d09a3fe62626e38e234a625e",
+      "size": 959669
+    },
+    {
+      "filename": "cairo-1.16.0.tar.xz",
+      "url": "https://cairographics.org/releases/cairo-1.16.0.tar.xz",
+      "original_url": "http://cairographics.org/releases/cairo-1.16.0.tar.xz",
+      "sha256": "5e7b29b3f113ef870d1e3ecf8adf21f923396401604bda16d44be45e66052331",
+      "size": 41997432
+    },
+    {
+      "filename": "libffi-3.5.2.tar.gz",
+      "url": "https://github.com/libffi/libffi/releases/download/v3.5.2/libffi-3.5.2.tar.gz",
+      "original_url": "https://github.com/libffi/libffi/releases/download/v3.5.2//libffi-3.5.2.tar.gz",
+      "sha256": "f3a3082a23b37c293a4fcd1053147b371f2ff91fa7ea1b2a52e335676bac82dc",
+      "size": 1423124
+    },
+    {
+      "filename": "harfbuzz-2.6.7.tar.xz",
+      "url": "https://www.freedesktop.org/software/harfbuzz/release/harfbuzz-2.6.7.tar.xz",
+      "original_url": "https://www.freedesktop.org/software/harfbuzz/release/harfbuzz-2.6.7.tar.xz",
+      "sha256": "49e481d06cdff97bf68d99fa26bdf785331f411614485d892ea4c78eb479b218",
+      "size": 9001936
+    },
+    {
+      "filename": "fribidi-1.0.9.tar.xz",
+      "url": "https://github.com/fribidi/fribidi/releases/download/v1.0.9/fribidi-1.0.9.tar.xz",
+      "original_url": "https://github.com/fribidi/fribidi/releases/download/v1.0.9/fribidi-1.0.9.tar.xz",
+      "sha256": "c5e47ea9026fb60da1944da9888b4e0a18854a0e2410bbfe7ad90a054d36e0c7",
+      "size": 1141684
+    },
+    {
+      "filename": "pango-1.42.4.tar.xz",
+      "url": "https://download.gnome.org/sources/pango/1.42/pango-1.42.4.tar.xz",
+      "original_url": "http://ftp.gnome.org/pub/GNOME/sources/pango/1.42/pango-1.42.4.tar.xz",
+      "sha256": "1d2b74cd63e8bd41961f2f8d952355aa0f9be6002b52c8aa7699d9f5da597c9d",
+      "size": 833876
+    },
+    {
+      "filename": "lv2-1.18.2-g611759d.tar.bz2",
+      "url": "https://ardour.org/files/deps/lv2-1.18.2-g611759d.tar.bz2",
+      "original_url": "http://ardour.org/files/deps/lv2-1.18.2-g611759d.tar.bz2",
+      "sha256": "e0f152a3d7310f7fc1c233a2c646b319d4615a821efe29bf7449283cb37c70ce",
+      "size": 535233
+    },
+    {
+      "filename": "serd-0.30.11-g36f1cecc.tar.bz2",
+      "url": "https://ardour.org/files/deps/serd-0.30.11-g36f1cecc.tar.bz2",
+      "original_url": "http://ardour.org/files/deps/serd-0.30.11-g36f1cecc.tar.bz2",
+      "sha256": "76afe98511351c3c50010d9f145cfd1f10b54a9565cb7889f0ca5158da806598",
+      "size": 587227
+    },
+    {
+      "filename": "sord-0.16.9-gd2efdb2.tar.bz2",
+      "url": "https://ardour.org/files/deps/sord-0.16.9-gd2efdb2.tar.bz2",
+      "original_url": "http://ardour.org/files/deps/sord-0.16.9-gd2efdb2.tar.bz2",
+      "sha256": "40168fc08f3b45fe2cc978bf3a2b14607dc8be2c59598bcac1523cbe59b9ba1a",
+      "size": 520951
+    },
+    {
+      "filename": "sratom-0.6.8-gc46452c.tar.bz2",
+      "url": "https://ardour.org/files/deps/sratom-0.6.8-gc46452c.tar.bz2",
+      "original_url": "http://ardour.org/files/deps/sratom-0.6.8-gc46452c.tar.bz2",
+      "sha256": "9ca25888964d062fe9c7390e23fcb0de215da0f433ce032e8e570ad9bd772ed9",
+      "size": 324674
+    },
+    {
+      "filename": "lilv-0.24.13-g71a2ff5.tar.bz2",
+      "url": "https://ardour.org/files/deps/lilv-0.24.13-g71a2ff5.tar.bz2",
+      "original_url": "http://ardour.org/files/deps/lilv-0.24.13-g71a2ff5.tar.bz2",
+      "sha256": "fd3053f744d04bbd72aff8549576fc115499fd806da0f32d1ee3b9ef65a1e77c",
+      "size": 425005
+    },
+    {
+      "filename": "curl-7.66.0.tar.bz2",
+      "url": "https://curl.se/download/curl-7.66.0.tar.bz2",
+      "original_url": "http://curl.haxx.se/download/curl-7.66.0.tar.bz2",
+      "sha256": "6618234e0235c420a21f4cb4c2dd0badde76e6139668739085a70c4e2fe7a141",
+      "size": 3026149
+    },
+    {
+      "filename": "libsigc++-2.10.2.tar.xz",
+      "url": "https://download.gnome.org/sources/libsigc++/2.10/libsigc++-2.10.2.tar.xz",
+      "original_url": "http://ftp.gnome.org/pub/GNOME/sources/libsigc++/2.10/libsigc++-2.10.2.tar.xz",
+      "sha256": "b1ca0253379596f9c19f070c83d362b12dfd39c0a3ea1dd813e8e21c1a097a98",
+      "size": 3948080
+    },
+    {
+      "filename": "glibmm-2.56.1.tar.xz",
+      "url": "https://download.gnome.org/sources/glibmm/2.56/glibmm-2.56.1.tar.xz",
+      "original_url": "https://download.gnome.org/sources/glibmm/2.56/glibmm-2.56.1.tar.xz",
+      "sha256": "dac6872058adde263b7eb0bef07263ba65abb5abc7fd4ca337e81cc5d5f9ca87",
+      "size": 6841240
+    },
+    {
+      "filename": "cairomm-1.12.2.tar.gz",
+      "url": "https://cairographics.org/releases/cairomm-1.12.2.tar.gz",
+      "original_url": "http://cairographics.org/releases/cairomm-1.12.2.tar.gz",
+      "sha256": "45c47fd4d0aa77464a75cdca011143fea3ef795c4753f6e860057da5fb8bd599",
+      "size": 1325223
+    },
+    {
+      "filename": "pangomm-2.42.0.tar.xz",
+      "url": "https://download.gnome.org/sources/pangomm/2.42/pangomm-2.42.0.tar.xz",
+      "original_url": "https://download.gnome.org/sources/pangomm/2.42/pangomm-2.42.0.tar.xz",
+      "sha256": "ca6da067ff93a6445780c0b4b226eb84f484ab104b8391fb744a45cbc7edbf56",
+      "size": 853064
+    },
+    {
+      "filename": "fftw-3.3.8.tar.gz",
+      "url": "https://fftw.org/fftw-3.3.8.tar.gz",
+      "original_url": "http://fftw.org/fftw-3.3.8.tar.gz",
+      "sha256": "6113262f6e92c5bd474f2875fa1b01054c4ad5040f6b0da7c03c98821d9ae303",
+      "size": 4110137
+    },
+    {
+      "filename": "raptor2-2.0.14.tar.gz",
+      "url": "https://download.librdf.org/source/raptor2-2.0.14.tar.gz",
+      "original_url": "http://download.librdf.org/source/raptor2-2.0.14.tar.gz",
+      "sha256": "cb447b7c684cbe60f1266d622691fd20fdcf7b91f4a470c6de5fc8e8961df1b2",
+      "size": 1877454
+    },
+    {
+      "filename": "LRDF-0.5.3-rg.tar.gz",
+      "url": "https://github.com/x42/LRDF/archive/0.5.3-rg.tar.gz",
+      "original_url": "https://github.com/x42/LRDF/archive/0.5.3-rg.tar.gz",
+      "sha256": "a14718f21d3c402415fb09ecd3985052f99482e62fe8fd3eb1c3f7a9829afb27",
+      "size": 44079,
+      "resolved_url": "https://codeload.github.com/x42/LRDF/tar.gz/refs/tags/0.5.3-rg"
+    },
+    {
+      "filename": "taglib-1.9.1.tar.gz",
+      "url": "https://taglib.github.io/releases/taglib-1.9.1.tar.gz",
+      "original_url": "http://taglib.github.io/releases/taglib-1.9.1.tar.gz",
+      "sha256": "72d371cd1419a87ae200447a53bff2be219283071e80fd12337928cc967dc71a",
+      "size": 654074,
+      "resolved_url": "https://taglib.org/releases/taglib-1.9.1.tar.gz"
+    },
+    {
+      "filename": "liblo-0.28.tar.gz",
+      "url": "https://downloads.sourceforge.net/liblo/liblo-0.28.tar.gz",
+      "original_url": "http://downloads.sourceforge.net/liblo/liblo-0.28.tar.gz",
+      "sha256": "da94a9b67b93625354dd89ff7fe31e5297fc9400b6eaf7378c82ee1caf7db909",
+      "size": 591659
+    },
+    {
+      "filename": "boost_1_68_0.tar.bz2",
+      "url": "https://sourceforge.net/projects/boost/files/boost/1.68.0/boost_1_68_0.tar.bz2",
+      "original_url": "http://sourceforge.net/projects/boost/files/boost/1.68.0/boost_1_68_0.tar.bz2",
+      "sha256": "7f6130bc3cf65f56a618888ce9d5ea704fa10b462be126ad053e80e553d6d8b7",
+      "size": 92155315
+    },
+    {
+      "filename": "ladspa.h",
+      "url": "https://community.ardour.org/files/ladspa.h",
+      "original_url": "http://community.ardour.org/files/ladspa.h",
+      "sha256": "f384dbdb63b3b7b4dae79871f4690cd33269567b8a8e696d06af5a7cb1ad8e46",
+      "size": 27558
+    },
+    {
+      "filename": "vamp-plugin-sdk-2.9.0.tar.gz",
+      "url": "https://ardour.org/files/deps/vamp-plugin-sdk-2.9.0.tar.gz",
+      "original_url": "http://ardour.org/files/deps/vamp-plugin-sdk-2.9.0.tar.gz",
+      "sha256": "b72a78ef8ff8a927dc2ed7e66ecf4c62d23268a5d74d02da25be2b8d00341099",
+      "size": 312726
+    },
+    {
+      "filename": "rubberband-3.3.0.tar.bz2",
+      "url": "https://breakfastquay.com/files/releases/rubberband-3.3.0.tar.bz2",
+      "original_url": "https://breakfastquay.com/files/releases/rubberband-3.3.0.tar.bz2",
+      "sha256": "d9ef89e2b8ef9f85b13ac3c2faec30e20acf2c9f3a9c8c45ce637f2bc95e576c",
+      "size": 223408
+    },
+    {
+      "filename": "aubio-0.3.2.tar.gz",
+      "url": "https://aubio.org/pub/aubio-0.3.2.tar.gz",
+      "original_url": "http://aubio.org/pub/aubio-0.3.2.tar.gz",
+      "sha256": "dc1387b048610a6141f523c27314b7a60bd299c3d6789c372445ddc6511512cd",
+      "size": 609006
+    },
+    {
+      "filename": "libwebsockets-4.3.0-13.tar.gz",
+      "url": "https://ardour.org/files/deps/libwebsockets-4.3.0-13.tar.gz",
+      "original_url": "http://ardour.org/files/deps/libwebsockets-4.3.0-13.tar.gz",
+      "sha256": "69bf8dfceb6e79f204d19381d618f97145ed603443f2b5937b56c380e8d7ceb0",
+      "size": 15609194
+    },
+    {
+      "filename": "libusb-1.0.30.tar.bz2",
+      "url": "https://downloads.sourceforge.net/project/libusb/libusb-1.0/libusb-1.0.30/libusb-1.0.30.tar.bz2",
+      "original_url": "http://downloads.sourceforge.net/project/libusb/libusb-1.0/libusb-1.0.30/libusb-1.0.30.tar.bz2",
+      "sha256": "fea36f34f9156400209595e300840767ab1a385ede1dc7ee893015aea9c6dbaf",
+      "size": 656112
+    }
+  ]
+}

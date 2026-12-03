@@ -70,7 +70,8 @@ def macho_info(path):
         end = cursor + command_bytes
         if count > 100000 or end > len(data):
             raise ValueError("Invalid Mach-O load command table: " + str(path))
-        result = {"dependencies": [], "rpaths": [], "id": None, "executable": filetype == 2}
+        result = {"dependencies": [], "rpaths": [], "id": None, "executable": filetype == 2,
+                  "minimum_macos": None, "sdk": None, "platform": None}
         for _ in range(count):
             command, size = struct.unpack_from(endian + "II", data, cursor)
             kind = command & 0x7FFFFFFF
@@ -87,10 +88,22 @@ def macho_info(path):
                     result["id"] = text
                 else:
                     result["rpaths"].append(text)
+            elif kind in (0x24, 0x32):  # LC_VERSION_MIN_MACOSX / LC_BUILD_VERSION
+                if size < (24 if kind == 0x32 else 16):
+                    raise ValueError("Invalid Mach-O platform command: " + str(path))
+                if kind == 0x32:
+                    platform, minimum, sdk = struct.unpack_from(endian + "III", data, cursor + 8)
+                else:
+                    platform = 1  # PLATFORM_MACOS
+                    minimum, sdk = struct.unpack_from(endian + "II", data, cursor + 8)
+                def version(value):
+                    return [value >> 16, (value >> 8) & 0xFF, value & 0xFF]
+                result.update({"platform": platform, "minimum_macos": version(minimum), "sdk": version(sdk)})
             cursor += size
         break
     if result is None:
-        result = {"dependencies": [], "rpaths": [], "id": None, "executable": False}
+        result = {"dependencies": [], "rpaths": [], "id": None, "executable": False,
+                  "minimum_macos": None, "sdk": None, "platform": None}
     result["architectures"] = architectures
     return result
 
@@ -239,9 +252,23 @@ class Bundle:
             errors.append("The app executable is absent or not executable")
         if not images:
             errors.append("The app has no Mach-O images")
+        declared_minimum = self.plist.get('LSMinimumSystemVersion')
+        declared_parts = None
+        if declared_minimum:
+            declared_parts = [int(part) for part in declared_minimum.split('.')]
+            declared_parts = (declared_parts + [0, 0])[:3]
+        actual_minimum = [0, 0, 0]
         for image, info in images:
             if ARM64 not in info["architectures"]:
                 errors.append("Missing arm64 slice: " + str(image.relative_to(self.path)))
+            if info['platform'] is not None and info['platform'] != 1:
+                errors.append("Non-macOS binary platform: " + str(image.relative_to(self.path)))
+            if info['minimum_macos'] is not None:
+                actual_minimum = max(actual_minimum, info['minimum_macos'])
+                if declared_parts is not None and info['minimum_macos'] > declared_parts:
+                    errors.append("Binary requires a newer macOS than Info.plist declares: " +
+                                  str(image.relative_to(self.path)) + ' ' +
+                                  '.'.join(map(str, info['minimum_macos'])))
             for dependency in info["dependencies"]:
                 if apple_dependency(dependency):
                     continue
@@ -271,6 +298,8 @@ class Bundle:
                     if not list(self.contents.glob(pattern.replace("*.so", "*.dylib"))):
                         errors.append("Missing required Ardour component: " + pattern)
         return {"bundle": str(self.path), "mach_o_images": len(images), "architecture": "arm64",
+                "declared_minimum_macos": declared_minimum,
+                "binary_minimum_macos": '.'.join(map(str, actual_minimum)),
                 "copied_dependencies": self.copied, "relocated_images": self.changes,
                 "errors": errors, "passed": not errors, "gui_tested": False}
 
