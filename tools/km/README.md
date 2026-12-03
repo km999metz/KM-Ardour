@@ -6,7 +6,7 @@ session format and keeps the upstream license and credits.
 
 ## First version
 
-The first version is being developed for Apple Silicon macOS:
+The first Apple Silicon version contains these six changes:
 
 1. Horizontal timeline zoom with the trackpad pinch gesture.
 2. Plain clicks on the track editing surface move the playhead, while clip
@@ -18,46 +18,77 @@ The first version is being developed for Apple Silicon macOS:
 
 Plug-in undo/redo and native macOS file dialogs are deferred to a later version.
 
-## Build status
+## Official dependency rebuild
 
-The six custom changes have compiled successfully for both Intel and Apple
-Silicon. The [Apple Silicon candidate build](https://github.com/km999metz/KM-Ardour/actions/runs/47008479493)
-passed its architecture, dependency, resource and strict ad-hoc signature
-checks and produced an installable ZIP. This is a first test build: launching
-the ARM app, its interface and trackpad behavior, real audio hardware and
-third-party plug-in windows still require testing on an Apple Silicon Mac.
+The first Apple Silicon build launched on the user's M2 Mac, and the user
+confirmed that all six interface changes worked. Loading an existing song and
+subsequent responsiveness were worse than the stock application. That prompted
+this branch's rebuild using Ardour's published Apple Silicon dependency recipe.
+The cause of the performance difference has not been established.
 
-The [Intel development build](https://github.com/km999metz/KM-Ardour/actions/runs/46996034689)
-also passed an application version/load check and created a valid 48 kHz
-session with the dummy audio backend. Those checks do not establish that the
-separate Apple Silicon package runs correctly.
+The **KM Ardour official dependency stack** workflow uses upstream
+`x-applearm.sh` from `ardour/ardour-build-tools` at
+`3cbf14d1c2c556f327534141c848ff63460df91f`. It retains the exact library releases,
+Ardour's patches and recipe options, including GLib 2.56.4, Cairo 1.16.0,
+Pango 1.42.4 and the patched libsndfile 1.1.0 source. All 68 source downloads
+are pinned by SHA-256 and retrieved over certificate-verified HTTPS.
 
-The **KM Ardour Mac test build** workflow compiles and packages the custom app
-using recorded Homebrew dependencies and Ardour's bundled YTK toolkit. This is
-an experimental alternative to upstream's recommended dependency stack. Its
-bottled dependencies require **macOS 15 or newer**. Exact dependency versions
-and build logs are retained with each run.
+The upstream recipe runs on Intel and cross-compiles ARM64. The adapter uses
+isolated directories and successful-stage checkpoints. It records any required
+compiler compatibility adjustments. The old Homebrew-only toolkit visibility
+workarounds have been removed; the six custom runtime features are preserved.
 
-Only after dependency, architecture, ad-hoc signature and dummy-session smoke
-checks pass does the workflow upload `KM-Ardour-macOS-arm64.zip`. It includes
-the application and installation/test notes. The test build is not notarized.
+### Fidelity and validation limits
 
-The separate **KM Ardour Apple Silicon cross build** workflow uses an Intel
-Mac to compile an arm64 candidate. It downloads checksum-pinned arm64 Homebrew
-bottles into an isolated target SDK; target programs are never run on the Intel
-host. It retains bundle architecture, dependency, resource and signature
-checks, but explicitly records executable and audio-session tests as **not
-run**. Its download is a candidate for testing on an Apple Silicon Mac, not a
-runtime-verified release. The archive's `km-build.json` distinguishes the two
-build modes.
+The reference is the **published post-9.10 nightly profile**, not an independently
+verified manifest for the stock 9.10 installer. That reference uses Apple clang
+13.0.0 from an Xcode13.2 installation. Apple's public Software Update catalog supplies **Command Line Tools13.2**,
+whose actual payload contains the same **Apple clang13.0.0 build1300.0.29.30**
+and **SDK12.1**. The workflow verifies package signatures and hashes, extracts
+these tools into an isolated directory and requires successful native and ARM
+C++17 compile/link probes. It does not run an installer. The build host remains
+Intel macOS15; the published reference host is Intel BigSur. Compiler parity
+and host parity are recorded separately rather than claiming identical hosts.
+Ardour is configured with the published optimized ARM flags and weak JACK
+linkage; KM branding, the isolated stack path and disabled phone-home setting
+remain intentional customizations.
 
-Optional GM synth, video helpers and loops are attempted from their upstream
-sources, with a component manifest recording availability and archive hashes.
-Commercial Harrison demo plug-ins are not bundled.
+The rebuilt app is **not yet delivered or performance-validated**. Compilation,
+ARM64 dependency closure, required resources, minimum OS consistency and strict
+ad-hoc signing must pass before a new package is offered. An Intel builder
+cannot launch the ARM app; interactive playback, plug-in windows and comparison
+with the stock app require an Apple Silicon Mac. Metadata explicitly records
+which checks ran. The app is not Apple notarized.
 
-An installable build must pass compilation, bundle dependency checks and code
-signature verification. Trackpad behavior, toolbar layout and playback must
-then be checked on a physical Mac.
+Optional GM synth and video helpers use verified upstream archives. Availability
+is recorded in the packaged component manifest. Commercial Harrison demo
+plug-ins are not bundled. The original Homebrew build workflows remain in the
+repository as historical build paths, separate from this replacement workflow.
+
+### Build entry points
+
+The workflow selects the verified isolated Apple13.2 toolchain and records an
+absolute `KM_PYTHON3` before the
+upstream bootstrap installs Python2 for its legacy build tools. It then runs:
+
+```sh
+python3 tools/km/prepare-apple-clt.py --cache "$RUNNER_TEMP/km-apple-clt13-downloads" \
+  --root /tmp/km-apple-clt13 --logs km-build-logs
+# The workflow exports the verified DEVELOPER_DIR and SDKROOT for later steps.
+python3 tools/km/fetch-official-sources.py --cache "$RUNNER_TEMP/km-official-sources"
+python3 tools/km/build-official-stack.py \
+  --source-checkout "$RUNNER_TEMP/km-official-build-tools" \
+  --source-cache "$RUNNER_TEMP/km-official-sources" \
+  --root /tmp/km-official-stack --logs km-build-logs --jobs 4
+bash tools/km/compile-official-arm64.sh
+KM_CROSS_BUILD=1 KM_OFFICIAL_STACK=1 \
+  KM_STACK_PREFIX=/tmp/km-official-stack/gtk/inst \
+  bash tools/km/package-macos.sh
+```
+
+The scripts produce the recipe/compatibility record, exact dependency manifest,
+configure output, compiler/SDK versions and bundle verification under
+`km-build-logs`. Keep the full app archive intact when transferring it to a Mac.
 
 ## Branding
 
@@ -125,3 +156,5 @@ This artwork utility is not a build or runtime dependency.
 - [Ardour source](https://github.com/Ardour/ardour/tree/9.10)
 - [Official macOS build guide](https://ardour.org/building_osx_native.html)
 - [Current dependencies](https://ardour.org/current_dependencies.html)
+- [Published ARM64 build host](https://nightly.ardour.org/i/A_MAC_arm64/info.txt)
+- [Published ARM64 build log](https://nightly.ardour.org/i/A_MAC_arm64/build_log.txt)

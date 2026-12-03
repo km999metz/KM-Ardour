@@ -1,0 +1,45 @@
+{
+  "product": "002-41708",
+  "name": "Command Line Tools for Xcode 13.2",
+  "package_version": "13.2.0.0.1.1638488800",
+  "catalog": {
+    "url": "https://swscan.apple.com/content/catalogs/others/index-10.16-10.15-10.14-10.13-10.12-10.11-10.10-10.9-mountainlion-lion-snowleopard-leopard.merged-1.sucatalog",
+    "resolved_url": "https://swscan.apple.com/content/catalogs/others/index-10.16-10.15-10.14-10.13-10.12-10.11-10.10-10.9-mountainlion-lion-snowleopard-leopard.merged-1.sucatalog",
+    "size": 6928492,
+    "sha256": "f076d22351c0efdebe41439f38f1acc3e9b392879adcefdf5e58c9316c78ee38"
+  },
+  "distribution_url": "https://swdist.apple.com/content/downloads/52/17/002-41708-A_E8MFK7B2PK/6p55tbmh0qttgbt4cy94uuvnacy6tkw435/002-41708.English.dist",
+  "catalog_digest_scope": "SHA-1 of the compressed XAR table of contents; this is not the whole-file SHA-1. Whole-file SHA-256 values pin the reviewed downloads. Apple package signatures are checked before extraction.",
+  "expected_clang": "Apple clang version 13.0.0 (clang-1300.0.29.30)",
+  "expected_sdk_version": "12.1",
+  "expected_sdk_directory": "MacOSX12.1.sdk",
+  "packages": [
+    {
+      "filename": "CLTools_Executables.pkg",
+      "url": "https://swcdn.apple.com/content/downloads/52/17/002-41708-A_E8MFK7B2PK/6p55tbmh0qttgbt4cy94uuvnacy6tkw435/CLTools_Executables.pkg",
+      "size": 486443468,
+      "sha256": "3baf82cb9682cfb44369d815b869aa9b220f6eb9ec7fb133c42aa6199da0a78a",
+      "catalog_toc_sha1": "3dd208a59c11564887570290884f53b35721c2b5",
+      "original_url": "http://swcdn.apple.com/content/downloads/52/17/002-41708-A_E8MFK7B2PK/6p55tbmh0qttgbt4cy94uuvnacy6tkw435/CLTools_Executables.pkg",
+      "metadata_url": "https://swdist.apple.com/content/downloads/52/17/002-41708-A_E8MFK7B2PK/6p55tbmh0qttgbt4cy94uuvnacy6tkw435/CLTools_Executables.pkm"
+    },
+    {
+      "filename": "CLTools_macOSNMOS_SDK.pkg",
+      "url": "https://swcdn.apple.com/content/downloads/52/17/002-41708-A_E8MFK7B2PK/6p55tbmh0qttgbt4cy94uuvnacy6tkw435/CLTools_macOSNMOS_SDK.pkg",
+      "size": 49815732,
+      "sha256": "991297bd677abf5fad22c52c30d4bc0bc5d2fd9be96facbaef9556d0a3d6f52f",
+      "catalog_toc_sha1": "a427b15b0a93239c0ac754ae2683bfb990400d67",
+      "original_url": "http://swcdn.apple.com/content/downloads/52/17/002-41708-A_E8MFK7B2PK/6p55tbmh0qttgbt4cy94uuvnacy6tkw435/CLTools_macOSNMOS_SDK.pkg",
+      "metadata_url": "https://swdist.apple.com/content/downloads/52/17/002-41708-A_E8MFK7B2PK/6p55tbmh0qttgbt4cy94uuvnacy6tkw435/CLTools_macOSNMOS_SDK.pkm"
+    },
+    {
+      "filename": "CLTools_macOS_SDK.pkg",
+      "url": "https://swcdn.apple.com/content/downloads/52/17/002-41708-A_E8MFK7B2PK/6p55tbmh0qttgbt4cy94uuvnacy6tkw435/CLTools_macOS_SDK.pkg",
+      "size": 5410,
+      "sha256": "fb38aa5eb40a50d5b24f2a52c79afc83964301b5b6c649f9eb998be471f6a77c",
+      "catalog_toc_sha1": "d7c36ac025cae9fc2c8b9cee14607351f8739401",
+      "original_url": "http://swcdn.apple.com/content/downloads/52/17/002-41708-A_E8MFK7B2PK/6p55tbmh0qttgbt4cy94uuvnacy6tkw435/CLTools_macOS_SDK.pkg",
+      "metadata_url": "https://swdist.apple.com/content/downloads/52/17/002-41708-A_E8MFK7B2PK/6p55tbmh0qttgbt4cy94uuvnacy6tkw435/CLTools_macOS_SDK.pkm"
+    }
+  ]
+}

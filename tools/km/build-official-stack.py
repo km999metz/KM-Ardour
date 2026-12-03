@@ -39,15 +39,7 @@ SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+\-]*\Z")
 # Add only adjustments justified by an observed compiler/build failure. Each
 # entry is keyed by the stable stage ID and contains (old, new, reason) tuples.
 # A change here invalidates that stage and its dependants, not earlier stages.
-STAGE_ADJUSTMENTS: dict[str, list[tuple[str, str, str]]] = {
-    "001-m4-1.4.18": [(
-        'PREFIX="${BLDDEP}" nativebuild',
-        'PREFIX="${BLDDEP}" CFLAGS="-g -O2 -Wno-error=incompatible-function-pointer-types" nativebuild',
-        'Run 47032541273: Apple clang17 rejects m4\'s existing noreturn callback '
-        'initializer in obstack.c. Keep the older compiler\'s diagnostic behavior '
-        'for this native bootstrap tool; target library flags remain unchanged.',
-    )],
-}
+STAGE_ADJUSTMENTS: dict[str, list[tuple[str, str, str]]] = {}
 
 
 class BuildError(RuntimeError):
@@ -398,17 +390,32 @@ def toolchain_environment() -> tuple[dict[str, str], dict[str, Any]]:
     cxx = run_output(["/usr/bin/xcrun", "--find", "clang++"], env=env)
     sdk = run_output(["/usr/bin/xcrun", "--sdk", "macosx", "--show-sdk-path"], env=env)
     env.update(CC=compiler, CXX=cxx, SDKROOT=sdk)
+    compiler_version = run_output([compiler, "--version"], env=env)
+    sdk_version = run_output(["/usr/bin/xcrun", "--sdk", "macosx", "--show-sdk-version"], env=env)
+    if env.get('KM_APPLE_CLT') == '1':
+        manifest = json.loads(Path(__file__).with_name('apple-clt13.json').read_text())
+        developer = Path(env['DEVELOPER_DIR']).resolve()
+        if (compiler_version.splitlines()[0] != manifest['expected_clang']
+                or sdk_version != manifest['expected_sdk_version']
+                or Path(compiler).resolve() != (developer / 'usr/bin/clang').resolve()
+                or Path(sdk).resolve() != (developer / 'SDKs' / manifest['expected_sdk_directory']).resolve()):
+            raise BuildError('The selected Apple CLT compiler/SDK does not match the verified reference')
+        # xcodebuild intentionally does not run with a CommandLineTools-only
+        # developer directory. The package identity is pinned and probed instead.
+        xcode = manifest['name'] + ' (' + manifest['package_version'] + ')'
+    else:
+        xcode = run_output(["/usr/bin/xcodebuild", "-version"], env=env)
     identity = {
         "host_architecture": platform.machine(),
         "macos": run_output(["/usr/bin/sw_vers"], env=env),
-        "xcode": run_output(["/usr/bin/xcodebuild", "-version"], env=env),
+        "xcode": xcode,
         "compiler": compiler,
-        "compiler_version": run_output([compiler, "--version"], env=env),
+        "compiler_version": compiler_version,
         "compiler_sha256": sha256_file(Path(compiler)),
         "cxx": cxx,
         "cxx_version": run_output([cxx, "--version"], env=env),
         "sdk_path": sdk,
-        "sdk_version": run_output(["/usr/bin/xcrun", "--sdk", "macosx", "--show-sdk-version"], env=env),
+        "sdk_version": sdk_version,
         "deployment_target": "11.0",
         "stack_cflags": "-O2 -g",
         "host_path": env["PATH"],
@@ -488,7 +495,10 @@ def main(argv: list[str] | None = None) -> int:
                   "manifest_sha256": sha256_file(manifest_path), "sources": list(manifest.values()),
                   "amended_script_sha256": sha256_file(script), "jobs": args.jobs,
                   "adjustments": {stage.name: list(stage.adjustments) for stage in stages if stage.adjustments},
-                  "compiler_parity": "Xcode/SDK versions recorded above; no claim of matching the official Xcode 13.2 host"}
+                  "compiler_matches_published_reference": toolchain['compiler_version'].splitlines()[0] ==
+                      'Apple clang version 13.0.0 (clang-1300.0.29.30)',
+                  "host_matches_published_reference": False,
+                  "reference_scope": "Published post-9.10 ARM nightly; compiler/SDK and host identities are recorded separately"}
     provenance_path = logs / "official-stack-provenance.json"
     atomic_text(provenance_path, json.dumps(provenance, indent=2, sort_keys=True) + "\n")
     env.update(BUILDROOT=str(root), PREFIX=str(root / "gtk/inst"), BLDDEP=str(root / "gtk/tool"),

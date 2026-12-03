@@ -37,6 +37,11 @@ KM_DELIVERY="$KM_STAGE/KM-Ardour"
 KM_BUNDLE="$KM_DELIVERY/KM Ardour.app"
 KM_REVISION="$(git rev-parse HEAD)"
 KM_BUILD_NUMBER="${GITHUB_RUN_NUMBER:-0}"
+if test "$KM_OFFICIAL_STACK" = 1; then
+  # This workflow has a new run counter. Use the source revision count so the
+  # replacement bundle sorts after the previously delivered 9.10.10 package.
+  KM_BUILD_NUMBER="$(git rev-list --count 9.10..HEAD)"
+fi
 mkdir -p "$KM_LOG_DIR" "$KM_DIST_DIR" "$KM_DELIVERY"
 # gettext is a build tool and must run on the host, including in cross mode.
 if test "$KM_OFFICIAL_STACK" = 1; then
@@ -113,16 +118,21 @@ metadata.update({'minimum_macos': minimum_macos, 'architecture': 'arm64',
                  'hardware_audio_tested': False, 'third_party_plugins_tested': False})
 if os.environ['KM_OFFICIAL_STACK'] == '1':
     logs = Path(os.environ['KM_LOG_DIR'])
+    compiler = (logs / 'compiler-version.txt').read_text().strip()
+    sdk = (logs / 'sdk-version.txt').read_text().strip()
+    compiler_matches = compiler.splitlines()[0] == 'Apple clang version 13.0.0 (clang-1300.0.29.30)'
     metadata['dependency_recipe'] = {
         'source': 'git://git.ardour.org/ardour/ardour-build-tools.git',
         'commit': '3cbf14d1c2c556f327534141c848ff63460df91f',
         'recipe': 'x-applearm.sh',
         'reference': 'https://nightly.ardour.org/i/A_MAC_arm64/info.txt',
         'reference_scope': 'published post-9.10 ARM64 nightly, not a verified release9.10 manifest',
-        'compiler_matches_reference': False,
-        'compiler': (logs / 'compiler-version.txt').read_text().strip(),
+        'compiler_matches_reference': compiler_matches,
+        'compiler': compiler,
         'xcode': (logs / 'xcode-version.txt').read_text().strip(),
-        'sdk': (logs / 'sdk-version.txt').read_text().strip(),
+        'sdk': sdk,
+        'sdk_matches_xcode_13_2_documentation': sdk == '12.1',
+        'host_matches_reference': False,
         'reference_compiler': 'Apple clang 13.0.0 (clang-1300.0.29.30)',
     }
     shutil.copy2(root / 'tools/km/official-stack-sources.json',
@@ -280,9 +290,13 @@ notes = ['KM Ardour — Apple Silicon test build', '',
          'This app has an ad-hoc signature; it has not been notarized by Apple.',
          'If macOS requests approval, use System Settings > Privacy & Security.', '']
 if os.environ['KM_OFFICIAL_STACK'] == '1':
+    profile = metadata['dependency_recipe']
     notes += ['Built using Ardour\'s published Apple Silicon dependency source recipe',
-              '(3cbf14d) and its library patches. The available compiler is Xcode16.4,',
-              'so this does not reproduce the official Xcode13.2 toolchain exactly.',
+              '(3cbf14d) and its library patches.',
+              'Compiler matches the published Apple clang13.0.0 build: ' + str(profile['compiler_matches_reference']),
+              'Actual SDK version: ' + profile['sdk'] + '. Build host: Intel macOS15.',
+              'The reference is the published post-9.10 nightly profile; no separate',
+              'production manifest for the stock9.10 installer was available.',
               'The six KM features are retained. Plugin undo and native macOS file',
               'dialogs remain deferred. Performance with your song requires testing.', '']
 if cross_build:
