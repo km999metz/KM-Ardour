@@ -72,13 +72,13 @@ with open('wscript', 'r') as source:
 old = "dict = {'PREFIX' : bld.env.PREFIX }"
 if script.count(old) != 1:
     raise SystemExit('Expected exactly one pinned Rubber Band substitution dictionary')
-new = "dict = {'PREFIX' : bld.env.PREFIX, 'VERSION' : %r }" % versions[0]
+new = "dct = {'PREFIX' : bld.env.PREFIX, 'VERSION' : %r }" % versions[0]
 with open('wscript', 'w') as output:
     output.write(script.replace(old, new, 1))
 KM_RUBBERBAND_VERSION
 wafbuild''',
         'Populate rubberband.pc VERSION from the verified 3.3.0 source header; '
-        'the pinned rb-wscript supplies PREFIX but omits VERSION. Only the '
+        'the pinned rb-wscript uses dict instead of Waf\'s dct and omits VERSION. Only the '
         'copied local metadata substitution dictionary changes.',
     )],
 }
