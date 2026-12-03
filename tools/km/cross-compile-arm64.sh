@@ -28,6 +28,32 @@ python3 tools/km/cross-stage-bottles.py \
 cp "$KM_STACK_PREFIX/.km-cross-sdk.json" "$KM_LOG_DIR/target-sdk.json"
 cp tools/km/cross-arm64-bottles.json "$KM_LOG_DIR/target-bottles.json"
 
+# The pinned bzip2 bottle supplies bzlib.h and libbz2 but no bzip2.pc, while
+# FreeType's .pc explicitly requires that metadata. Describe the real target
+# library; no system/host search path is added and no substitute code is used.
+python3 - <<'PY'
+import json
+from pathlib import Path
+root = Path('/tmp/km-arm64')
+manifest = json.loads(Path('tools/km/cross-arm64-bottles.json').read_text())
+version = manifest['formulae']['bzip2']['version']
+keg = root/'opt/bzip2'
+if not (keg/'include/bzlib.h').is_file() or not (keg/'lib/libbz2.a').is_file():
+    raise SystemExit('The pinned target bzip2 header/static archive is missing')
+metadata = root/'km-generated-pkgconfig'
+metadata.mkdir()
+(metadata/'bzip2.pc').write_text(
+    'prefix=/tmp/km-arm64/opt/bzip2\n'
+    'libdir=${prefix}/lib\n'
+    'includedir=${prefix}/include\n\n'
+    'Name: bzip2\n'
+    'Description: Pinned Homebrew target bzip2 library\n'
+    'Version: ' + version + '\n'
+    'Libs: -L${libdir} -lbz2\n'
+    'Cflags: -I${includedir}\n')
+PY
+cp "$KM_STACK_PREFIX/km-generated-pkgconfig/bzip2.pc" "$KM_LOG_DIR/bzip2.pc"
+
 # Suppress the host pkg-config's compiled-in default search directories.
 export PKG_CONFIG_PATH=""
 export PKG_CONFIG_LIBDIR
@@ -36,7 +62,7 @@ from pathlib import Path
 root = Path('/tmp/km-arm64')
 dirs = {str(p) for p in (root/'Cellar').glob('*/*/lib/pkgconfig')}
 dirs.update(str(p) for p in (root/'Cellar').glob('*/*/share/pkgconfig'))
-print(':'.join(sorted(dirs)))
+print(':'.join([str(root/'km-generated-pkgconfig'), *sorted(dirs)]))
 PY
 )"
 unset CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH LIBRARY_PATH
@@ -50,11 +76,17 @@ export LDFLAGS="-arch arm64"
 export LINKFLAGS="-arch arm64"
 export MACOSX_DEPLOYMENT_TARGET=15.0
 
-pkg-config --modversion glib-2.0 glibmm-2.4 giomm-2.4 sigc++-2.0 \
-  cairomm-1.0 pangomm-1.4 sndfile libcurl libarchive liblo taglib \
-  vamp-sdk vamp-hostsdk rubberband lv2 lilv-0 libxml-2.0 \
-  > "$KM_LOG_DIR/pkg-config-versions.txt"
-pkg-config --cflags --libs glib-2.0 glibmm-2.4 sndfile libcurl \
+# Check the complete selected macOS dependency set together. --modversion
+# alone can miss Requires.private entries needed to obtain compiler flags.
+KM_REQUIRED_PKGS=(
+  glib-2.0 gthread-2.0 gobject-2.0 gio-2.0 gmodule-2.0
+  glibmm-2.4 giomm-2.4 sigc++-2.0 cairomm-1.0 pangomm-1.4
+  sndfile libcurl libarchive liblo taglib vamp-sdk vamp-hostsdk rubberband
+  libusb-1.0 fftw3f aubio libpng pango cairo pangocairo pangoft2 fontconfig
+  lv2 libxml-2.0 lrdf samplerate serd-0 sord-0 sratom-0 lilv-0 ogg flac
+)
+pkg-config --modversion "${KM_REQUIRED_PKGS[@]}" > "$KM_LOG_DIR/pkg-config-versions.txt"
+pkg-config --cflags --libs "${KM_REQUIRED_PKGS[@]}" \
   > "$KM_LOG_DIR/target-link-flags.txt"
 python3 - "$KM_LOG_DIR/target-link-flags.txt" <<'PY'
 from pathlib import Path

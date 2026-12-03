@@ -38,7 +38,9 @@
     "lrdf",
     "readline",
     "libffi",
-    "zlib"
+    "zlib",
+    "bzip2",
+    "expat"
   ],
   "formulae": {
     "aubio": {
@@ -74,6 +76,15 @@
       "cellar": ":any",
       "sha256": "7b92f3978056e44ac3f4bb6f5fc1ec31278a6b5972706236e8988e7c255cb3d4",
       "url": "https://ghcr.io/v2/homebrew/core/brotli/blobs/sha256:7b92f3978056e44ac3f4bb6f5fc1ec31278a6b5972706236e8988e7c255cb3d4",
+      "dependencies": []
+    },
+    "bzip2": {
+      "version": "1.0.8",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any_skip_relocation",
+      "sha256": "dddec821ca1677a0b509f565a4ad1e28d8df8ce8e26e48aa2efb7d2c37cf5d12",
+      "url": "https://ghcr.io/v2/homebrew/core/bzip2/blobs/sha256:dddec821ca1677a0b509f565a4ad1e28d8df8ce8e26e48aa2efb7d2c37cf5d12",
       "dependencies": []
     },
     "ca-certificates": {
@@ -136,6 +147,15 @@
         "openssl@4",
         "zstd"
       ]
+    },
+    "expat": {
+      "version": "2.11.0",
+      "revision": 0,
+      "tag": "arm64_sequoia",
+      "cellar": ":any",
+      "sha256": "543b98eddd6d8067bd2188008c5344f611a346eb85bb7ba19318a04673a87184",
+      "url": "https://ghcr.io/v2/homebrew/core/expat/blobs/sha256:543b98eddd6d8067bd2188008c5344f611a346eb85bb7ba19318a04673a87184",
+      "dependencies": []
     },
     "fftw": {
       "version": "3.3.11",
@@ -973,6 +993,8 @@
   },
   "additional_pkg_config_roots": {
     "libffi": "Supplies libffi.pc required by gobject-2.0 under the isolated target pkg-config search.",
-    "zlib": "Supplies zlib.pc required by libcurl and libssh2 under the isolated target pkg-config search."
+    "zlib": "Supplies zlib.pc required by libcurl and libssh2 under the isolated target pkg-config search.",
+    "bzip2": "Supplies the target header/static archive for freetype2 Requires.private: bzip2. The official bottle has no .pc; cross-compile-arm64.sh generates metadata for this pinned target library.",
+    "expat": "Supplies expat.pc explicitly required by fontconfig Requires.private under the isolated target pkg-config search."
   }
 }
