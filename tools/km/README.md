@@ -35,7 +35,10 @@ are pinned by SHA-256 and retrieved over certificate-verified HTTPS.
 
 The upstream recipe runs on Intel and cross-compiles ARM64. The adapter uses
 isolated directories and successful-stage checkpoints. It records any required
-compiler compatibility adjustments. The old Homebrew-only toolkit visibility
+host configuration adjustments. Cairo explicitly receives the macOS backend
+options from the same upstream `build-stack`: Quartz enabled, Xlib and XCB
+disabled. This prevents detection of the hosted Mac's unrelated Intel X11
+headers and libraries. The old Homebrew-only toolkit visibility
 workarounds have been removed; the six custom runtime features are preserved.
 
 ### Fidelity and validation limits

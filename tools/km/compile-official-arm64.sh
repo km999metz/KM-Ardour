@@ -41,7 +41,7 @@ pkg-config --modversion "${KM_REQUIRED_PKGS[@]}" > "$KM_LOG_DIR/official-pkg-con
 pkg-config --cflags --libs "${KM_REQUIRED_PKGS[@]}" > "$KM_LOG_DIR/official-target-link-flags.txt"
 "$KM_PYTHON3" - "$KM_LOG_DIR/official-target-link-flags.txt" "$KM_STACK_PREFIX" <<'PY'
 from pathlib import Path
-import subprocess, sys
+import re, subprocess, sys
 flags = Path(sys.argv[1]).read_text()
 if any(value in flags for value in ('/opt/homebrew', '/usr/local', '@@HOMEBREW_')):
     raise SystemExit('Unexpected package-manager dependency in the official stack')
@@ -55,6 +55,13 @@ for package, version in expected.items():
 for header in ('boost/version.hpp', 'jack/jack.h', 'ladspa.h'):
     if not (Path(sys.argv[2]) / 'include' / header).is_file():
         raise SystemExit('Required official-stack header missing: ' + header)
+features_text = (Path(sys.argv[2]) / 'include/cairo/cairo-features.h').read_text()
+features = {name: int(value) for name, value in re.findall(
+    r'^\s*#\s*define\s+(CAIRO_HAS_\w+)\s+([01])\b', features_text, re.M)}
+if (features.get('CAIRO_HAS_QUARTZ_SURFACE') != 1
+        or features.get('CAIRO_HAS_XLIB_SURFACE', 0)
+        or features.get('CAIRO_HAS_XCB_SURFACE', 0)):
+    raise SystemExit('Cairo must use the official macOS Quartz backend without X11/XCB')
 PY
 
 # The first five flags are the published ARM build command. The explicit

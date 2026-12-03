@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Run Ardour's pinned Intel-to-ARM dependency recipe with verified inputs.
 
-The upstream package recipes stay intact. This adapter replaces only download
-transport, unsafe global cleanup, and stage orchestration. Successful stages
-are resumable; compiler/SDK/global-recipe changes cannot reuse an old prefix.
+The upstream sources and patches stay intact. This adapter replaces download
+transport, unsafe global cleanup, and stage orchestration, and records narrow
+host compatibility adjustments. Successful stages are resumable;
+compiler/SDK/global-recipe changes cannot reuse an old prefix.
 """
 
 from __future__ import annotations
@@ -39,7 +40,16 @@ SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+\-]*\Z")
 # Add only adjustments justified by an observed compiler/build failure. Each
 # entry is keyed by the stable stage ID and contains (old, new, reason) tuples.
 # A change here invalidates that stage and its dependants, not earlier stages.
-STAGE_ADJUSTMENTS: dict[str, list[tuple[str, str, str]]] = {}
+STAGE_ADJUSTMENTS: dict[str, list[tuple[str, str, str]]] = {
+    '046-cairo-1.16.0': [(
+        '--enable-interpreter=no --enable-script=no',
+        '--enable-interpreter=no --enable-script=no '
+        '--enable-xlib=no --enable-quartz=yes --enable-xcb=no',
+        'Use the macOS CAIRO_CONF from the same pinned upstream build-stack; '
+        'the hosted Mac has Intel X11 headers/libraries in /usr/local that '
+        'the cross recipe otherwise auto-detects.',
+    )],
+}
 
 
 class BuildError(RuntimeError):
