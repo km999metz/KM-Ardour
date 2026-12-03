@@ -76,7 +76,10 @@ jobs:
       - name: Restore completed dependency stages
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          path: /tmp/km-official-stack
+          path: |
+            /tmp/km-official-stack
+            !/tmp/km-official-stack/gtk/src
+            !/tmp/km-official-stack/gtk/src/**
           key: km-official-stack-3cbf14d-xcode164-v1-${{ github.sha }}-${{ github.run_attempt }}
           restore-keys: |
             km-official-stack-3cbf14d-xcode164-v1-
@@ -112,7 +115,10 @@ jobs:
         continue-on-error: true
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          path: /tmp/km-official-stack
+          path: |
+            /tmp/km-official-stack
+            !/tmp/km-official-stack/gtk/src
+            !/tmp/km-official-stack/gtk/src/**
           key: km-official-stack-3cbf14d-xcode164-v1-${{ github.sha }}-${{ github.run_attempt }}
 
       - name: Save partial Ardour compilation
