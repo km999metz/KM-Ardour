@@ -58,12 +58,26 @@ Ardour is configured with the published optimized ARM flags and weak JACK
 linkage; KM branding, the isolated stack path and disabled phone-home setting
 remain intentional customizations.
 
-The rebuilt app is **not yet delivered or performance-validated**. Compilation,
-ARM64 dependency closure, required resources, minimum OS consistency and strict
-ad-hoc signing must pass before a new package is offered. An Intel builder
-cannot launch the ARM app; interactive playback, plug-in windows and comparison
-with the stock app require an Apple Silicon Mac. Metadata explicitly records
-which checks ran. The app is not Apple notarized.
+Build **9.10.26** completed successfully from source
+`ac869f3d8c7a229c84deb4413e68e5c076937a97` in
+[the official-stack workflow](https://github.com/km999metz/KM-Ardour/actions/runs/47050851355).
+Compilation, ARM64 dependency closure, required resources, minimum OS consistency
+and strict ad-hoc signature checks passed. The packaged ZIP's SHA-256 is
+`7ce98faeef437ce28cabbdc207a6e0127b5e92cd687993bd0edcaeecdd0cac13`.
+
+[A separate native ARM workflow](https://github.com/km999metz/KM-Ardour/actions/runs/47059022741)
+downloaded that exact archive and passed signature verification, command-line
+application launch and creation of a valid 48 kHz dummy-backend session on
+macOS 26.7.2. The app was not modified or re-signed for that check. Its
+[recorded result](validation/official-stack-9.10.26-native-arm64.json) preserves
+the package and source identities. Build-time metadata still correctly says the
+Intel builder did not run the ARM executable; the later native check is recorded
+separately.
+
+Interactive playback, plug-in windows, gestures and performance with the user's
+song remain unverified for this rebuild. It is **not yet performance-validated**,
+and the rebuild alone does not prove the beachball problem is fixed. The app is
+not Apple notarized.
 
 Optional GM synth and video helpers use verified upstream archives. Availability
 is recorded in the packaged component manifest. Commercial Harrison demo
