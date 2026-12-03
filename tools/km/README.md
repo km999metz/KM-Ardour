@@ -48,6 +48,31 @@ identity and verification limits. The additional
 was still queued at that record's timestamp; no native launch or visual-layout
 result is claimed for this revision there. Consult that run for any later result.
 
+## Plugin insertion/deletion undo (first implementation)
+
+Ordinary audio effect inserts on tracks and buses are entered in the normal
+session undo history. The command name identifies the effect and destination
+track/bus. This covers the plugin selector, plugin-browser drops, copying/pasting
+inserts, and explicit deletion, including the idle-delete shortcut. Multiple
+inserts/deletions are recorded individually. Undo of deletion and redo of
+insertion reconstruct the plugin with its saved XML state, processor ID and
+visible chain position; undo of insertion captures the latest settings first.
+Other inserts are not reset.
+
+This is deliberately session-local: these undo entries are discarded when the
+session is reopened. Parameter edits, instruments/replacement/fan-out, external
+sidechain inserts, routing/sends, cut, cross-track moves, and processor
+reordering are not included. Restoration is subject to plugin availability,
+state support, and I/O compatibility. A failure is reported in the log rather
+than applying a full-route reset. No new dependencies or build settings.
+
+Manual validation on a disposable session: add a Waves VST3 effect to a bus,
+undo and redo; configure its parameters, delete it, undo and compare settings
+and position; repeat on a mono track and with an AU; test existing timeline
+undo and redo ordering, reopening the session, and a failed plugin insertion.
+Verify bypass state, no duplicate insert, and unchanged unrelated plugins.
+These are test cases, not completed runtime tests.
+
 ## Build baseline for future revisions
 
 On **2026-12-03**, the user reported that the delivered **9.10.26**
