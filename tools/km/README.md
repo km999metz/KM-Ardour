@@ -20,10 +20,17 @@ Plug-in undo/redo and native macOS file dialogs are deferred to a later version.
 
 ## Build status
 
-The repository contains work in progress, not a verified Mac release. The
-official dependency scripts have been retrieved and reviewed. An Intel Mac
-compile check has reached the application sources; build compatibility fixes
-are being verified. Apple Silicon hosted jobs have not acquired a runner.
+The six custom changes have compiled successfully for both Intel and Apple
+Silicon. The [Apple Silicon candidate build](https://github.com/km999metz/KM-Ardour/actions/runs/47008479493)
+passed its architecture, dependency, resource and strict ad-hoc signature
+checks and produced an installable ZIP. This is a first test build: launching
+the ARM app, its interface and trackpad behavior, real audio hardware and
+third-party plug-in windows still require testing on an Apple Silicon Mac.
+
+The [Intel development build](https://github.com/km999metz/KM-Ardour/actions/runs/46996034689)
+also passed an application version/load check and created a valid 48 kHz
+session with the dummy audio backend. Those checks do not establish that the
+separate Apple Silicon package runs correctly.
 
 The **KM Ardour Mac test build** workflow compiles and packages the custom app
 using recorded Homebrew dependencies and Ardour's bundled YTK toolkit. This is
