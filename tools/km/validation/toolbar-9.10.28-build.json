@@ -1,0 +1,41 @@
+{
+  "recorded_utc": "2026-12-03T17:18:31Z",
+  "build_run": {
+    "id": 47154092571,
+    "url": "https://github.com/km999metz/KM-Ardour/actions/runs/47154092571",
+    "status": "completed",
+    "conclusion": "success"
+  },
+  "package": {
+    "size_bytes": 91165410,
+    "sha256": "759e1e218280b9e7e8a84ec9b2794a31e6323d6013e57452cb33308aafed0055",
+    "outer_sha256": "c4d58fec65045235338c441b2499f1c56f9d29cfbb8f165ac59b8f123bdda181",
+    "version": "9.10.28",
+    "short_version": "9.10.0",
+    "bundle_id": "com.km999metz.kmardour",
+    "source_revision": "5923b8f6ff96732c4474d0c951b6434e4ba6622c",
+    "minimum_macos": "11.0",
+    "architecture": "arm64",
+    "archive_crc": "passed"
+  },
+  "preserved_build_baseline": {
+    "version": "9.10.26",
+    "source_revision": "ac869f3d8c7a229c84deb4413e68e5c076937a97",
+    "compiler": "Apple clang 13.0.0 (clang-1300.0.29.30)",
+    "sdk": "12.1",
+    "dependency_recipe_commit": "3cbf14d1c2c556f327534141c848ff63460df91f",
+    "build_scripts_and_manifests_changed": false
+  },
+  "native_validation": {
+    "run_id": 47160225778,
+    "url": "https://github.com/km999metz/KM-Ardour/actions/runs/47160225778",
+    "status_at_record_time": "queued",
+    "native_launch_tested": false,
+    "visual_layout_verified": false
+  },
+  "limitations": [
+    "Compilation, bundle closure/resources, minimum OS and strict ad-hoc signature verification passed on the Intel cross-build host.",
+    "The separate Apple Silicon validation job had not started at this timestamp; consult its run for later results.",
+    "No interactive toolbar, gesture, hardware audio, third-party plug-in or user-song test is claimed for this revision."
+  ]
+}

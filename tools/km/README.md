@@ -37,6 +37,17 @@ scale. This layout applies to the main toolbar; the separate Big Transport
 window retains its existing layout. Clock formats, visibility preferences,
 button actions and shortcuts retain their existing behavior.
 
+Build **9.10.28**, source `5923b8f6ff96732c4474d0c951b6434e4ba6622c`,
+passed compilation and bundle verification in the unchanged
+[official-stack workflow](https://github.com/km999metz/KM-Ardour/actions/runs/47154092571).
+The delivered ZIP SHA-256 is
+`759e1e218280b9e7e8a84ec9b2794a31e6323d6013e57452cb33308aafed0055`.
+Its [build record](validation/toolbar-9.10.28-build.json) records the package
+identity and verification limits. The additional
+[native ARM check](https://github.com/km999metz/KM-Ardour/actions/runs/47160225778)
+was still queued at that record's timestamp; no native launch or visual-layout
+result is claimed for this revision there. Consult that run for any later result.
+
 ## Build baseline for future revisions
 
 On **2026-12-03**, the user reported that the delivered **9.10.26**
