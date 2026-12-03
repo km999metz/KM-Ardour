@@ -39,7 +39,15 @@ SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+\-]*\Z")
 # Add only adjustments justified by an observed compiler/build failure. Each
 # entry is keyed by the stable stage ID and contains (old, new, reason) tuples.
 # A change here invalidates that stage and its dependants, not earlier stages.
-STAGE_ADJUSTMENTS: dict[str, list[tuple[str, str, str]]] = {}
+STAGE_ADJUSTMENTS: dict[str, list[tuple[str, str, str]]] = {
+    "001-m4-1.4.18": [(
+        'PREFIX="${BLDDEP}" nativebuild',
+        'PREFIX="${BLDDEP}" CFLAGS="-g -O2 -Wno-error=incompatible-function-pointer-types" nativebuild',
+        'Run 47032541273: Apple clang17 rejects m4\'s existing noreturn callback '
+        'initializer in obstack.c. Keep the older compiler\'s diagnostic behavior '
+        'for this native bootstrap tool; target library flags remain unchanged.',
+    )],
+}
 
 
 class BuildError(RuntimeError):
