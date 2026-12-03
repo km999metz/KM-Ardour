@@ -598,7 +598,7 @@ private:
 	static Glib::RefPtr<Gtk::Action> disk_io_action;
 	static Glib::RefPtr<Gtk::Action> edit_action;
 	static Glib::RefPtr<Gtk::Action> edit_generic_action;
-	void paste_processor_state (const XMLNodeList&, std::shared_ptr<ARDOUR::Processor>);
+	void paste_processor_state (const XMLNodeList&, std::shared_ptr<ARDOUR::Processor>, bool record_undo = true);
 
 	void hide_processor_editor (std::shared_ptr<ARDOUR::Processor>);
 	void rename_processor (std::shared_ptr<ARDOUR::Processor>);
