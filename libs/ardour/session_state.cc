@@ -4927,6 +4927,9 @@ Session::restore_history (string snapshot_name)
 						ut->add_command(c);
 					}
 
+				} else if (n->name() == "KMPluginEditSessionOnly") {
+					/* Plugin add/delete commands are valid only in the original open session. */
+					continue;
 				} else if (n->name() == "TempoCommand") {
 
 					ut->add_command (new TempoCommand (*n));
@@ -4972,7 +4975,11 @@ Session::restore_history (string snapshot_name)
 				}
 			}
 
-			_history.add (ut);
+			if (ut->empty ()) {
+				delete ut;
+			} else {
+				_history.add (ut);
+			}
 		}
 
 	} catch (std::exception const & e) {
