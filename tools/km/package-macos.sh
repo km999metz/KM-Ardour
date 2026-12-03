@@ -40,7 +40,7 @@ KM_SOURCE_EXECUTABLE="$(
 )"
 # lipo inspects the file without executing it. Fail before packaging any Intel
 # executable under the Apple Silicon archive name.
-/usr/bin/lipo -verify_arch arm64 "$KM_SOURCE_EXECUTABLE"
+/usr/bin/lipo "$KM_SOURCE_EXECUTABLE" -verify_arch arm64
 
 python3 tools/km/branding.py prepare
 python3 ./waf i18n 2>&1 | tee "$KM_LOG_DIR/translations.log"
