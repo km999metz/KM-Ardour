@@ -298,15 +298,18 @@ if os.environ['KM_OFFICIAL_STACK'] == '1':
               'Actual SDK version: ' + profile['sdk'] + '. Build host: Intel macOS15.',
               'The reference is the published post-9.10 nightly profile; no separate',
               'production manifest for the stock9.10 installer was available.',
-              'The six KM features are retained. Plugin undo and native macOS file',
-              'dialogs remain deferred. Performance with your song requires testing.', '']
+              'The KM features are retained, including native macOS file panels,',
+              'track/bus plugin undo and restored timeline pinch zoom.',
+              'Plugin-owned file dialogs and unreported internal plugin changes',
+              'remain under the third-party plugin\'s control.', '']
 if cross_build:
     notes += ['This is a cross-compiled candidate built on an Intel Mac for Apple Silicon.',
               'Static checks passed: arm64 libraries, self-contained dependencies,',
               'required resources, bundle symlinks and the ad-hoc code signature.',
-              'Runtime tests were NOT RUN: launching the app and creating a dummy',
-              'audio session require an Apple Silicon Mac.',
-              'This build has not yet been shown to launch or play audio.', '']
+              'These packaging checks run on the Intel build host. The separate',
+              'Apple Silicon validation job tests this exact archive after upload.',
+              'See the matching workflow\'s native-check job for its runtime results:',
+              'https://github.com/km999metz/KM-Ardour/actions', '']
 else:
     notes += ['Automated checks: arm64 libraries, self-contained dependencies, app version,',
               'and creating a 48 kHz session with the dummy audio backend passed.', '']

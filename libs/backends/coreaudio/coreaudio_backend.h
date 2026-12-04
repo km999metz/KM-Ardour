@@ -164,6 +164,7 @@ class CoreAudioBackend : public AudioBackend, public PortEngineSharedImpl {
 
 	std::string name () const;
 	bool is_realtime () const;
+	KMHearingCompensationStatus km_hc_status () const override;
 
 	bool use_separate_input_and_output_devices () const { return true; }
 	std::vector<DeviceStatus> enumerate_devices () const;
@@ -323,10 +324,11 @@ class CoreAudioBackend : public AudioBackend, public PortEngineSharedImpl {
 	std::string _instance_name;
 	CoreAudioPCM *_pcmio;
 	PBD::ScopedConnection _km_hc_connection;
-	std::mutex _km_hc_config_mutex;
+	mutable std::mutex _km_hc_config_mutex;
 	std::string _km_hc_active_output;
 	std::atomic<uint64_t> _km_hc_target {0};
 	std::atomic<uint64_t> _km_hc_external_target {0};
+	std::atomic<KMHearingCompensationState> _km_hc_profile_status {KMHearingCompensationState::Disabled};
 	void km_hc_refresh (std::string);
 	CoreMidiIo *_midiio;
 

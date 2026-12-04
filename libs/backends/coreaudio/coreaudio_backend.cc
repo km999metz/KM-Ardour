@@ -177,18 +177,27 @@ CoreAudioBackend::km_hc_refresh (std::string key)
 	std::lock_guard<std::mutex> lock (_km_hc_config_mutex);
 	_km_hc_external_target.store (0);
 	uint64_t packed = 0;
-	if (!Config || !Config->get_km_hc_enabled ()) { _km_hc_target.store (0); return; }
+	if (!Config || !Config->get_km_hc_enabled ()) {
+		_km_hc_target.store (0);
+		_km_hc_profile_status.store (KMHearingCompensationState::Disabled);
+		return;
+	}
 	std::string left, right, lt, rt;
 	switch (Config->get_km_hc_slot ()) {
 	case 0: left = Config->get_km_hc_left1 (); right = Config->get_km_hc_right1 (); lt = Config->get_km_hc_left_trim1 (); rt = Config->get_km_hc_right_trim1 (); break;
 	case 1: left = Config->get_km_hc_left2 (); right = Config->get_km_hc_right2 (); lt = Config->get_km_hc_left_trim2 (); rt = Config->get_km_hc_right_trim2 (); break;
 	case 2: left = Config->get_km_hc_left3 (); right = Config->get_km_hc_right3 (); lt = Config->get_km_hc_left_trim3 (); rt = Config->get_km_hc_right_trim3 (); break;
-	default: _km_hc_target.store (0); return;
+	default:
+		_km_hc_target.store (0);
+		_km_hc_profile_status.store (KMHearingCompensationState::InvalidProfile);
+		return;
 	}
 	double l[8], r[8], ml[8], mr[8];
 	if (!km_read_hc_values (left, l, true) || !km_read_hc_values (right, r, true)
 	    || !km_read_hc_values (lt, ml, false) || !km_read_hc_values (rt, mr, false)) {
-		_km_hc_target.store (0); return;
+		_km_hc_target.store (0);
+		_km_hc_profile_status.store (KMHearingCompensationState::InvalidProfile);
+		return;
 	}
 	const double strength = std::max (0, std::min (100, int (Config->get_km_hc_strength ()))) / 100.;
 	for (int i = 0; i < 8; ++i) {
@@ -209,6 +218,14 @@ CoreAudioBackend::km_hc_refresh (std::string key)
 			break;
 		}
 	}
+	_km_hc_profile_status.store (packed ? KMHearingCompensationState::Active : KMHearingCompensationState::ZeroCorrection);
+}
+
+KMHearingCompensationStatus
+CoreAudioBackend::km_hc_status () const
+{
+	std::lock_guard<std::mutex> lock (_km_hc_config_mutex);
+	return {_pcmio ? _pcmio->km_hc_status () : KMHearingCompensationState::AudioUnavailable, _km_hc_active_output};
 }
 
 /* AUDIOBACKEND API */
@@ -1440,6 +1457,9 @@ CoreAudioBackend::process_callback (const uint32_t n_samples, const uint64_t hos
 	if (!_run || _freewheel || _preinit) {
 		// NB if we return 1, the output is
 		// zeroed by the coreaudio callback
+		_pcmio->km_hc_report_status (!_run ? KMHearingCompensationState::EngineStopped
+		                            : _freewheel ? KMHearingCompensationState::Exporting
+		                            : KMHearingCompensationState::WaitingForAudio);
 		_dsp_load_calc.reset ();
 		return 1;
 	}
@@ -1453,6 +1473,7 @@ CoreAudioBackend::process_callback (const uint32_t n_samples, const uint64_t hos
 
 	if (pthread_mutex_trylock (&_process_callback_mutex)) {
 		// block while devices are added/removed
+		_pcmio->km_hc_report_status (KMHearingCompensationState::AudioUnavailable);
 #ifndef NDEBUG
 		printf("Xrun due to device change\n");
 #endif
@@ -1501,6 +1522,7 @@ CoreAudioBackend::process_callback (const uint32_t n_samples, const uint64_t hos
 	}
 
 	if (engine.process_callback (n_samples)) {
+		_pcmio->km_hc_report_status (KMHearingCompensationState::AudioUnavailable);
 		fprintf(stderr, "ENGINE PROCESS ERROR\n");
 		//_pcmio->pcm_stop ();
 		_active_ca = false;
@@ -1529,7 +1551,11 @@ CoreAudioBackend::process_callback (const uint32_t n_samples, const uint64_t hos
 	}
 
 	/* Only the hardware buffer is changed; engine/export buffers are untouched. */
-	_pcmio->km_hc_apply (n_samples, _samplerate, _km_hc_target.load (), _km_hc_external_target.load (), engine.km_hc_playback_allowed () && !_measure_latency);
+	KMHearingCompensationState hc_status = _km_hc_profile_status.load ();
+	if (hc_status == KMHearingCompensationState::Active) {
+		hc_status = _measure_latency ? KMHearingCompensationState::LatencyMeasurement : ARDOUR::km_hc_playback_status ();
+	}
+	_pcmio->km_hc_apply (n_samples, _samplerate, _km_hc_target.load (), _km_hc_external_target.load (), engine.km_hc_playback_allowed () && !_measure_latency, hc_status);
 
 	_processed_samples += n_samples;
 
@@ -1556,6 +1582,7 @@ CoreAudioBackend::unset_callbacks ()
 void
 CoreAudioBackend::error_callback ()
 {
+	_pcmio->km_hc_report_status (KMHearingCompensationState::AudioUnavailable);
 	unset_callbacks ();
 	engine.halted_callback("CoreAudio Process aborted.");
 	_active_ca = false;

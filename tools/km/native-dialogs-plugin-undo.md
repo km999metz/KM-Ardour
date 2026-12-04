@@ -15,6 +15,18 @@ Unmapping or destroying the editor removes the callback. There is no
 application-wide GDK event filter. The Editor preference is enabled by default;
 an explicitly saved preference remains respected.
 
+## Hearing-compensation status
+
+The Hearing Compensation page now shows a live status from the CoreAudio
+render path and the actual engine playback output. An enabled checkbox and
+an approved device name do not by themselves establish that processing is
+active. The status distinguishes active filtering, its short transition,
+disabled or zero correction, and specific bypass reasons such as output
+approval, channel count, route detection, recording, export or latency tests.
+The GUI polls the diagnostic only while the page is visible. The audio path
+publishes atomic state values; the existing filters and eligibility checks
+are unchanged.
+
 ## File and folder selection
 
 The macOS implementation of the bundled GtkFileChooser interface uses

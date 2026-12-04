@@ -39,6 +39,7 @@
 #include <boost/property_tree/json_parser.hpp>
 
 #include <cairo/cairo.h>
+#include <glibmm/main.h>
 
 #include <boost/algorithm/string.hpp>
 
@@ -113,8 +114,10 @@ class KMHearingProfiles : public OptionEditorComponent, public sigc::trackable
 	Gtk::VBox panel;
 	Gtk::ComboBoxText profiles, devices;
 	Gtk::Entry name;
-	Gtk::Label values, approved;
+	Gtk::Label values, approved, processing_status;
 	Gtk::Button import_button, rename_button, delete_button, refresh_button, approve_button, clear_button;
+	sigc::connection status_connection, status_map_connection, status_unmap_connection;
+	std::string last_status;
 	bool updating = false;
 	Profile get(int slot) const {
 		switch(slot) {
@@ -214,6 +217,68 @@ class KMHearingProfiles : public OptionEditorComponent, public sigc::trackable
 		}
 		std::string extra; return !(in>>extra);
 	}
+	bool refresh_status () {
+		KMHearingCompensationStatus status = {KMHearingCompensationState::EngineStopped, std::string ()};
+		AudioEngine* engine = AudioEngine::instance ();
+		if (engine && engine->running () && engine->current_backend ()) {
+			status = engine->current_backend ()->km_hc_status ();
+		} else if (!cfg->get_km_hc_enabled ()) {
+			status.state = KMHearingCompensationState::Disabled;
+		}
+		std::string text;
+		switch (status.state) {
+		case KMHearingCompensationState::Active:
+			text = _("Active — hearing compensation is processing this output."); break;
+		case KMHearingCompensationState::Transitioning:
+			text = _("Active — changing compensation with a short fade."); break;
+		case KMHearingCompensationState::Disabled:
+			text = _("Disabled — hearing compensation is off."); break;
+		case KMHearingCompensationState::UnsupportedBackend:
+			text = _("Bypassed — hearing compensation requires CoreAudio."); break;
+		case KMHearingCompensationState::EngineStopped:
+			text = _("Bypassed — the audio engine is not running."); break;
+		case KMHearingCompensationState::WaitingForAudio:
+			text = _("Bypassed — waiting for audio processing."); break;
+		case KMHearingCompensationState::InvalidProfile:
+			text = _("Bypassed — the selected audiogram profile is missing or invalid."); break;
+		case KMHearingCompensationState::ZeroCorrection:
+			text = _("Bypassed — no filter correction at this strength and sample rate."); break;
+		case KMHearingCompensationState::UnsupportedRoute:
+			text = _("Bypassed — this output type is not supported."); break;
+		case KMHearingCompensationState::UnrecognizedSource:
+			text = _("Bypassed — CoreAudio does not identify the selected source as headphones."); break;
+		case KMHearingCompensationState::RouteUnavailable:
+			text = _("Bypassed — CoreAudio cannot identify the output route."); break;
+		case KMHearingCompensationState::RouteMonitoringUnavailable:
+			text = _("Bypassed — output route changes cannot be monitored."); break;
+		case KMHearingCompensationState::NonStereoOutput:
+			text = _("Bypassed — this output configuration is not a two-channel headphone output."); break;
+		case KMHearingCompensationState::UnapprovedOutput:
+			text = _("Bypassed — the active output has not been approved for headphones."); break;
+		case KMHearingCompensationState::NoSession:
+			text = _("Bypassed — no session is open."); break;
+		case KMHearingCompensationState::Recording:
+			text = _("Bypassed — the session is recording."); break;
+		case KMHearingCompensationState::Exporting:
+			text = _("Bypassed — the engine is exporting or rendering offline."); break;
+		case KMHearingCompensationState::LatencyMeasurement:
+			text = _("Bypassed — latency measurement is running."); break;
+		case KMHearingCompensationState::AudioUnavailable:
+			text = _("Bypassed — audio processing is unavailable for the current hardware cycle."); break;
+		}
+		if (!status.output.empty ()) text += "\n" + std::string (_("Playback output: ")) + status.output;
+		if (text != last_status) {
+			processing_status.set_text (text);
+			last_status = text;
+		}
+		return true;
+	}
+	void start_status_updates () {
+		stop_status_updates ();
+		refresh_status ();
+		status_connection = Glib::signal_timeout ().connect (sigc::mem_fun (*this, &KMHearingProfiles::refresh_status), 250);
+	}
+	void stop_status_updates () { status_connection.disconnect (); }
 public:
 	KMHearingProfiles(RCConfiguration* c):cfg(c),import_button(_("Import audiogram...")),rename_button(_("Rename")),delete_button(_("Delete")),refresh_button(_("Refresh outputs")),approve_button(_("Approve headphones")),clear_button(_("Clear approval")) {
 		panel.set_spacing(8);
@@ -227,6 +292,12 @@ public:
 		outputs->pack_start(devices,true,true); outputs->pack_start(refresh_button,false,false); outputs->pack_start(approve_button,false,false);
 		panel.pack_start(*outputs,false,false);
 		panel.pack_start(approved,false,false); panel.pack_start(clear_button,false,false);
+		processing_status.set_alignment (0, 0.5);
+		processing_status.set_line_wrap (true);
+		processing_status.set_selectable (true);
+		panel.pack_start (processing_status, false, false);
+		status_map_connection = panel.signal_map ().connect (sigc::mem_fun (*this, &KMHearingProfiles::start_status_updates));
+		status_unmap_connection = panel.signal_unmap ().connect (sigc::mem_fun (*this, &KMHearingProfiles::stop_status_updates));
 		profiles.signal_changed().connect(sigc::mem_fun(*this,&KMHearingProfiles::select_profile));
 		import_button.signal_clicked().connect(sigc::mem_fun(*this,&KMHearingProfiles::import_file));
 		rename_button.signal_clicked().connect(sigc::mem_fun(*this,&KMHearingProfiles::rename_profile));
@@ -234,7 +305,12 @@ public:
 		refresh_button.signal_clicked().connect(sigc::mem_fun(*this,&KMHearingProfiles::refresh_devices));
 		approve_button.signal_clicked().connect(sigc::mem_fun(*this,&KMHearingProfiles::approve_device));
 		clear_button.signal_clicked().connect(sigc::mem_fun(*this,&KMHearingProfiles::clear_devices));
-		set_state_from_config(); panel.show_all();
+		set_state_from_config(); refresh_status (); panel.show_all();
+	}
+	~KMHearingProfiles () override {
+		status_map_connection.disconnect ();
+		status_unmap_connection.disconnect ();
+		stop_status_updates ();
 	}
 	void add_to_page(OptionEditorPage* p) {add_widget_to_page(p,&panel);}
 	Gtk::Widget& tip_widget() {return panel;}

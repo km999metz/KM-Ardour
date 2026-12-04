@@ -53,7 +53,7 @@ std::shared_ptr<PluginInsert> restore (Session& session, std::shared_ptr<Route> 
 	return pi;
 }
 
-int apply (std::shared_ptr<Route> route, Route::ProcessorList const& order)
+int apply_history (std::shared_ptr<Route> route, Route::ProcessorList const& order)
 {
 	return Route::apply_plugin_history ({ { route, order } });
 }
@@ -86,7 +86,7 @@ void run_checks (Session& session)
 	Route::ProcessorList added = a_empty;
 	added.push_front (comp);
 	added.push_front (eq);
-	require (apply (a, added) == 0, "Grouped add");
+	require (apply_history (a, added) == 0, "Grouped add");
 	require (a->processor_by_id (eq_id) == eq && a->processor_by_id (comp_id) == comp, "Inserted object IDs");
 	require (LuaAPI::set_plugin_insert_param (eq, 1, 5.5f), "Set EQ gain");
 	require (LuaAPI::wait_for_process_callback (2, 1000), "Dummy processing after parameter edit");
@@ -143,11 +143,11 @@ void run_checks (Session& session)
 	Route::ProcessorList reordered = a_empty;
 	reordered.push_front (comp);
 	reordered.push_back (eq);
-	require (apply (a, reordered) == 0 && visible (a) == reordered, "Reorder across fader");
+	require (apply_history (a, reordered) == 0 && visible (a) == reordered, "Reorder across fader");
 	require (a->processor_by_id (eq_id) == eq && a->gain_control ()->get_value () == fader, "Reorder retains live insert and fader");
 	std::cout << "PASS reorder retains unrelated processor objects\n";
 
-	require (apply (a, a_empty) == 0, "Grouped removal");
+	require (apply_history (a, a_empty) == 0, "Grouped removal");
 	require (!a->processor_by_id (eq_id) && !a->processor_by_id (comp_id), "Both inserts removed");
 	added.clear ();
 	reordered.clear ();
@@ -158,7 +158,7 @@ void run_checks (Session& session)
 	added = a_empty;
 	added.push_front (comp);
 	added.push_front (eq);
-	require (apply (a, added) == 0, "Restore deleted group");
+	require (apply_history (a, added) == 0, "Restore deleted group");
 	require (eq->id () == eq_id && comp->id () == comp_id, "Restored processor IDs");
 	require (eq->automation_control (Evoral::Parameter (PluginAutomation, 0, 1))->id () == control_id, "Restored control ID");
 	require (std::abs (eq->plugin ()->get_parameter (1) - 5.5f) < 0.001f, "Restored parameter value");
@@ -177,10 +177,10 @@ void run_checks (Session& session)
 
 	Route::ProcessorList bad = added;
 	bad.remove (a->amp ());
-	require (apply (a, bad) != 0 && visible (a) == added, "Reject removal of internal fader");
+	require (apply_history (a, bad) != 0 && visible (a) == added, "Reject removal of internal fader");
 	bad = added;
 	bad.push_front (eq);
-	require (apply (a, bad) != 0 && visible (a) == added, "Reject duplicate insert");
+	require (apply_history (a, bad) != 0 && visible (a) == added, "Reject duplicate insert");
 	std::cout << "PASS invalid requests leave the chain unchanged\n";
 
 	bool dropped = false;
@@ -227,7 +227,7 @@ void run_checks (Session& session)
 	const auto synth_id = synth->id ();
 	auto instrument_order = midi_empty;
 	instrument_order.push_front (synth);
-	require (apply (midi, instrument_order) == 0 && midi->the_instrument () == synth, "Add instrument through history");
+	require (apply_history (midi, instrument_order) == 0 && midi->the_instrument () == synth, "Add instrument through history");
 	std::unique_ptr<XMLNode> synth_state (&midi->plugin_state_for_history (synth));
 	int setup_calls = 0;
 	int fanout_calls = 0;
@@ -238,12 +238,12 @@ void run_checks (Session& session)
 	auto replacement = plugin (session, "https://community.ardour.org/node/7596");
 	instrument_order = midi_empty;
 	instrument_order.push_front (replacement);
-	require (apply (midi, instrument_order) == 0 && midi->the_instrument () == replacement, "Replace instrument");
+	require (apply_history (midi, instrument_order) == 0 && midi->the_instrument () == replacement, "Replace instrument");
 	synth.reset ();
 	synth = restore (session, midi, *synth_state);
 	instrument_order = midi_empty;
 	instrument_order.push_front (synth);
-	require (apply (midi, instrument_order) == 0 && midi->the_instrument ()->id () == synth_id, "Undo instrument replacement");
+	require (apply_history (midi, instrument_order) == 0 && midi->the_instrument ()->id () == synth_id, "Undo instrument replacement");
 	require (setup_calls == 0 && fanout_calls == 0, "History does not open setup or fan out");
 	std::cout << "PASS instrument replacement without setup or fan-out\n";
 

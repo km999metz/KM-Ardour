@@ -28,6 +28,7 @@
 
 
 #include "ardour/audioengine.h"
+#include "ardour/km_hearing_compensation.h"
 #include "ardour/libardour_visibility.h"
 #include "ardour/port_engine.h"
 #include "ardour/types.h"
@@ -91,6 +92,12 @@ public:
 	{}
 
 	virtual ~AudioBackend () {}
+
+	/* GUI diagnostic snapshot; implementations must not query hardware here. */
+	virtual KMHearingCompensationStatus km_hc_status () const
+	{
+		return {KMHearingCompensationState::UnsupportedBackend, std::string ()};
+	}
 
 	enum ErrorCode {
 		NoError                    = 0,

@@ -133,6 +133,18 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Upload build diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: km-official-stack-build-logs
+          path: |
+            km-build-logs
+            build/config.log
+            /tmp/km-official-stack/gtk/src/**/config.log
+          retention-days: 7
+          if-no-files-found: warn
+
       - name: Save verified Apple toolchain downloads
         if: always() && steps.apple-tools.outputs.cache-hit != 'true'
         continue-on-error: true
@@ -184,18 +196,6 @@ jobs:
             dist/KM-Ardour-${{ env.KM_PACKAGE_VERSION }}-macOS-arm64.zip.sha256
           if-no-files-found: error
           retention-days: 14
-
-      - name: Upload build diagnostics
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: km-official-stack-build-logs
-          path: |
-            km-build-logs
-            build/config.log
-            /tmp/km-official-stack/gtk/src/**/config.log
-          retention-days: 7
-          if-no-files-found: warn
 
   native-check:
     needs: compile

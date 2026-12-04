@@ -56,6 +56,7 @@
 #include "ardour/buffer.h"
 #include "ardour/debug.h"
 #include "ardour/internal_send.h"
+#include "ardour/km_hearing_compensation.h"
 #include "ardour/meter.h"
 #include "ardour/midi_port.h"
 #include "ardour/midiport_manager.h"
@@ -76,6 +77,13 @@ using namespace PBD;
 AudioEngine* AudioEngine::_instance = 0;
 
 static std::atomic<int> audioengine_thread_cnt (1);
+static std::atomic<KMHearingCompensationState> km_hc_process_status {KMHearingCompensationState::AudioUnavailable};
+
+KMHearingCompensationState
+ARDOUR::km_hc_playback_status ()
+{
+	return km_hc_process_status.load ();
+}
 
 #ifdef SILENCE_AFTER
 #define SILENCE_AFTER_SECONDS 600
@@ -235,6 +243,7 @@ int
 AudioEngine::process_callback (pframes_t nframes)
 {
 	_km_hc_playback_allowed.store (false);
+	km_hc_process_status.store (KMHearingCompensationState::AudioUnavailable);
 	TimerRAII tr (dsp_stats[ProcessCallback]);
 	PBD::Mutex::Lock tm (_process_lock, PBD::Mutex::TryLock);
 	Port::set_varispeed_ratio (1.0);
@@ -270,6 +279,10 @@ AudioEngine::process_callback (pframes_t nframes)
 	}
 
 	_km_hc_playback_allowed.store (_session && !_session->exporting () && !_session->actively_recording ());
+	km_hc_process_status.store (!_session ? KMHearingCompensationState::NoSession
+	                           : _session->exporting () ? KMHearingCompensationState::Exporting
+	                           : _session->actively_recording () ? KMHearingCompensationState::Recording
+	                           : KMHearingCompensationState::Active);
 
 	/* The coreaudio-backend calls thread_init_callback() if
 	 * the hardware changes or pthread_self() changes.

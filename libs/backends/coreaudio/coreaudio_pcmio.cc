@@ -146,23 +146,36 @@ CoreAudioPCM::km_hc_update_route (AudioDeviceID id)
 {
 	if (!id || id != _km_hc_device.load ()) return;
 	int route = 0;
+	KMHearingCompensationState status = KMHearingCompensationState::UnsupportedRoute;
 	UInt32 source = 0, size = sizeof (source);
 	AudioObjectPropertyAddress address = km_hc_source_address ();
 	if (AudioObjectHasProperty (id, &address)) {
 		// 'hdpn' is the CoreAudio headphone data-source identifier.
 		// Any other selected source is unapproved, including internal speakers.
-		if (AudioObjectGetPropertyData (id, &address, 0, NULL, &size, &source) == noErr && source == 0x6864706eU) route = 1;
+		if (AudioObjectGetPropertyData (id, &address, 0, NULL, &size, &source) != noErr) {
+			status = KMHearingCompensationState::RouteUnavailable;
+		} else if (source == 0x6864706eU) {
+			route = 1;
+		} else {
+			status = KMHearingCompensationState::UnrecognizedSource;
+		}
 	} else {
 		// External devices that expose no route selector require an explicit
 		// name approval. A built-in or aggregate/virtual device never qualifies.
 		AudioObjectPropertyAddress transport = {kAudioDevicePropertyTransportType, kAudioObjectPropertyScopeGlobal, 0};
 		UInt32 type = 0;
 		size = sizeof (type);
-		if (AudioObjectGetPropertyData (id, &transport, 0, NULL, &size, &type) == noErr &&
-		    (type == kAudioDeviceTransportTypeBluetooth || type == kAudioDeviceTransportTypeUSB ||
-		     type == kAudioDeviceTransportTypeBluetoothLE || type == kAudioDeviceTransportTypeThunderbolt)) route = 2;
+		if (AudioObjectGetPropertyData (id, &transport, 0, NULL, &size, &type) != noErr) {
+			status = KMHearingCompensationState::RouteUnavailable;
+		} else if (type == kAudioDeviceTransportTypeBluetooth || type == kAudioDeviceTransportTypeUSB ||
+		           type == kAudioDeviceTransportTypeBluetoothLE || type == kAudioDeviceTransportTypeThunderbolt) {
+			route = 2;
+		}
 	}
-	if (id == _km_hc_device.load ()) _km_hc_route.store (route);
+	if (id == _km_hc_device.load ()) {
+		_km_hc_route_status.store (route ? KMHearingCompensationState::WaitingForAudio : status);
+		_km_hc_route.store (route);
+	}
 }
 
 static OSStatus render_callback_ptr (
@@ -666,6 +679,7 @@ CoreAudioPCM::sample_rate_callback ()
 void
 CoreAudioPCM::pcm_stop ()
 {
+	_km_hc_status.store (KMHearingCompensationState::EngineStopped);
 	if (!_auhal) return;
 
 	const AudioDeviceID km_id = _km_hc_device.exchange (0);
@@ -677,6 +691,7 @@ CoreAudioPCM::pcm_stop ()
 	_km_hc_listener = false;
 	AudioOutputUnitStop(_auhal);
 	_km_hc_current = 0; _km_hc_rate = 0; _km_hc_wet = 0;
+	_km_hc_status.store (KMHearingCompensationState::EngineStopped);
 
 	_enable_callback = false;
 
@@ -774,6 +789,7 @@ CoreAudioPCM::pcm_start (
 	assert(_device_ids);
 	std::string errorMsg;
 	_state = -99;
+	_km_hc_status.store (KMHearingCompensationState::WaitingForAudio);
 
 	// "None" = UINT32_MAX
 	if (device_id_out >= _n_devices && device_id_in >= _n_devices) {
@@ -964,6 +980,7 @@ CoreAudioPCM::pcm_start (
 
 	/* Only two-channel hardware playback on the selected output device. */
 	_km_hc_route.store (0);
+	_km_hc_route_status.store (KMHearingCompensationState::NonStereoOutput);
 	if (device_id_out < _n_devices && _device_outs[device_id_out] == 2 && chn_out == 2) {
 		const AudioDeviceID km_id = _device_ids[device_id_out];
 		_km_hc_device.store (km_id);
@@ -971,6 +988,7 @@ CoreAudioPCM::pcm_start (
 		if (AudioObjectHasProperty (km_id, &a)) {
 			_km_hc_listener = AudioObjectAddPropertyListener (km_id, &a, &km_hc_source_changed, this) == noErr;
 			if (_km_hc_listener) km_hc_update_route (km_id);
+			else _km_hc_route_status.store (KMHearingCompensationState::RouteMonitoringUnavailable);
 		} else {
 			km_hc_update_route (km_id);
 		}
@@ -1091,6 +1109,7 @@ CoreAudioPCM::render_callback (
 		AudioBufferList* ioData)
 {
 	if (!_enable_callback) {
+		_km_hc_status.store (KMHearingCompensationState::AudioUnavailable);
 		if (_playback_channels > 0) {
 			/* silence outputs */
 			for (uint32_t i = 0; i < ioData->mNumberBuffers; ++i) {
@@ -1105,6 +1124,7 @@ CoreAudioPCM::render_callback (
 	OSStatus retVal = kAudioHardwareNoError;
 
 	if (_samples_per_period < inNumberSamples) {
+		_km_hc_status.store (KMHearingCompensationState::AudioUnavailable);
 #ifndef NDEBUG
 		printf("samples per period exceeds configured value, cycle skipped (%u < %u)\n",
 				(unsigned int)_samples_per_period, (unsigned int)inNumberSamples);
@@ -1151,6 +1171,8 @@ CoreAudioPCM::render_callback (
 
 	if (_process_callback) {
 		rv = _process_callback(_process_arg, inNumberSamples, cur_cycle_start);
+	} else {
+		_km_hc_status.store (KMHearingCompensationState::AudioUnavailable);
 	}
 
 	_in_process = false;
@@ -1166,21 +1188,40 @@ CoreAudioPCM::render_callback (
 }
 
 void
-CoreAudioPCM::km_hc_apply (uint32_t nframes, double rate, uint64_t known_target, uint64_t external_target, bool allow)
+CoreAudioPCM::km_hc_apply (uint32_t nframes, double rate, uint64_t known_target, uint64_t external_target, bool allow, KMHearingCompensationState status)
 {
 	const int route = _km_hc_route.load ();
+	if (status == KMHearingCompensationState::Active) {
+		if (_playback_channels != 2) {
+			status = KMHearingCompensationState::NonStereoOutput;
+		} else if (!route) {
+			status = _km_hc_route_status.load ();
+		} else if (!_in_process || !_output_audio_buffer_list || _output_audio_buffer_list->mNumberBuffers != 2 ||
+		           !_output_audio_buffer_list->mBuffers[0].mData || !_output_audio_buffer_list->mBuffers[1].mData || !allow) {
+			status = KMHearingCompensationState::AudioUnavailable;
+		} else if (!known_target) {
+			status = KMHearingCompensationState::ZeroCorrection;
+		} else if (route == 2 && !external_target) {
+			status = KMHearingCompensationState::UnapprovedOutput;
+		}
+	}
 	if (!allow || !route || !_in_process || _playback_channels != 2 ||
 	    !_output_audio_buffer_list || _output_audio_buffer_list->mNumberBuffers != 2 ||
 	    !_output_audio_buffer_list->mBuffers[0].mData || !_output_audio_buffer_list->mBuffers[1].mData) {
 		_km_hc_current = 0; _km_hc_rate = 0; _km_hc_wet = 0;
+		_km_hc_status.store (status);
 		return;
 	}
 	const uint64_t target = route == 1 ? known_target : external_target;
-	if (rate <= 0) return;
+	if (rate <= 0) {
+		_km_hc_status.store (KMHearingCompensationState::AudioUnavailable);
+		return;
+	}
 	if (_km_hc_rate != rate) { _km_hc_current = 0; _km_hc_wet = 0; _km_hc_rate = rate; }
 	// Fade to dry before changing coefficients, then fade in the new bank.
 	if (target != _km_hc_current && _km_hc_wet <= 0.) {
 		_km_hc_current = target;
+		_km_hc_effective = false;
 		const double freq[8] = {250, 500, 1000, 2000, 3000, 4000, 6000, 8000};
 		for (int ch = 0; ch < 2; ++ch) {
 			for (int i = 0; i < 8; ++i) {
@@ -1188,6 +1229,7 @@ CoreAudioPCM::km_hc_apply (uint32_t nframes, double rate, uint64_t known_target,
 				f = KMBiquad ();
 				const double cut = .5 * double ((target >> (4 * (ch * 8 + i))) & 15);
 				if (cut == 0. || freq[i] >= .45 * rate) continue;
+				_km_hc_effective = true;
 				const double a = std::pow (10., -cut / 40.);
 				const double w = 6.283185307179586 * freq[i] / rate;
 				const double alpha = std::sin (w) / (2. * 1.4);
@@ -1200,7 +1242,10 @@ CoreAudioPCM::km_hc_apply (uint32_t nframes, double rate, uint64_t known_target,
 			}
 		}
 	}
-	if (!_km_hc_current && _km_hc_wet <= 0.) return;
+	if (!_km_hc_current && _km_hc_wet <= 0.) {
+		_km_hc_status.store (status);
+		return;
+	}
 	const double step = 1. / (rate * .03);
 	const double direction = target == _km_hc_current ? step : -step;
 	float* samples[2] = {static_cast<float*> (_output_audio_buffer_list->mBuffers[0].mData), static_cast<float*> (_output_audio_buffer_list->mBuffers[1].mData)};
@@ -1223,6 +1268,13 @@ CoreAudioPCM::km_hc_apply (uint32_t nframes, double rate, uint64_t known_target,
 			samples[ch][n] = std::isfinite (mixed) ? float (std::max (-1., std::min (1., mixed))) : 0.f;
 		}
 	}
+	/* Publish what this hardware cycle actually applied, including the short fade. */
+	if (_km_hc_current && _km_hc_effective && _km_hc_wet > 0.) {
+		status = target == _km_hc_current && _km_hc_wet >= 1. ? KMHearingCompensationState::Active : KMHearingCompensationState::Transitioning;
+	} else if (status == KMHearingCompensationState::Active) {
+		status = KMHearingCompensationState::ZeroCorrection;
+	}
+	_km_hc_status.store (status);
 }
 
 int

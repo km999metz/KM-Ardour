@@ -38,6 +38,8 @@
 #include <vector>
 #include <string>
 
+#include "ardour/km_hearing_compensation.h"
+
 #define AUHAL_OUTPUT_ELEMENT 0
 #define AUHAL_INPUT_ELEMENT 1
 
@@ -143,8 +145,10 @@ public:
 	// must be called from process_callback;
 	int      get_capture_channel (uint32_t chn, float *input, uint32_t n_samples);
 	int      set_playback_channel (uint32_t chn, const float *input, uint32_t n_samples);
-	void km_hc_apply (uint32_t, double, uint64_t, uint64_t, bool);
+	void km_hc_apply (uint32_t, double, uint64_t, uint64_t, bool, KMHearingCompensationState);
 	void km_hc_update_route (AudioDeviceID);
+	KMHearingCompensationState km_hc_status () const { return _km_hc_status.load (); }
+	void km_hc_report_status (KMHearingCompensationState state) { _km_hc_status.store (state); }
 	uint32_t n_samples() const { return _cur_samples_per_period; };
 
 	// really private
@@ -167,7 +171,10 @@ private:
 	};
 	std::atomic<AudioDeviceID> _km_hc_device {0};
 	std::atomic<int> _km_hc_route {0}; // 0 bypass; 1 headphone data source; 2 approved external
+	std::atomic<KMHearingCompensationState> _km_hc_route_status {KMHearingCompensationState::EngineStopped};
+	std::atomic<KMHearingCompensationState> _km_hc_status {KMHearingCompensationState::EngineStopped};
 	bool _km_hc_listener = false;
+	bool _km_hc_effective = false;
 	uint64_t _km_hc_current = 0;
 	double _km_hc_rate = 0;
 	double _km_hc_wet = 0;
