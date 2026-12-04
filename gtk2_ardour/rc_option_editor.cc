@@ -3377,16 +3377,6 @@ These settings will only take effect after %1 is restarted.\n\
 
 	add_option (_("Editor"), new OptionEditorHeading (_("Scroll and Zoom Behaviors")));
 
-#ifdef __APPLE__
-	add_option (_("Editor"),
-	            new BoolOption (
-	                    "use-trackpad-pinch-zoom",
-	                    _("Pinch the trackpad to zoom the timeline horizontally"),
-	                    sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::get_use_trackpad_pinch_zoom),
-	                    sigc::mem_fun (UIConfiguration::instance(), &UIConfiguration::set_use_trackpad_pinch_zoom)
-	                    ));
-#endif
-
 	add_option (_("Editor"),
 	            new BoolOption (
 	                    "click-to-locate",

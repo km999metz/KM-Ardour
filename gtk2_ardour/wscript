@@ -694,7 +694,7 @@ def build(bld):
     if sys.platform == 'darwin':
         obj.uselib += ' AUDIOUNITS OSX '
         obj.use    += ' libappleutility'
-        obj.source += [ 'cocoacarbon.mm', 'bundle_env_cocoa.cc', 'editor_macos_gestures.mm' ]
+        obj.source += [ 'cocoacarbon.mm', 'bundle_env_cocoa.cc' ]
     elif bld.env['build_target'] == 'mingw':
         obj.source += [ 'bundle_env_mingw.cc' ]
         obj.source += [ 'windows_icon.rc' ]

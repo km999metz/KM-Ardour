@@ -18,6 +18,16 @@ The first Apple Silicon version contains these six changes:
 
 Plug-in undo/redo and native macOS file dialogs are deferred to a later version.
 
+## Pinch zoom removal (performance diagnostic)
+
+The custom macOS trackpad magnification feature has been removed, including its
+application-wide event filter, gesture implementation, editor state, and
+preference. Ordinary scroll and zoom controls remain unchanged. This isolates
+the custom gesture code as a possible source of UI stalls; it does not establish
+that the stalls are fixed. Test the same session, normal pointer movement,
+scrolling, playback, and shutdown on the user's Mac. The pinned official-stack
+build recipe and prior plugin undo and toolbar changes are retained.
+
 ## Toolbar revision
 
 The December 3 interface mockup adds these layout changes to that baseline:
@@ -228,8 +238,8 @@ KM_CROSS_BUILD=1 KM_STACK_PREFIX=/tmp/km-arm64 bash tools/km/package-macos.sh
 - Launch KM Ardour alongside the installed stock app; confirm its Dock icon,
   app menu, About name and separate preferences directory.
 - Open a copy or snapshot of an existing session and check playback and saving.
-- Pinch over the timeline at several zoom levels and display scales. Verify
-  horizontal zoom, stable anchoring and ordinary two-finger scrolling.
+- Confirm pinching no longer changes timeline zoom; verify ordinary two-finger
+  scrolling and standard zoom controls still work.
 - Click waveform and empty track surface, then use Space with Auto Return.
   Check that selecting, moving, trimming and modifier-assisted edits still work.
 - Hover and drag several unselected tracks' gain faders, including silence and

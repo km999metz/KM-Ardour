@@ -1621,16 +1621,6 @@ private:
 	bool track_canvas_button_release_event (GdkEventButton* event);
 	bool track_canvas_motion_notify_event (GdkEventMotion* event);
 
-#ifdef __APPLE__
-	static GdkFilterReturn canvas_magnify_filter (GdkXEvent*, GdkEvent*, gpointer);
-	bool _pinch_active = false;
-	bool _pinch_saved_visual = false;
-	double _pinch_samples_per_pixel = 0;
-	double _pinch_maximum_samples_per_pixel = 1;
-	double _pinch_anchor_x = 0;
-	double _pinch_anchor_sample = 0;
-#endif
-
 	Gtk::Allocation _canvas_viewport_allocation;
 	void track_canvas_viewport_allocate (Gtk::Allocation alloc);
 	void track_canvas_viewport_size_allocated ();

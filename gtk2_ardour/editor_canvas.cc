@@ -91,9 +91,6 @@ Editor::initialize_canvas ()
 	// as of april 12 2024 on X Window and Windows, setting this to false
 	// causes redraw errors, but not on macOS as far as we can tell
 	_track_canvas->set_single_exposure (false);
-	/* YTK has no magnification event. Handle native macOS pinch events for
-	 * this canvas without changing normal scroll-wheel delivery. */
-	gdk_window_add_filter (nullptr, &Editor::canvas_magnify_filter, this);
 #endif
 
 	/* scroll group for items that should not automatically scroll
