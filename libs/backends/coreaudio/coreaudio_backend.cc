@@ -18,6 +18,12 @@
  */
 
 #include <sys/mman.h>
+#include <algorithm>
+#include <cmath>
+#include <sstream>
+#include <locale>
+#include "ardour/rc_configuration.h"
+#include "ardour/audioengine.h"
 #include <sys/time.h>
 
 #undef nil
@@ -126,10 +132,15 @@ CoreAudioBackend::CoreAudioBackend (AudioEngine& e, AudioBackendInfo& info)
 
 	_pcmio->set_hw_changed_callback (hw_changed_callback_ptr, this);
 	_pcmio->discover();
+	if (Config) {
+		Config->ParameterChanged.connect_same_thread (_km_hc_connection, std::bind (&CoreAudioBackend::km_hc_refresh, this, std::placeholders::_1));
+		km_hc_refresh ("km-hc-enabled");
+	}
 }
 
 CoreAudioBackend::~CoreAudioBackend ()
 {
+	_km_hc_connection.disconnect ();
 	delete _pcmio; _pcmio = 0;
 	delete _midiio; _midiio = 0;
 
@@ -138,6 +149,66 @@ CoreAudioBackend::~CoreAudioBackend ()
 	pthread_mutex_destroy (&_process_callback_mutex);
 	pthread_mutex_destroy (&_freewheel_mutex);
 	pthread_cond_destroy  (&_freewheel_signal);
+}
+
+namespace {
+bool km_read_hc_values (const std::string& text, double* values, bool audiogram)
+{
+	std::istringstream in (text);
+	in.imbue (std::locale::classic ());
+	std::string word;
+	for (int i = 0; i < 8; ++i) {
+		if (!(in >> word)) return false;
+		if (audiogram && word == "-") { values[i] = -999.; continue; }
+		std::istringstream number (word);
+		number.imbue (std::locale::classic ());
+		char extra;
+		if (!(number >> values[i]) || (number >> extra) || !std::isfinite (values[i])) return false;
+		if (values[i] < (audiogram ? -10. : 0.) || values[i] > (audiogram ? 120. : 6.)) return false;
+	}
+	return !(in >> word);
+}
+}
+
+void
+CoreAudioBackend::km_hc_refresh (std::string key)
+{
+	if (key.compare (0, 6, "km-hc-") != 0) return;
+	std::lock_guard<std::mutex> lock (_km_hc_config_mutex);
+	_km_hc_external_target.store (0);
+	uint64_t packed = 0;
+	if (!Config || !Config->get_km_hc_enabled ()) { _km_hc_target.store (0); return; }
+	std::string left, right, lt, rt;
+	switch (Config->get_km_hc_slot ()) {
+	case 0: left = Config->get_km_hc_left1 (); right = Config->get_km_hc_right1 (); lt = Config->get_km_hc_left_trim1 (); rt = Config->get_km_hc_right_trim1 (); break;
+	case 1: left = Config->get_km_hc_left2 (); right = Config->get_km_hc_right2 (); lt = Config->get_km_hc_left_trim2 (); rt = Config->get_km_hc_right_trim2 (); break;
+	case 2: left = Config->get_km_hc_left3 (); right = Config->get_km_hc_right3 (); lt = Config->get_km_hc_left_trim3 (); rt = Config->get_km_hc_right_trim3 (); break;
+	default: _km_hc_target.store (0); return;
+	}
+	double l[8], r[8], ml[8], mr[8];
+	if (!km_read_hc_values (left, l, true) || !km_read_hc_values (right, r, true)
+	    || !km_read_hc_values (lt, ml, false) || !km_read_hc_values (rt, mr, false)) {
+		_km_hc_target.store (0); return;
+	}
+	const double strength = std::max (0, std::min (100, int (Config->get_km_hc_strength ()))) / 100.;
+	for (int i = 0; i < 8; ++i) {
+		// Unknown frequencies do not generate any automatic correction.
+		const double delta = (l[i] == -999. || r[i] == -999.) ? 0. : l[i] - r[i];
+		const double cuts[2] = { std::max (0., -delta) * .25 + ml[i], std::max (0., delta) * .25 + mr[i] };
+		for (int ch = 0; ch < 2; ++ch) {
+			const uint64_t halfdb = uint64_t (std::round (std::min (6., cuts[ch]) * strength * 2.));
+			packed |= halfdb << (4 * (ch * 8 + i));
+		}
+	}
+	_km_hc_target.store (packed);
+	std::istringstream devices (Config->get_km_hc_headphone_devices ());
+	std::string name;
+	while (std::getline (devices, name, ';')) {
+		if (!name.empty () && name == _km_hc_active_output) {
+			_km_hc_external_target.store (packed);
+			break;
+		}
+	}
 }
 
 /* AUDIOBACKEND API */
@@ -484,6 +555,11 @@ CoreAudioBackend::_start (bool for_latency_measurement)
 
 	uint32_t device1 = name_to_id(_input_audio_device, Input);
 	uint32_t device2 = name_to_id(_output_audio_device, Output);
+	{
+		std::lock_guard<std::mutex> lock (_km_hc_config_mutex);
+		_km_hc_active_output = _output_audio_device;
+	}
+	km_hc_refresh ("km-hc-enabled");
 
 	assert(_active_ca == false);
 	assert(_active_fw == false);
@@ -1451,6 +1527,9 @@ CoreAudioBackend::process_callback (const uint32_t n_samples, const uint64_t hos
 	for (std::vector<BackendPortPtr>::const_iterator it = _system_outputs.begin (); it != _system_outputs.end (); ++it, ++i) {
 		_pcmio->set_playback_channel (i, (float const*)(*it)->get_buffer (n_samples), n_samples);
 	}
+
+	/* Only the hardware buffer is changed; engine/export buffers are untouched. */
+	_pcmio->km_hc_apply (n_samples, _samplerate, _km_hc_target.load (), _km_hc_external_target.load (), engine.km_hc_playback_allowed () && !_measure_latency);
 
 	_processed_samples += n_samples;
 

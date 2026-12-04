@@ -4731,13 +4731,14 @@ These settings will only take effect after %1 is restarted.\n\
 	add_option (_("Monitoring"), pa);
 
 	/* KM hearing compensation: all settings stored in local RC configuration. */
-	add_option (_("Hearing Compensation"), new OptionEditorHeading (_("Personal hearing compensation (monitor bus only)")));
+	add_option (_("Hearing Compensation"), new OptionEditorHeading (_("Personal hearing compensation (headphone output only)")));
 	add_option (_("Hearing Compensation"), new BoolOption ("km-hc-enabled", _("Enable hearing compensation"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_enabled), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_enabled)));
 	ComboOption<int32_t>* hc_profile = new ComboOption<int32_t> ("km-hc-slot", _("Active profile"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_slot), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_slot));
 	hc_profile->add (0, _("Profile 1")); hc_profile->add (1, _("Profile 2")); hc_profile->add (2, _("Profile 3"));
 	add_option (_("Hearing Compensation"), hc_profile);
 	add_option (_("Hearing Compensation"), new SpinOption<int32_t> ("km-hc-strength", _("Relative balance strength"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_strength), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_strength), 0, 100, 5, 10, "%"));
-	add_option (_("Hearing Compensation"), new OptionEditorHeading (_("Requires stereo Monitor bus; disabled while recording or exporting")));
+	add_option (_("Hearing Compensation"), new OptionEditorHeading (_("Automatically bypassed for unapproved outputs, recording and export")));
+	add_option (_("Hearing Compensation"), new EntryOption ("km-hc-headphone-devices", _("Approved headphone output names (separate with ;)"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_headphone_devices), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_headphone_devices)));
 	add_option (_("Hearing Compensation"), new OptionEditorHeading (_("Eight space-separated values: 250 500 1000 2000 3000 4000 6000 8000 Hz")));
 	add_option (_("Hearing Compensation"), new OptionEditorHeading (_("Audiogram dB HL; use - for unmeasured. Manual cuts: 0 to 6 dB.")));
 	add_option (_("Hearing Compensation"), new OptionEditorHeading (_("Experimental relative balance only; not a hearing-aid prescription.")));

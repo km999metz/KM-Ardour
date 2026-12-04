@@ -234,6 +234,7 @@ __attribute__((annotate("realtime")))
 int
 AudioEngine::process_callback (pframes_t nframes)
 {
+	_km_hc_playback_allowed.store (false);
 	TimerRAII tr (dsp_stats[ProcessCallback]);
 	PBD::Mutex::Lock tm (_process_lock, PBD::Mutex::TryLock);
 	Port::set_varispeed_ratio (1.0);
@@ -267,6 +268,8 @@ AudioEngine::process_callback (pframes_t nframes)
 		}
 		return 0;
 	}
+
+	_km_hc_playback_allowed.store (_session && !_session->exporting () && !_session->actively_recording ());
 
 	/* The coreaudio-backend calls thread_init_callback() if
 	 * the hardware changes or pthread_self() changes.

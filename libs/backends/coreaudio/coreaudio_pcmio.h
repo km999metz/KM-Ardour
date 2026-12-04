@@ -33,6 +33,8 @@
 #undef nil
 
 #include <map>
+#include <atomic>
+#include <cstdint>
 #include <vector>
 #include <string>
 
@@ -141,6 +143,8 @@ public:
 	// must be called from process_callback;
 	int      get_capture_channel (uint32_t chn, float *input, uint32_t n_samples);
 	int      set_playback_channel (uint32_t chn, const float *input, uint32_t n_samples);
+	void km_hc_apply (uint32_t, double, uint64_t, uint64_t, bool);
+	void km_hc_update_route (AudioDeviceID);
 	uint32_t n_samples() const { return _cur_samples_per_period; };
 
 	// really private
@@ -158,6 +162,16 @@ public:
 	void halted_callback ();
 
 private:
+	struct KMBiquad {
+		double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
+	};
+	std::atomic<AudioDeviceID> _km_hc_device {0};
+	std::atomic<int> _km_hc_route {0}; // 0 bypass; 1 headphone data source; 2 approved external
+	bool _km_hc_listener = false;
+	uint64_t _km_hc_current = 0;
+	double _km_hc_rate = 0;
+	double _km_hc_wet = 0;
+	KMBiquad _km_hc_filters[2][8];
 	float    current_sample_rate_id (AudioDeviceID id, bool input);
 	uint32_t current_buffer_size_id (AudioDeviceID id);
 	int      set_device_sample_rate_id (AudioDeviceID id, float rate, bool input);

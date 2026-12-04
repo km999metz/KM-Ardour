@@ -21,6 +21,9 @@
 #define __libbackend_coreaudio_backend_h__
 
 #include <cstdint>
+#include <atomic>
+#include <mutex>
+#include "pbd/signals.h"
 #include <map>
 #include <memory>
 #include <set>
@@ -319,6 +322,12 @@ class CoreAudioBackend : public AudioBackend, public PortEngineSharedImpl {
   private:
 	std::string _instance_name;
 	CoreAudioPCM *_pcmio;
+	PBD::ScopedConnection _km_hc_connection;
+	std::mutex _km_hc_config_mutex;
+	std::string _km_hc_active_output;
+	std::atomic<uint64_t> _km_hc_target {0};
+	std::atomic<uint64_t> _km_hc_external_target {0};
+	void km_hc_refresh (std::string);
 	CoreMidiIo *_midiio;
 
 	bool  _run; /* keep going or stop, ardour thread */

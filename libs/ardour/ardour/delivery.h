@@ -32,8 +32,6 @@
 
 #include "pbd/ringbuffer.h"
 
-#include <atomic>
-#include <cstdint>
 #include "ardour/libardour_visibility.h"
 #include "ardour/types.h"
 #include "ardour/chan_count.h"
@@ -99,9 +97,6 @@ public:
 	void run (BufferSet& bufs, samplepos_t start_sample, samplepos_t end_sample, double speed, pframes_t nframes, bool);
 
 	void set_midi_mute_mask (int);
-
-	/* Only the stereo monitor route may enable this. */
-	void enable_km_hearing_monitor ();
 
 	/* supplemental method used with MIDI */
 
@@ -178,17 +173,6 @@ protected:
 	void maybe_merge_midi_mute (BufferSet&, bool always);
 
 private:
-	struct KMBiquad {
-		double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
-	};
-	bool _km_hc_monitor = false;
-	std::atomic<uint64_t> _km_hc_target {0};
-	uint64_t _km_hc_current = 0;
-	double _km_hc_rate = 0;
-	double _km_hc_wet = 0;
-	KMBiquad _km_hc_filters[2][8];
-	void km_hc_refresh (std::string);
-	void km_hc_process (pframes_t);
 	bool _no_outs_cuz_we_no_monitor;
 
 	std::shared_ptr<MuteMaster>        _mute_master;

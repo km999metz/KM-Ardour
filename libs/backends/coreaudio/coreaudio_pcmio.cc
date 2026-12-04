@@ -16,6 +16,8 @@
  * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
  */
 
+#include <algorithm>
+#include <cmath>
 #include <glibmm.h>
 #include "pbd/timing.h"
 #include "coreaudio_pcmio.h"
@@ -123,6 +125,44 @@ static OSStatus property_callback_ptr (AudioObjectID inObjectID, UInt32 inNumber
 		}
 	}
 	return noErr;
+}
+
+/* Detect a physical headphone data source without querying CoreAudio on
+ * the realtime render path. Unknown and shared speaker routes fail closed. */
+static AudioObjectPropertyAddress km_hc_source_address ()
+{
+	AudioObjectPropertyAddress a = {kAudioDevicePropertyDataSource, kAudioDevicePropertyScopeOutput, 0};
+	return a;
+}
+
+static OSStatus km_hc_source_changed (AudioObjectID id, UInt32, const AudioObjectPropertyAddress[], void* arg)
+{
+	static_cast<CoreAudioPCM*> (arg)->km_hc_update_route (id);
+	return noErr;
+}
+
+void
+CoreAudioPCM::km_hc_update_route (AudioDeviceID id)
+{
+	if (!id || id != _km_hc_device.load ()) return;
+	int route = 0;
+	UInt32 source = 0, size = sizeof (source);
+	AudioObjectPropertyAddress address = km_hc_source_address ();
+	if (AudioObjectHasProperty (id, &address)) {
+		// 'hdpn' is the CoreAudio headphone data-source identifier.
+		// Any other selected source is unapproved, including internal speakers.
+		if (AudioObjectGetPropertyData (id, &address, 0, NULL, &size, &source) == noErr && source == 0x6864706eU) route = 1;
+	} else {
+		// External devices that expose no route selector require an explicit
+		// name approval. A built-in or aggregate/virtual device never qualifies.
+		AudioObjectPropertyAddress transport = {kAudioDevicePropertyTransportType, kAudioObjectPropertyScopeGlobal, 0};
+		UInt32 type = 0;
+		size = sizeof (type);
+		if (AudioObjectGetPropertyData (id, &transport, 0, NULL, &size, &type) == noErr &&
+		    (type == kAudioDeviceTransportTypeBluetooth || type == kAudioDeviceTransportTypeUSB ||
+		     type == kAudioDeviceTransportTypeBluetoothLE || type == kAudioDeviceTransportTypeThunderbolt)) route = 2;
+	}
+	if (id == _km_hc_device.load ()) _km_hc_route.store (route);
 }
 
 static OSStatus render_callback_ptr (
@@ -628,7 +668,15 @@ CoreAudioPCM::pcm_stop ()
 {
 	if (!_auhal) return;
 
+	const AudioDeviceID km_id = _km_hc_device.exchange (0);
+	_km_hc_route.store (0);
+	if (_km_hc_listener && km_id) {
+		AudioObjectPropertyAddress a = km_hc_source_address ();
+		AudioObjectRemovePropertyListener (km_id, &a, &km_hc_source_changed, this);
+	}
+	_km_hc_listener = false;
 	AudioOutputUnitStop(_auhal);
+	_km_hc_current = 0; _km_hc_rate = 0; _km_hc_wet = 0;
 
 	_enable_callback = false;
 
@@ -914,6 +962,20 @@ CoreAudioPCM::pcm_start (
 
 	if (err != noErr) { errorMsg="kAudioUnitProperty_SetRenderCallback"; _state = -10; goto error; }
 
+	/* Only two-channel hardware playback on the selected output device. */
+	_km_hc_route.store (0);
+	if (device_id_out < _n_devices && _device_outs[device_id_out] == 2 && chn_out == 2) {
+		const AudioDeviceID km_id = _device_ids[device_id_out];
+		_km_hc_device.store (km_id);
+		AudioObjectPropertyAddress a = km_hc_source_address ();
+		if (AudioObjectHasProperty (km_id, &a)) {
+			_km_hc_listener = AudioObjectAddPropertyListener (km_id, &a, &km_hc_source_changed, this) == noErr;
+			if (_km_hc_listener) km_hc_update_route (km_id);
+		} else {
+			km_hc_update_route (km_id);
+		}
+	}
+
 	/* setup complete, now get going.. */
 	if (AudioOutputUnitStart(_auhal) == noErr) {
 		_input_names.clear();
@@ -1101,6 +1163,66 @@ CoreAudioPCM::render_callback (
 		}
 	}
 	return noErr;
+}
+
+void
+CoreAudioPCM::km_hc_apply (uint32_t nframes, double rate, uint64_t known_target, uint64_t external_target, bool allow)
+{
+	const int route = _km_hc_route.load ();
+	if (!allow || !route || !_in_process || _playback_channels != 2 ||
+	    !_output_audio_buffer_list || _output_audio_buffer_list->mNumberBuffers != 2 ||
+	    !_output_audio_buffer_list->mBuffers[0].mData || !_output_audio_buffer_list->mBuffers[1].mData) {
+		_km_hc_current = 0; _km_hc_rate = 0; _km_hc_wet = 0;
+		return;
+	}
+	const uint64_t target = route == 1 ? known_target : external_target;
+	if (rate <= 0) return;
+	if (_km_hc_rate != rate) { _km_hc_current = 0; _km_hc_wet = 0; _km_hc_rate = rate; }
+	// Fade to dry before changing coefficients, then fade in the new bank.
+	if (target != _km_hc_current && _km_hc_wet <= 0.) {
+		_km_hc_current = target;
+		const double freq[8] = {250, 500, 1000, 2000, 3000, 4000, 6000, 8000};
+		for (int ch = 0; ch < 2; ++ch) {
+			for (int i = 0; i < 8; ++i) {
+				KMBiquad& f = _km_hc_filters[ch][i];
+				f = KMBiquad ();
+				const double cut = .5 * double ((target >> (4 * (ch * 8 + i))) & 15);
+				if (cut == 0. || freq[i] >= .45 * rate) continue;
+				const double a = std::pow (10., -cut / 40.);
+				const double w = 6.283185307179586 * freq[i] / rate;
+				const double alpha = std::sin (w) / (2. * 1.4);
+				const double a0 = 1. + alpha / a;
+				f.b0 = (1. + alpha * a) / a0;
+				f.b1 = -2. * std::cos (w) / a0;
+				f.b2 = (1. - alpha * a) / a0;
+				f.a1 = f.b1;
+				f.a2 = (1. - alpha / a) / a0;
+			}
+		}
+	}
+	if (!_km_hc_current && _km_hc_wet <= 0.) return;
+	const double step = 1. / (rate * .03);
+	const double direction = target == _km_hc_current ? step : -step;
+	float* samples[2] = {static_cast<float*> (_output_audio_buffer_list->mBuffers[0].mData), static_cast<float*> (_output_audio_buffer_list->mBuffers[1].mData)};
+	for (uint32_t n = 0; n < nframes; ++n) {
+		_km_hc_wet = std::max (0., std::min (1., _km_hc_wet + direction));
+		for (int ch = 0; ch < 2; ++ch) {
+			const double dry = samples[ch][n];
+			double y = dry;
+			for (int i = 0; i < 8; ++i) {
+				if (((_km_hc_current >> (4 * (ch * 8 + i))) & 15) == 0) continue;
+				KMBiquad& f = _km_hc_filters[ch][i];
+				const double x = y;
+				y = f.b0 * x + f.z1;
+				f.z1 = f.b1 * x - f.a1 * y + f.z2;
+				f.z2 = f.b2 * x - f.a2 * y;
+				if (std::abs (f.z1) < 1e-20) f.z1 = 0.;
+				if (std::abs (f.z2) < 1e-20) f.z2 = 0.;
+			}
+			const double mixed = dry + _km_hc_wet * (y - dry);
+			samples[ch][n] = std::isfinite (mixed) ? float (std::max (-1., std::min (1., mixed))) : 0.f;
+		}
+	}
 }
 
 int
