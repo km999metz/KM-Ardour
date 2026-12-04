@@ -1352,6 +1352,71 @@ Route::disable_plugins ()
 }
 
 
+bool
+Route::fx_bypassed () const
+{
+	PBD::Mutex::Lock lm (_fx_bypass_lock);
+	return _fx_bypassed;
+}
+
+void
+Route::set_fx_bypassed (bool bypass)
+{
+	/* Match the existing A/B implementation's processor-list locking.
+	 * The snapshot lock is never held during ActiveChanged callbacks.
+	 */
+	PBD::RWLock::ReaderLock pl (_processor_lock);
+	ProcessorList enable, disable;
+	{
+		PBD::Mutex::Lock lm (_fx_bypass_lock);
+		if (!bypass && !_fx_bypassed) {
+			return;
+		}
+		if (bypass) {
+			_fx_bypassed = true;
+			for (auto const& proc : _processors) {
+				if (!proc->display_to_user () || is_internal_processor (proc)) {
+					continue;
+				}
+				std::shared_ptr<PluginInsert> pi = std::dynamic_pointer_cast<PluginInsert> (proc);
+				std::shared_ptr<Send> send = std::dynamic_pointer_cast<Send> (proc);
+				if ((!pi && !send && !std::dynamic_pointer_cast<PortInsert> (proc)) ||
+				    (pi && (pi->is_channelstrip () || pi->is_instrument ())) ||
+				    (send && send->role () == Delivery::Listen)) {
+					continue;
+				}
+				/* emplace preserves the first snapshot on refresh. */
+				_fx_bypass_states.emplace (proc, proc->active ());
+				if (proc->active ()) {
+					disable.push_back (proc);
+				}
+			}
+		} else {
+			for (auto const& proc : _processors) {
+				auto it = _fx_bypass_states.find (proc);
+				if (it != _fx_bypass_states.end () && proc->active () != it->second) {
+					(it->second ? enable : disable).push_back (proc);
+				}
+			}
+		}
+	}
+
+	/* Host bypass, not enable(): plugin-native bypass controls may be
+	 * automated or intentionally off. Leave those controls untouched.
+	 */
+	for (auto const& proc : disable) {
+		proc->deactivate ();
+	}
+	for (auto const& proc : enable) {
+		proc->activate ();
+	}
+	if (!bypass) {
+		PBD::Mutex::Lock lm (_fx_bypass_lock);
+		_fx_bypass_states.clear ();
+		_fx_bypassed = false;
+	}
+}
+
 void
 Route::ab_plugins (bool forward)
 {
@@ -2710,7 +2775,17 @@ Route::state (bool save_template) const
 					}
 				}
 			}
-			node->add_child_nocopy (p->get_state ());
+			XMLNode& processor_node = p->get_state ();
+			{
+				/* Saving during a temporary audition must not replace
+				 * the session's normal processor activation states. */
+				PBD::Mutex::Lock fx (_fx_bypass_lock);
+				auto it = _fx_bypass_states.find (p);
+				if (_fx_bypassed && it != _fx_bypass_states.end ()) {
+					processor_node.set_property ("active", it->second);
+				}
+			}
+			node->add_child_nocopy (processor_node);
 		}
 	}
 

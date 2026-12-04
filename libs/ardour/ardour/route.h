@@ -334,6 +334,8 @@ public:
 	void disable_plugins (Placement);
 	void disable_plugins ();
 	void ab_plugins (bool forward);
+	bool fx_bypassed () const;
+	void set_fx_bypassed (bool);
 	void clear_processors (Placement);
 	void all_visible_processors_active (bool);
 	void move_instrument_down (bool postfader = false);
@@ -627,6 +629,11 @@ protected:
 
 	ProcessorList  _processors;
 	mutable PBD::RWLock _processor_lock;
+	/* Temporary audition state: preserve the hard activation state without
+	 * altering plug-in bypass parameters or send gain automation. */
+	mutable PBD::Mutex _fx_bypass_lock;
+	bool _fx_bypassed = false;
+	std::map<std::weak_ptr<Processor>, bool, std::owner_less<std::weak_ptr<Processor> > > _fx_bypass_states;
 
 	std::shared_ptr<IO>               _input;
 	std::shared_ptr<IO>               _output;

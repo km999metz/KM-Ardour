@@ -251,6 +251,8 @@ protected:
 	ArdourWidgets::ArdourButton route_group_button;
 	ArdourWidgets::ArdourButton playlist_button;
 	ArdourWidgets::ArdourButton automation_button;
+	ArdourWidgets::ArdourButton fx_bypass_button;
+	void toggle_fx_bypass ();
 	ArdourWidgets::ArdourButton number_label;
 
 	Gtk::Menu           subplugin_menu;

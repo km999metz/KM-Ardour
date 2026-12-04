@@ -4,6 +4,24 @@ This is a custom build based on the upstream Ardour **9.10** tag
 (`820eaaa7f53daab5c4e48831018dc4bbd6ff625c`). It uses Ardour's normal
 session format and keeps the upstream license and credits.
 
+## Track FX Bypass
+
+The FX button on each audio track's editor header temporarily hard-bypasses
+user-visible effect inserts, external inserts and sends. Click again to restore
+the original hard activation states; native plug-in bypass controls, parameter
+automation, fader, pan and routing are not rewritten. The button lights while
+bypassed. The route owns the snapshot; ordinary session saving writes the
+original activation states so a temporary audition does not permanently disable
+the effects on reopening. Newly added processors are picked up on chain change.
+Instruments, internal monitoring, frozen tracks, region effects and downstream
+bus/master processing are outside this feature. Avoid changing individual
+processor bypass controls during the temporary audition.
+
+Native verification: start with mixed enabled/disabled effects and sends,
+toggle FX twice during playback, inspect the individual states, save/reopen
+while bypassed, test a second track, and check that volume/pan are unchanged.
+These are manual tests to run, not completed validation.
+
 ## Individual clip colors
 
 Select one or more audio or MIDI timeline regions and use Clip Color... in
