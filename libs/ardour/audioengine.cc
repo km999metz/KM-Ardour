@@ -25,6 +25,7 @@
  */
 
 #include <cerrno>
+#include <chrono>
 #include <vector>
 #include <exception>
 #include <stdexcept>
@@ -823,7 +824,59 @@ AudioEngine::remove_session ()
 			session_remove_pending = true;
 			/* signal the start of the fade out countdown */
 			session_removal_countdown = -1;
-			_session_removed.wait(_process_lock);
+			/* The process callback normally completes the fade and clears
+			 * this predicate. A stalled device must not leave the GUI
+			 * waiting forever for that callback. Use a single monotonic
+			 * deadline and re-check the predicate after every wakeup.
+			 */
+			const auto deadline = std::chrono::steady_clock::now () + std::chrono::seconds (3);
+			while (_session && session_remove_pending) {
+				const auto now = std::chrono::steady_clock::now ();
+				if (now >= deadline) {
+					break;
+				}
+				_session_removed.wait_for (_process_lock,
+				    std::chrono::duration_cast<std::chrono::milliseconds> (deadline - now));
+			}
+
+			if (_session && session_remove_pending) {
+				warning << _("Audio engine did not acknowledge session removal; stopping the backend before closing the session.") << endmsg;
+
+				/* stop() may acquire the process lock. Serialize with
+				 * hardware reset processing, which may restart the
+				 * backend. Never hold the process lock across stop().
+				 */
+				lm.release ();
+				{
+					std::lock_guard<std::recursive_mutex> state_guard (_state_lock);
+					const int stopped = stop ();
+					lm.acquire ();
+
+					if (stopped == 0) {
+						/* Processing has stopped; clear the fade state
+						 * even if a late callback completed removal.
+						 */
+						session_deleted = true;
+						session_remove_pending = false;
+						session_removal_countdown = -1;
+						SessionHandlePtr::set_session (0);
+						TransportMasterManager& tmm (TransportMasterManager::instance ());
+						if (tmm.session ()) {
+							tmm.set_session (0);
+						}
+						warning << _("Audio engine stopped; continuing session removal.") << endmsg;
+					} else {
+						/* Do not destroy a session that a backend
+						 * could still be using. Preserve the handshake.
+						 */
+						error << _("Audio backend failed to stop during session removal; waiting for safe removal.") << endmsg;
+					}
+				}
+
+				while (_session && session_remove_pending) {
+					_session_removed.wait (_process_lock);
+				}
+			}
 		}
 
 	} else {
