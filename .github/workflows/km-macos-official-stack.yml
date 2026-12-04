@@ -158,12 +158,15 @@ jobs:
           path: build
           key: km-official-arm64-clt132-v1-${{ hashFiles('tools/km/compile-official-arm64.sh', 'tools/km/build-official-stack.py', 'tools/km/official-stack-sources.json', 'tools/km/apple-clt13.json') }}-${{ github.sha }}-${{ github.run_attempt }}
 
+      - name: Resolve package version
+        run: echo "KM_PACKAGE_VERSION=9.10.$(git rev-list --count 9.10..HEAD)" >> "$GITHUB_ENV"
+
       - name: Upload the packaged app
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: KM-Ardour-macOS-arm64-official-stack
+          name: KM-Ardour-${{ env.KM_PACKAGE_VERSION }}-macOS-arm64
           path: |
-            dist/KM-Ardour-macOS-arm64.zip
+            dist/KM-Ardour-${{ env.KM_PACKAGE_VERSION }}-macOS-arm64.zip
             dist/KM-Ardour-macOS-arm64.zip.sha256
           if-no-files-found: error
           retention-days: 14

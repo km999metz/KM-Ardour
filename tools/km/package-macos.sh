@@ -34,7 +34,6 @@ KM_LOG_DIR="${KM_LOG_DIR:-$KM_ROOT/km-build-logs}"
 KM_DIST_DIR="${KM_DIST_DIR:-$KM_ROOT/dist}"
 KM_STAGE="$(mktemp -d "${RUNNER_TEMP:-/tmp}/km-ardour-package.XXXXXX")"
 KM_DELIVERY="$KM_STAGE/KM-Ardour"
-KM_BUNDLE="$KM_DELIVERY/KM Ardour.app"
 KM_REVISION="$(git rev-parse HEAD)"
 KM_BUILD_NUMBER="${GITHUB_RUN_NUMBER:-0}"
 if test "$KM_OFFICIAL_STACK" = 1; then
@@ -42,6 +41,8 @@ if test "$KM_OFFICIAL_STACK" = 1; then
   # replacement bundle sorts after the previously delivered 9.10.10 package.
   KM_BUILD_NUMBER="$(git rev-list --count 9.10..HEAD)"
 fi
+KM_VERSION="9.10.$KM_BUILD_NUMBER"
+KM_BUNDLE="$KM_DELIVERY/KM Ardour $KM_VERSION.app"
 mkdir -p "$KM_LOG_DIR" "$KM_DIST_DIR" "$KM_DELIVERY"
 # gettext is a build tool and must run on the host, including in cross mode.
 if test "$KM_OFFICIAL_STACK" = 1; then
@@ -284,7 +285,7 @@ metadata_file.write_text(json.dumps(metadata, indent=2) + '\n')
 components = json.loads((app / 'Contents/Resources/km-optional-components.json').read_text())
 missing = [entry for entry in components if entry['status'] != 'included']
 notes = ['KM Ardour — Apple Silicon test build', '',
-         'Requires macOS ' + os.environ['KM_MIN_MACOS'] + ' or newer. Drag KM Ardour.app to Applications.',
+         'Requires macOS ' + os.environ['KM_MIN_MACOS'] + ' or newer. Drag the versioned KM Ardour app to Applications.',
          'It uses its own name and preferences and can coexist with standard Ardour.',
          'Source: https://github.com/km999metz/KM-Ardour', '',
          'This app has an ad-hoc signature; it has not been notarized by Apple.',
@@ -321,12 +322,12 @@ subprocess.run(['codesign', '--force', '--sign', '-', '--timestamp=none', str(ap
 subprocess.run(['codesign', '--verify', '--deep', '--strict', '--verbose=2', str(app)], check=True)
 PY
 
-KM_ARCHIVE="$KM_DIST_DIR/KM-Ardour-macOS-arm64.zip"
+KM_ARCHIVE="$KM_DIST_DIR/KM-Ardour-$KM_VERSION-macOS-arm64.zip"
 test ! -e "$KM_ARCHIVE"
 /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$KM_DELIVERY" "$KM_ARCHIVE"
 (
   cd "$KM_DIST_DIR"
-  shasum -a 256 KM-Ardour-macOS-arm64.zip > KM-Ardour-macOS-arm64.zip.sha256
+  shasum -a 256 "$(basename "$KM_ARCHIVE")" > "$(basename "$KM_ARCHIVE").sha256"
 )
 if test "$KM_CROSS_BUILD" = 1; then
   printf 'Statically checked cross-compiled test candidate: %s\n' "$KM_ARCHIVE"

@@ -52,10 +52,10 @@ def finish_bundle(source, destination, revision, build_number):
     (contents / "MacOS" / info["CFBundleExecutable"]).rename(contents / "MacOS/KMArdour")
     info.update({
         "CFBundleName": NAME,
-        "CFBundleDisplayName": NAME,
+        "CFBundleDisplayName": NAME + " 9.10." + str(build_number),
         "CFBundleExecutable": "KMArdour",
         "CFBundleIdentifier": BUNDLE_ID,
-        "CFBundleShortVersionString": "9.10.0",
+        "CFBundleShortVersionString": "9.10." + str(build_number),
         "CFBundleVersion": "9.10." + str(build_number),
         "CFBundleGetInfoString": NAME + " based on Ardour 9.10; " + revision,
     })
@@ -67,7 +67,7 @@ def finish_bundle(source, destination, revision, build_number):
     shutil.copy2(ASSETS / "appIcon.icns", resources / "appIcon.icns")
     # A localized name takes precedence over the main plist.
     for path in resources.rglob("InfoPlist.strings"):
-        path.write_text('CFBundleName = "KM Ardour";\nCFBundleDisplayName = "KM Ardour";\n', encoding="utf-8")
+        path.write_text('CFBundleName = "KM Ardour";\nCFBundleDisplayName = "KM Ardour 9.10.' + str(build_number) + '";\n', encoding="utf-8")
     metadata = {
         "name": NAME,
         "upstream": "9.10",

@@ -30,6 +30,13 @@
 #endif
 
 #include <unordered_set>
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <sstream>
+#include <locale>
+#include <stdexcept>
+#include <boost/property_tree/json_parser.hpp>
 
 #include <cairo/cairo.h>
 
@@ -96,6 +103,166 @@ using namespace PBD;
 using namespace ARDOUR;
 using namespace ARDOUR_UI_UTILS;
 using namespace ArdourWidgets;
+
+
+/* KM: local audiogram profiles, with explicit headphone approval. */
+class KMHearingProfiles : public OptionEditorComponent, public sigc::trackable
+{
+	struct Profile { std::string name, left, right, lt, rt; };
+	RCConfiguration* cfg;
+	Gtk::VBox panel;
+	Gtk::ComboBoxText profiles, devices;
+	Gtk::Entry name;
+	Gtk::Label values, approved;
+	Gtk::Button import_button, rename_button, delete_button, refresh_button, approve_button, clear_button;
+	bool updating = false;
+	Profile get(int slot) const {
+		switch(slot) {
+		case 1: return {cfg->get_km_hc_name2(),cfg->get_km_hc_left2(),cfg->get_km_hc_right2(),cfg->get_km_hc_left_trim2(),cfg->get_km_hc_right_trim2()};
+		case 2: return {cfg->get_km_hc_name3(),cfg->get_km_hc_left3(),cfg->get_km_hc_right3(),cfg->get_km_hc_left_trim3(),cfg->get_km_hc_right_trim3()};
+		default: return {cfg->get_km_hc_name1(),cfg->get_km_hc_left1(),cfg->get_km_hc_right1(),cfg->get_km_hc_left_trim1(),cfg->get_km_hc_right_trim1()};
+		}
+	}
+	void put(int slot,const Profile& p) {
+		switch(slot) {
+		case 1: cfg->set_km_hc_name2(p.name); cfg->set_km_hc_left2(p.left); cfg->set_km_hc_right2(p.right); cfg->set_km_hc_left_trim2(p.lt); cfg->set_km_hc_right_trim2(p.rt); break;
+		case 2: cfg->set_km_hc_name3(p.name); cfg->set_km_hc_left3(p.left); cfg->set_km_hc_right3(p.right); cfg->set_km_hc_left_trim3(p.lt); cfg->set_km_hc_right_trim3(p.rt); break;
+		default: cfg->set_km_hc_name1(p.name); cfg->set_km_hc_left1(p.left); cfg->set_km_hc_right1(p.right); cfg->set_km_hc_left_trim1(p.lt); cfg->set_km_hc_right_trim1(p.rt); break;
+		}
+	}
+	int slot() const { return std::max(0,std::min(2,int(cfg->get_km_hc_slot()))); }
+	static std::string row(const boost::property_tree::ptree& root,const char* key,bool audiogram) {
+		std::ostringstream out; out.imbue(std::locale::classic());
+		unsigned n=0;
+		for(const auto& v:root.get_child(key)) {
+			if(!v.first.empty()||!v.second.empty()||++n>8) throw std::runtime_error("Expected eight values");
+			if(n>1) out << ' ';
+			const std::string token=v.second.data();
+			if(audiogram && token=="null") {out << '-'; continue;}
+			std::istringstream in(token); in.imbue(std::locale::classic());
+			double d; char extra;
+			if(!(in>>d)||(in>>extra)||!std::isfinite(d)||d<(audiogram?-10.:0.)||d>(audiogram?120.:6.)) throw std::runtime_error("Invalid audiogram or manual cut");
+			out<<d;
+		}
+		if(n!=8) throw std::runtime_error("Expected eight values");
+		return out.str();
+	}
+	void error(const std::string& msg) { Gtk::MessageDialog d(msg,false,Gtk::MESSAGE_ERROR,Gtk::BUTTONS_OK,true); d.run(); }
+	bool confirm(const std::string& msg) { Gtk::MessageDialog d(msg,false,Gtk::MESSAGE_QUESTION,Gtk::BUTTONS_YES_NO,true); return d.run()==Gtk::RESPONSE_YES; }
+	void import_file() {
+		Gtk::FileChooserDialog d(_("Import audiogram profile"),Gtk::FILE_CHOOSER_ACTION_OPEN);
+		d.add_button(Gtk::Stock::CANCEL,Gtk::RESPONSE_CANCEL); d.add_button(Gtk::Stock::OPEN,Gtk::RESPONSE_OK);
+		if(d.run()!=Gtk::RESPONSE_OK) return;
+		const std::string path=d.get_filename(); d.hide();
+		try {
+			std::ifstream in(path.c_str(),std::ios::binary);
+			if(!in) throw std::runtime_error("Cannot open file");
+			std::string data; char c;
+			while(in.get(c)) {if(data.size()>=65536) throw std::runtime_error("Profile too large"); data+=c;}
+			std::istringstream input(data);
+			boost::property_tree::ptree root; boost::property_tree::read_json(input,root);
+			if(root.get<std::string>("format")!="km-ardour-audiogram"||root.get<int>("schema_version")!=1) throw std::runtime_error("Unsupported profile format");
+			const int expected[]={250,500,1000,2000,3000,4000,6000,8000}; unsigned n=0;
+			for(const auto& v:root.get_child("frequencies_hz")) {
+				if(!v.first.empty()||!v.second.empty()||n>=8||v.second.get_value<int>()!=expected[n++]) throw std::runtime_error("Unexpected frequency order");
+			}
+			if(n!=8) throw std::runtime_error("Expected eight frequencies");
+			Profile p={root.get<std::string>("profile_name","Imported audiogram"),row(root,"left_db_hl",true),row(root,"right_db_hl",true),row(root,"left_additional_cuts_db",false),row(root,"right_additional_cuts_db",false)};
+			int strength=root.get<int>("relative_balance_strength_percent",25);
+			if(strength<0||strength>100||p.name.empty()||p.name.size()>200||!Glib::ustring(p.name).validate()) throw std::runtime_error("Invalid profile name or strength");
+			int target=-1; for(int i=0;i<3;++i) if(get(i).left.empty()&&get(i).right.empty()) {target=i;break;}
+			if(target<0) {target=slot(); if(!confirm(_("All three slots are occupied. Replace active profile?"))) return;}
+			cfg->set_km_hc_enabled(false);
+			put(target,p); cfg->set_km_hc_slot(target); cfg->set_km_hc_strength(strength); set_state_from_config();
+		} catch(const std::exception& e) {error(std::string(_("Audiogram import failed: "))+e.what());}
+	}
+	void select_profile() {
+		if(!updating&&profiles.get_active_row_number()>=0) {
+			cfg->set_km_hc_enabled(false); cfg->set_km_hc_slot(profiles.get_active_row_number()); set_state_from_config();
+		}
+	}
+	void rename_profile() {
+		Profile p=get(slot()); const std::string n=name.get_text().raw();
+		if(n.empty()||n.size()>200) return; p.name=n; put(slot(),p); set_state_from_config();
+	}
+	void delete_profile() {
+		if(!confirm(_("Delete the active saved audiogram?"))) return;
+		cfg->set_km_hc_enabled(false); put(slot(),{"Empty profile","","","0 0 0 0 0 0 0 0","0 0 0 0 0 0 0 0"}); set_state_from_config();
+	}
+	void refresh_devices() {
+		devices.remove_all();
+		auto b=AudioEngine::instance()->current_backend();
+		if(b) {
+			auto list=b->use_separate_input_and_output_devices()?b->enumerate_output_devices():b->enumerate_devices();
+			for(const auto& d:list) if(d.available&&d.name.find(';')==std::string::npos) devices.append(d.name);
+		}
+	}
+	void approve_device() {
+		std::string d=devices.get_active_text().raw();
+		if(d.empty()||d.find(';')!=std::string::npos) return;
+		if(!confirm(_("Confirm this output is dedicated to headphones, not speakers."))) return;
+		cfg->set_km_hc_enabled(false); cfg->set_km_hc_headphone_devices(d); set_state_from_config();
+	}
+	void clear_devices() {cfg->set_km_hc_enabled(false); cfg->set_km_hc_headphone_devices(""); set_state_from_config();}
+	static bool read_row(const std::string& row,double* vals,bool audiogram) {
+		std::istringstream in(row); in.imbue(std::locale::classic());
+		for(int i=0;i<8;++i) {
+			std::string token; if(!(in>>token)) return false;
+			if(audiogram&&token=="-") {vals[i]=-999.;continue;}
+			std::istringstream n(token); n.imbue(std::locale::classic()); char x;
+			if(!(n>>vals[i])||(n>>x)||!std::isfinite(vals[i])) return false;
+		}
+		std::string extra; return !(in>>extra);
+	}
+public:
+	KMHearingProfiles(RCConfiguration* c):cfg(c),import_button(_("Import audiogram...")),rename_button(_("Rename")),delete_button(_("Delete")),refresh_button(_("Refresh outputs")),approve_button(_("Approve headphones")),clear_button(_("Clear approval")) {
+		panel.set_spacing(8);
+		Gtk::HBox* bar=manage(new Gtk::HBox()); bar->set_spacing(8);
+		bar->pack_start(profiles,true,true); bar->pack_start(import_button,false,false); bar->pack_start(delete_button,false,false);
+		panel.pack_start(*bar,false,false);
+		Gtk::HBox* naming=manage(new Gtk::HBox()); naming->set_spacing(8);
+		naming->pack_start(name,true,true); naming->pack_start(rename_button,false,false); panel.pack_start(*naming,false,false);
+		values.set_alignment(0,0.5); values.set_selectable(true); panel.pack_start(values,false,false);
+		Gtk::HBox* outputs=manage(new Gtk::HBox()); outputs->set_spacing(8);
+		outputs->pack_start(devices,true,true); outputs->pack_start(refresh_button,false,false); outputs->pack_start(approve_button,false,false);
+		panel.pack_start(*outputs,false,false);
+		panel.pack_start(approved,false,false); panel.pack_start(clear_button,false,false);
+		profiles.signal_changed().connect(sigc::mem_fun(*this,&KMHearingProfiles::select_profile));
+		import_button.signal_clicked().connect(sigc::mem_fun(*this,&KMHearingProfiles::import_file));
+		rename_button.signal_clicked().connect(sigc::mem_fun(*this,&KMHearingProfiles::rename_profile));
+		delete_button.signal_clicked().connect(sigc::mem_fun(*this,&KMHearingProfiles::delete_profile));
+		refresh_button.signal_clicked().connect(sigc::mem_fun(*this,&KMHearingProfiles::refresh_devices));
+		approve_button.signal_clicked().connect(sigc::mem_fun(*this,&KMHearingProfiles::approve_device));
+		clear_button.signal_clicked().connect(sigc::mem_fun(*this,&KMHearingProfiles::clear_devices));
+		set_state_from_config(); panel.show_all();
+	}
+	void add_to_page(OptionEditorPage* p) {add_widget_to_page(p,&panel);}
+	Gtk::Widget& tip_widget() {return panel;}
+	void parameter_changed(const std::string& p) {if(p.compare(0,6,"km-hc-")==0&&!updating) set_state_from_config();}
+	void set_state_from_config() {
+		if(updating) return;
+		updating=true; profiles.remove_all();
+		for(int i=0;i<3;++i) {
+			Profile p=get(i);
+			profiles.append(p.left.empty()&&p.right.empty()?std::string("Empty slot ")+std::to_string(i+1):p.name);
+		}
+		profiles.set_active(slot()); Profile p=get(slot()); name.set_text(p.name);
+		std::ostringstream out; out.imbue(std::locale::classic());
+		out<<"Frequency (Hz)     Left / Right (dB HL)     L / R filter cuts (dB)\n";
+		double l[8],r[8],lt[8],rt[8];
+		const int f[]={250,500,1000,2000,3000,4000,6000,8000};
+		if(read_row(p.left,l,true)&&read_row(p.right,r,true)&&read_row(p.lt,lt,false)&&read_row(p.rt,rt,false)) {
+			for(int i=0;i<8;++i) {
+				double delta=(l[i]==-999.||r[i]==-999.)?0.:l[i]-r[i], strength=std::max(0,std::min(100,int(cfg->get_km_hc_strength())))/100.;
+				double lc=std::round(std::min(6.,std::max(0.,-delta)*.25+lt[i])*strength*2)/2;
+				double rc=std::round(std::min(6.,std::max(0.,delta)*.25+rt[i])*strength*2)/2;
+				out<<f[i]<<"                 "<<(l[i]==-999.?"—":std::to_string(int(l[i])))<<" / "<<(r[i]==-999.?"—":std::to_string(int(r[i])))<<"                 "<<-lc<<" / "<<-rc<<"\n";
+			}
+		} else out<<"No valid audiogram imported.\n";
+		values.set_text(out.str()); approved.set_text(std::string(_("Approved external output: "))+cfg->get_km_hc_headphone_devices());
+		updating=false;
+	}
+};
 
 class ClickOptions : public OptionEditorMiniPage
 {
@@ -4730,36 +4897,12 @@ These settings will only take effect after %1 is restarted.\n\
 
 	add_option (_("Monitoring"), pa);
 
-	/* KM hearing compensation: all settings stored in local RC configuration. */
-	add_option (_("Hearing Compensation"), new OptionEditorHeading (_("Personal hearing compensation (headphone output only)")));
+	/* KM hearing compensation */
+	add_option (_("Hearing Compensation"), new OptionEditorHeading (_("Headphone-only hearing compensation — experimental")));
 	add_option (_("Hearing Compensation"), new BoolOption ("km-hc-enabled", _("Enable hearing compensation"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_enabled), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_enabled)));
-	ComboOption<int32_t>* hc_profile = new ComboOption<int32_t> ("km-hc-slot", _("Active profile"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_slot), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_slot));
-	hc_profile->add (0, _("Profile 1")); hc_profile->add (1, _("Profile 2")); hc_profile->add (2, _("Profile 3"));
-	add_option (_("Hearing Compensation"), hc_profile);
 	add_option (_("Hearing Compensation"), new SpinOption<int32_t> ("km-hc-strength", _("Relative balance strength"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_strength), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_strength), 0, 100, 5, 10, "%"));
-	add_option (_("Hearing Compensation"), new OptionEditorHeading (_("Automatically bypassed for unapproved outputs, recording and export")));
-	add_option (_("Hearing Compensation"), new EntryOption ("km-hc-headphone-devices", _("Approved headphone output names (separate with ;)"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_headphone_devices), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_headphone_devices)));
-	add_option (_("Hearing Compensation"), new OptionEditorHeading (_("Eight space-separated values: 250 500 1000 2000 3000 4000 6000 8000 Hz")));
-	add_option (_("Hearing Compensation"), new OptionEditorHeading (_("Audiogram dB HL; use - for unmeasured. Manual cuts: 0 to 6 dB.")));
-	add_option (_("Hearing Compensation"), new OptionEditorHeading (_("Experimental relative balance only; not a hearing-aid prescription.")));
-	add_option (_("Hearing Compensation"), new OptionEditorHeading (_("Profile 1")));
-	add_option (_("Hearing Compensation"), new EntryOption ("km-hc-name1", _("Name / device"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_name1), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_name1)));
-	add_option (_("Hearing Compensation"), new EntryOption ("km-hc-left1", _("Left audiogram (dB HL)"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_left1), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_left1)));
-	add_option (_("Hearing Compensation"), new EntryOption ("km-hc-right1", _("Right audiogram (dB HL)"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_right1), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_right1)));
-	add_option (_("Hearing Compensation"), new EntryOption ("km-hc-left-trim1", _("Left additional cuts (dB)"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_left_trim1), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_left_trim1)));
-	add_option (_("Hearing Compensation"), new EntryOption ("km-hc-right-trim1", _("Right additional cuts (dB)"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_right_trim1), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_right_trim1)));
-	add_option (_("Hearing Compensation"), new OptionEditorHeading (_("Profile 2")));
-	add_option (_("Hearing Compensation"), new EntryOption ("km-hc-name2", _("Name / device"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_name2), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_name2)));
-	add_option (_("Hearing Compensation"), new EntryOption ("km-hc-left2", _("Left audiogram (dB HL)"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_left2), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_left2)));
-	add_option (_("Hearing Compensation"), new EntryOption ("km-hc-right2", _("Right audiogram (dB HL)"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_right2), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_right2)));
-	add_option (_("Hearing Compensation"), new EntryOption ("km-hc-left-trim2", _("Left additional cuts (dB)"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_left_trim2), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_left_trim2)));
-	add_option (_("Hearing Compensation"), new EntryOption ("km-hc-right-trim2", _("Right additional cuts (dB)"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_right_trim2), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_right_trim2)));
-	add_option (_("Hearing Compensation"), new OptionEditorHeading (_("Profile 3")));
-	add_option (_("Hearing Compensation"), new EntryOption ("km-hc-name3", _("Name / device"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_name3), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_name3)));
-	add_option (_("Hearing Compensation"), new EntryOption ("km-hc-left3", _("Left audiogram (dB HL)"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_left3), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_left3)));
-	add_option (_("Hearing Compensation"), new EntryOption ("km-hc-right3", _("Right audiogram (dB HL)"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_right3), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_right3)));
-	add_option (_("Hearing Compensation"), new EntryOption ("km-hc-left-trim3", _("Left additional cuts (dB)"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_left_trim3), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_left_trim3)));
-	add_option (_("Hearing Compensation"), new EntryOption ("km-hc-right-trim3", _("Right additional cuts (dB)"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_right_trim3), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_right_trim3)));
+	add_option (_("Hearing Compensation"), new KMHearingProfiles(_rc_config));
+	add_option (_("Hearing Compensation"), new OptionEditorHeading (_("Bypassed during recording, export and unapproved playback")));
 
 	/* SIGNAL FLOW **************************************************************/
 
