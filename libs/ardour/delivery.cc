@@ -22,6 +22,10 @@
 
 #include <cmath>
 #include <algorithm>
+#include <sstream>
+#include <locale>
+#include "ardour/audio_buffer.h"
+#include "ardour/rc_configuration.h"
 
 #include "pbd/enumwriter.h"
 #include "pbd/enum_convert.h"
@@ -317,6 +321,128 @@ Delivery::maybe_merge_midi_mute (BufferSet& bufs, bool always)
 	}
 }
 
+/* KM hearing compensation. All user settings are read outside the audio
+ * callback, then published together as a single packed atomic value.
+ * No positive EQ gain is applied: this is an experimental relative-ear
+ * balance aid, not a validated hearing aid fitting algorithm. */
+namespace {
+bool km_read_hc_values (const std::string& text, double* values, bool audiogram)
+{
+	std::istringstream in (text);
+	in.imbue (std::locale::classic ());
+	std::string word;
+	for (int i = 0; i < 8; ++i) {
+		if (!(in >> word)) return false;
+		if (audiogram && word == "-") { values[i] = -999.; continue; }
+		std::istringstream number (word);
+		number.imbue (std::locale::classic ());
+		char extra;
+		if (!(number >> values[i]) || (number >> extra) || !std::isfinite (values[i])) return false;
+		if (values[i] < (audiogram ? -10. : 0.) || values[i] > (audiogram ? 120. : 6.)) return false;
+	}
+	return !(in >> word);
+}
+}
+
+void
+Delivery::enable_km_hearing_monitor ()
+{
+	_km_hc_monitor = true;
+	Config->ParameterChanged.connect_same_thread (*this, std::bind (&Delivery::km_hc_refresh, this, std::placeholders::_1));
+	km_hc_refresh ("km-hc-enabled");
+}
+
+void
+Delivery::km_hc_refresh (std::string key)
+{
+	if (key.compare (0, 6, "km-hc-") != 0) return;
+	uint64_t packed = 0;
+	if (!Config->get_km_hc_enabled ()) { _km_hc_target.store (0); return; }
+	std::string left, right, lt, rt;
+	switch (Config->get_km_hc_slot ()) {
+	case 0: left = Config->get_km_hc_left1 (); right = Config->get_km_hc_right1 (); lt = Config->get_km_hc_left_trim1 (); rt = Config->get_km_hc_right_trim1 (); break;
+	case 1: left = Config->get_km_hc_left2 (); right = Config->get_km_hc_right2 (); lt = Config->get_km_hc_left_trim2 (); rt = Config->get_km_hc_right_trim2 (); break;
+	case 2: left = Config->get_km_hc_left3 (); right = Config->get_km_hc_right3 (); lt = Config->get_km_hc_left_trim3 (); rt = Config->get_km_hc_right_trim3 (); break;
+	default: _km_hc_target.store (0); return;
+	}
+	double l[8], r[8], ml[8], mr[8];
+	if (!km_read_hc_values (left, l, true) || !km_read_hc_values (right, r, true)
+	    || !km_read_hc_values (lt, ml, false) || !km_read_hc_values (rt, mr, false)) {
+		_km_hc_target.store (0); return;
+	}
+	const double strength = std::max (0, std::min (100, int (Config->get_km_hc_strength ()))) / 100.;
+	for (int i = 0; i < 8; ++i) {
+		// Unknown frequencies do not generate any automatic correction.
+		const double delta = (l[i] == -999. || r[i] == -999.) ? 0. : l[i] - r[i];
+		const double cuts[2] = { std::max (0., -delta) * .25 + ml[i], std::max (0., delta) * .25 + mr[i] };
+		for (int ch = 0; ch < 2; ++ch) {
+			const uint64_t halfdb = uint64_t (std::round (std::min (6., cuts[ch]) * strength * 2.));
+			packed |= halfdb << (4 * (ch * 8 + i));
+		}
+	}
+	_km_hc_target.store (packed);
+}
+
+void
+Delivery::km_hc_process (pframes_t nframes)
+{
+	if (!_km_hc_monitor) return;
+	BufferSet& out = output_buffers ();
+	if (_session.exporting () || _session.actively_recording () || out.count ().n_audio () != 2) {
+		_km_hc_current = 0; _km_hc_rate = 0; _km_hc_wet = 0;
+		return;
+	}
+	const uint64_t target = _km_hc_target.load ();
+	const double rate = _session.nominal_sample_rate ();
+	if (rate <= 0) return;
+	if (_km_hc_rate != rate) { _km_hc_current = 0; _km_hc_wet = 0; _km_hc_rate = rate; }
+	// Fade to dry before changing coefficients, then fade in the new bank.
+	if (target != _km_hc_current && _km_hc_wet <= 0.) {
+		_km_hc_current = target;
+		const double freq[8] = {250, 500, 1000, 2000, 3000, 4000, 6000, 8000};
+		for (int ch = 0; ch < 2; ++ch) {
+			for (int i = 0; i < 8; ++i) {
+				KMBiquad& f = _km_hc_filters[ch][i];
+				f = KMBiquad ();
+				const double cut = .5 * double ((target >> (4 * (ch * 8 + i))) & 15);
+				if (cut == 0. || freq[i] >= .45 * rate) continue;
+				const double a = std::pow (10., -cut / 40.);
+				const double w = 6.283185307179586 * freq[i] / rate;
+				const double alpha = std::sin (w) / (2. * 1.4);
+				const double a0 = 1. + alpha / a;
+				f.b0 = (1. + alpha * a) / a0;
+				f.b1 = -2. * std::cos (w) / a0;
+				f.b2 = (1. - alpha * a) / a0;
+				f.a1 = f.b1;
+				f.a2 = (1. - alpha / a) / a0;
+			}
+		}
+	}
+	if (!_km_hc_current && _km_hc_wet <= 0.) return;
+	const double step = 1. / (rate * .03);
+	const double direction = target == _km_hc_current ? step : -step;
+	Sample* samples[2] = {out.get_audio (0).data (), out.get_audio (1).data ()};
+	for (pframes_t n = 0; n < nframes; ++n) {
+		_km_hc_wet = std::max (0., std::min (1., _km_hc_wet + direction));
+		for (int ch = 0; ch < 2; ++ch) {
+			const double dry = samples[ch][n];
+			double y = dry;
+			for (int i = 0; i < 8; ++i) {
+				if (((_km_hc_current >> (4 * (ch * 8 + i))) & 15) == 0) continue;
+				KMBiquad& f = _km_hc_filters[ch][i];
+				const double x = y;
+				y = f.b0 * x + f.z1;
+				f.z1 = f.b1 * x - f.a1 * y + f.z2;
+				f.z2 = f.b2 * x - f.a2 * y;
+				if (std::abs (f.z1) < 1e-20) f.z1 = 0.;
+				if (std::abs (f.z2) < 1e-20) f.z2 = 0.;
+			}
+			const double mixed = dry + _km_hc_wet * (y - dry);
+			samples[ch][n] = std::isfinite (mixed) ? Sample (std::max (-1., std::min (1., mixed))) : 0.f;
+		}
+	}
+}
+
 void
 Delivery::run (BufferSet& bufs, samplepos_t start_sample, samplepos_t end_sample, double speed, pframes_t nframes, bool result_required)
 {
@@ -453,6 +579,9 @@ Delivery::run (BufferSet& bufs, samplepos_t start_sample, samplepos_t end_sample
 			}
 		}
 	}
+
+	/* Apply after panning and all monitor plugins, only to the monitor output. */
+	km_hc_process (nframes);
 
 	if (result_required) {
 		/* "bufs" are internal, meaning they should never reflect

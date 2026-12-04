@@ -4730,6 +4730,36 @@ These settings will only take effect after %1 is restarted.\n\
 
 	add_option (_("Monitoring"), pa);
 
+	/* KM hearing compensation: all settings stored in local RC configuration. */
+	add_option (_("Hearing Compensation"), new OptionEditorHeading (_("Personal hearing compensation (monitor bus only)")));
+	add_option (_("Hearing Compensation"), new BoolOption ("km-hc-enabled", _("Enable hearing compensation"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_enabled), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_enabled)));
+	ComboOption<int32_t>* hc_profile = new ComboOption<int32_t> ("km-hc-slot", _("Active profile"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_slot), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_slot));
+	hc_profile->add (0, _("Profile 1")); hc_profile->add (1, _("Profile 2")); hc_profile->add (2, _("Profile 3"));
+	add_option (_("Hearing Compensation"), hc_profile);
+	add_option (_("Hearing Compensation"), new SpinOption<int32_t> ("km-hc-strength", _("Relative balance strength"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_strength), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_strength), 0, 100, 5, 10, "%"));
+	add_option (_("Hearing Compensation"), new OptionEditorHeading (_("Requires stereo Monitor bus; disabled while recording or exporting")));
+	add_option (_("Hearing Compensation"), new OptionEditorHeading (_("Eight space-separated values: 250 500 1000 2000 3000 4000 6000 8000 Hz")));
+	add_option (_("Hearing Compensation"), new OptionEditorHeading (_("Audiogram dB HL; use - for unmeasured. Manual cuts: 0 to 6 dB.")));
+	add_option (_("Hearing Compensation"), new OptionEditorHeading (_("Experimental relative balance only; not a hearing-aid prescription.")));
+	add_option (_("Hearing Compensation"), new OptionEditorHeading (_("Profile 1")));
+	add_option (_("Hearing Compensation"), new EntryOption ("km-hc-name1", _("Name / device"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_name1), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_name1)));
+	add_option (_("Hearing Compensation"), new EntryOption ("km-hc-left1", _("Left audiogram (dB HL)"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_left1), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_left1)));
+	add_option (_("Hearing Compensation"), new EntryOption ("km-hc-right1", _("Right audiogram (dB HL)"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_right1), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_right1)));
+	add_option (_("Hearing Compensation"), new EntryOption ("km-hc-left-trim1", _("Left additional cuts (dB)"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_left_trim1), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_left_trim1)));
+	add_option (_("Hearing Compensation"), new EntryOption ("km-hc-right-trim1", _("Right additional cuts (dB)"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_right_trim1), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_right_trim1)));
+	add_option (_("Hearing Compensation"), new OptionEditorHeading (_("Profile 2")));
+	add_option (_("Hearing Compensation"), new EntryOption ("km-hc-name2", _("Name / device"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_name2), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_name2)));
+	add_option (_("Hearing Compensation"), new EntryOption ("km-hc-left2", _("Left audiogram (dB HL)"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_left2), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_left2)));
+	add_option (_("Hearing Compensation"), new EntryOption ("km-hc-right2", _("Right audiogram (dB HL)"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_right2), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_right2)));
+	add_option (_("Hearing Compensation"), new EntryOption ("km-hc-left-trim2", _("Left additional cuts (dB)"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_left_trim2), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_left_trim2)));
+	add_option (_("Hearing Compensation"), new EntryOption ("km-hc-right-trim2", _("Right additional cuts (dB)"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_right_trim2), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_right_trim2)));
+	add_option (_("Hearing Compensation"), new OptionEditorHeading (_("Profile 3")));
+	add_option (_("Hearing Compensation"), new EntryOption ("km-hc-name3", _("Name / device"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_name3), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_name3)));
+	add_option (_("Hearing Compensation"), new EntryOption ("km-hc-left3", _("Left audiogram (dB HL)"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_left3), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_left3)));
+	add_option (_("Hearing Compensation"), new EntryOption ("km-hc-right3", _("Right audiogram (dB HL)"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_right3), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_right3)));
+	add_option (_("Hearing Compensation"), new EntryOption ("km-hc-left-trim3", _("Left additional cuts (dB)"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_left_trim3), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_left_trim3)));
+	add_option (_("Hearing Compensation"), new EntryOption ("km-hc-right-trim3", _("Right additional cuts (dB)"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_right_trim3), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_right_trim3)));
+
 	/* SIGNAL FLOW **************************************************************/
 
 	add_option (_("Signal Flow"), new OptionEditorHeading (_("Master")));

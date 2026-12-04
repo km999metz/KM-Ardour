@@ -291,6 +291,7 @@ Route::init ()
 	_main_outs->activate ();
 
 	if (is_monitor()) {
+		_main_outs->enable_km_hearing_monitor ();
 		/* where we listen to tracks */
 		_intreturn.reset (new MonitorReturn (_session, tdp));
 		_intreturn->activate ();
