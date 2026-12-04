@@ -70,6 +70,7 @@ public:
 	virtual void init (bool what_changed);
 
 	std::shared_ptr<ARDOUR::Region> region() const { return _region; }
+	uint32_t base_display_color () const override;
 
 	bool is_valid() const    { return valid; }
 

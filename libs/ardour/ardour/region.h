@@ -79,6 +79,7 @@ namespace Properties {
 	LIBARDOUR_API extern PBD::PropertyDescriptor<uint64_t>          layering_index;
 	LIBARDOUR_API extern PBD::PropertyDescriptor<std::string>       tags;
 	LIBARDOUR_API extern PBD::PropertyDescriptor<uint64_t>          reg_group;
+	LIBARDOUR_API extern PBD::PropertyDescriptor<uint32_t>          clip_color;
 	LIBARDOUR_API extern PBD::PropertyDescriptor<bool>              contents; // type doesn't matter here, used for signal only
 	LIBARDOUR_API extern PBD::PropertyDescriptor<bool>              region_fx; // type doesn't matter here, used for signal only
 	LIBARDOUR_API extern PBD::PropertyDescriptor<bool>              region_fx_changed; // type doesn't matter here, used for signal only
@@ -357,6 +358,8 @@ public:
 	void set_sync_position (timepos_t const & n);
 	void clear_sync_position ();
 	void set_hidden (bool yn);
+	uint32_t clip_color () const { return _clip_color; } // zero inherits track/theme color
+	void set_clip_color (uint32_t);
 	void set_muted (bool yn);
 	void set_whole_file (bool yn);
 	void set_automatic (bool yn);
@@ -669,6 +672,7 @@ private:
 	PBD::Property<uint64_t>    _layering_index;
 	PBD::Property<std::string> _tags;
 	PBD::Property<uint64_t>    _reg_group;
+	PBD::Property<uint32_t>    _clip_color;
 	PBD::Property<bool>        _contents; // type is irrelevant
 
 	timecnt_t             _last_length;

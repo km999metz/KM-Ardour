@@ -4,6 +4,16 @@ This is a custom build based on the upstream Ardour **9.10** tag
 (`820eaaa7f53daab5c4e48831018dc4bbd6ff625c`). It uses Ardour's normal
 session format and keeps the upstream license and credits.
 
+## Individual clip colors
+
+Select one or more audio or MIDI timeline regions and use Clip Color... in
+the Region menu or context menu. Reset Clip Color restores the inherited
+track/theme color. The optional RGBA override is a Region property, saved in
+the session and copied by the existing Region copy/split constructors. Color
+changes participate in normal edit Undo/Redo. Selection/recording indicators
+retain their normal appearance. Test selecting just one region, changing its
+color, undo/redo, reset, split/copy, track recolor, and save/reopen on macOS.
+
 ## Return on Play
 
 Transport > Return on Play is an opt-in, session-saved alternative to Auto Return.

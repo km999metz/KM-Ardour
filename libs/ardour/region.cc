@@ -81,6 +81,7 @@ namespace ARDOUR {
 		PBD::PropertyDescriptor<uint64_t> layering_index;
 		PBD::PropertyDescriptor<std::string> tags;
 		PBD::PropertyDescriptor<uint64_t> reg_group;
+		PBD::PropertyDescriptor<uint32_t> clip_color;
 		PBD::PropertyDescriptor<bool> contents;
 		PBD::PropertyDescriptor<bool> region_fx;
 		PBD::PropertyDescriptor<bool> region_fx_changed;
@@ -194,6 +195,7 @@ Region::make_property_quarks ()
 	DEBUG_TRACE (DEBUG::Properties, string_compose ("quark for region-fx-changed = %1\n",	Properties::region_fx_changed.property_id));
 	Properties::time_domain.property_id = g_quark_from_static_string (X_("time_domain"));
 	DEBUG_TRACE (DEBUG::Properties, string_compose ("quark for time_domain = %1\n",	Properties::time_domain.property_id));
+	Properties::clip_color.property_id = g_quark_from_static_string (X_("clip-color"));
 	Properties::reg_group.property_id = g_quark_from_static_string (X_("rgroup"));
 	DEBUG_TRACE (DEBUG::Properties, string_compose ("quark for region_group = %1\n", Properties::reg_group.property_id));
 	Properties::region_tempo.property_id = g_quark_from_static_string (X_("region-tempo"));
@@ -231,6 +233,7 @@ Region::register_properties ()
 	add_property (_layering_index);
 	add_property (_tags);
 	add_property (_reg_group);
+	add_property (_clip_color);
 	add_property (_contents);
 }
 
@@ -263,6 +266,7 @@ Region::register_properties ()
 	, _layering_index (Properties::layering_index, 0) \
 	, _tags (Properties::tags, "") \
 	, _reg_group (Properties::reg_group, 0) \
+	, _clip_color (Properties::clip_color, 0) \
 	, _contents (Properties::contents, false)
 
 #define REGION_COPY_STATE(other) \
@@ -296,6 +300,7 @@ Region::register_properties ()
 	, _layering_index (Properties::layering_index, other->_layering_index) \
 	, _tags (Properties::tags, other->_tags) \
 	, _reg_group (Properties::reg_group, other->_reg_group) \
+	, _clip_color (Properties::clip_color, other->_clip_color) \
 	, _contents (Properties::contents, other->_contents)
 
 /* derived-from-derived constructor (no sources in constructor) */
@@ -1207,6 +1212,15 @@ Region::trim_to_internal (timepos_t const & npos, timecnt_t const & nlen)
 
 	if (!what_changed.empty()) {
 		send_change (what_changed);
+	}
+}
+
+void
+Region::set_clip_color (uint32_t color)
+{
+	if (clip_color () != color) {
+		_clip_color = color;
+		send_change (Properties::clip_color);
 	}
 }
 

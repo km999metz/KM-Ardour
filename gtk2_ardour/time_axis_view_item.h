@@ -81,6 +81,7 @@ public:
 	virtual double height() const { return _height; }
 	void set_y (double);
 	void set_color (uint32_t);
+	virtual uint32_t base_display_color () const { return fill_color; }
 	void set_name_text_color ();
 
 	virtual void     set_frame_color();

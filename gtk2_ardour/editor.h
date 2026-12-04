@@ -1172,6 +1172,9 @@ private:
 	void remove_clicked_region ();
 	void show_midi_list_editor ();
 	void rename_region ();
+	void choose_region_color ();
+	void reset_region_color ();
+	void apply_region_color (uint32_t);
 	void duplicate_some_regions (RegionSelection&, float times);
 	void duplicate_selection (float times);
 	void region_fill_selection ();

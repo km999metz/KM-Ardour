@@ -37,6 +37,8 @@
 #include <set>
 
 #include <ytkmm/messagedialog.h>
+#include <ytkmm/colorselection.h>
+#include "gtkmm2ext/colors.h"
 
 #include "pbd/convert.h"
 #include "pbd/error.h"
@@ -2804,6 +2806,67 @@ void
 Editor::show_midi_list_editor ()
 {
 	selection->foreach_midi_regionview (&MidiRegionView::show_list_editor);
+}
+
+void
+Editor::choose_region_color ()
+{
+	if (!_session) {
+		return;
+	}
+	RegionSelection rs = get_regions_from_selection_and_entered ();
+	if (rs.empty ()) {
+		return;
+	}
+
+	ArdourDialog d (_("Clip Color"), true, false);
+	Gtk::ColorSelection picker;
+	picker.set_has_opacity_control (false);
+	picker.set_has_palette (true);
+	picker.set_current_color (Gtkmm2ext::gdk_color_from_rgba (rs.front ()->base_display_color ()));
+	d.get_vbox ()->set_border_width (12);
+	d.get_vbox ()->pack_start (picker, true, true);
+	d.add_button (Gtk::Stock::CANCEL, Gtk::RESPONSE_CANCEL);
+	d.add_button (Gtk::Stock::OK, Gtk::RESPONSE_OK);
+	d.show_all ();
+	const int ret = d.run ();
+	const uint32_t color = Gtkmm2ext::gdk_color_to_rgba (picker.get_current_color ()) | 0xffu;
+	d.hide ();
+	if (ret == Gtk::RESPONSE_OK) {
+		apply_region_color (color);
+	}
+}
+
+void
+Editor::reset_region_color ()
+{
+	apply_region_color (0);
+}
+
+void
+Editor::apply_region_color (uint32_t color)
+{
+	if (!_session) {
+		return;
+	}
+	RegionSelection rs = get_regions_from_selection_and_entered ();
+	std::set<std::shared_ptr<Region> > regions;
+	for (auto const& rv : rs) {
+		if (rv->region ()->clip_color () != color) {
+			regions.insert (rv->region ());
+		}
+	}
+	if (regions.empty ()) {
+		return;
+	}
+	begin_reversible_command (_("change clip color"));
+	for (auto const& r : regions) {
+		r->clear_changes ();
+		r->set_clip_color (color);
+		_session->add_command (new StatefulDiffCommand (r));
+	}
+	commit_reversible_command ();
+	_session->set_dirty ();
 }
 
 void

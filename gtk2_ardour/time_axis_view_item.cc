@@ -642,7 +642,7 @@ TimeAxisViewItem::set_colors()
 	set_frame_color ();
 
 	if (name_highlight) {
-		name_highlight->set_fill_color (fill_color);
+		name_highlight->set_fill_color (base_display_color ());
 	}
 
 	set_name_text_color ();
@@ -663,7 +663,7 @@ TimeAxisViewItem::set_name_text_color ()
 		/* name text will always be on top of name highlight, which
 		   will always use our fill color.
 		*/
-		f = fill_color;
+		f = base_display_color ();
 	} else {
 		/* name text will be on top of the item, whose color
 		   may vary depending on various conditions.

@@ -1321,6 +1321,8 @@ Editor::register_region_actions ()
 
 	/* Offer dialogue box to rename the first selected region */
 	register_region_action (_region_actions, RegionActionTarget (SelectedRegions|EnteredRegions), "rename-region", _("Rename..."), sigc::mem_fun (*this, &Editor::rename_region));
+	register_region_action (_region_actions, RegionActionTarget (SelectedRegions|EnteredRegions), "choose-region-color", _("Clip Color..."), sigc::mem_fun (*this, &Editor::choose_region_color));
+	register_region_action (_region_actions, RegionActionTarget (SelectedRegions|EnteredRegions), "reset-region-color", _("Reset Clip Color"), sigc::mem_fun (*this, &Editor::reset_region_color));
 
 	/* Raise all selected regions by 1 layer */
 	register_region_action (_region_actions, RegionActionTarget (SelectedRegions), "raise-region", _("Raise"), sigc::mem_fun (*this, &Editor::raise_region));

@@ -397,6 +397,8 @@ AudioRegionView::get_fill_color () const
 		c = UIConfiguration::instance().color ("selected region base");
 	} else if (_recregion) {
 		return UIConfiguration::instance().color ("recording rect");
+	} else if (_region->clip_color ()) {
+		c = base_display_color ();
 	} else if (!UIConfiguration::instance().get_color_regions_using_track_color()) {
 		c = UIConfiguration::instance().color (fill_color_name);
 	} else {
@@ -1756,14 +1758,14 @@ AudioRegionView::set_waveform_colors ()
 void
 AudioRegionView::set_some_waveform_colors (vector<ArdourWaveView::WaveView*>& waves_to_color)
 {
-	Gtkmm2ext::Color fill = fill_color;
+	Gtkmm2ext::Color fill = base_display_color ();
 	Gtkmm2ext::Color outline = fill;
 
 	Gtkmm2ext::Color clip = UIConfiguration::instance().color ("clipped waveform");
 	Gtkmm2ext::Color zero = UIConfiguration::instance().color ("zero line");
 
 	/* use track/region color to fill wform */
-	fill = fill_color;
+	fill = base_display_color ();
 	fill = UINT_INTERPOLATE (fill, UIConfiguration::instance().color ("waveform fill"), 0.5);
 
 	/* set outline */
@@ -1777,7 +1779,7 @@ AudioRegionView::set_some_waveform_colors (vector<ArdourWaveView::WaveView*>& wa
 		fill = UINT_RGBA_CHANGE_A(UIConfiguration::instance().color ("selected waveform fill"), 0xC0);
 	} else if (_region->muted()) {
 		outline = UINT_RGBA_CHANGE_A(outline, 0x40);
-		fill = UINT_RGBA_CHANGE_A (UINT_INTERPOLATE(fill_color, UIConfiguration::instance().color ("covered region"), 0.7), 0x40);
+		fill = UINT_RGBA_CHANGE_A (UINT_INTERPOLATE(base_display_color (), UIConfiguration::instance().color ("covered region"), 0.7), 0x40);
 	} else if (!_region->opaque() && trackview.layer_display () != Stacked) {
 		outline = UINT_RGBA_CHANGE_A(outline, 0x80);
 		fill = UINT_RGBA_CHANGE_A(UIConfiguration::instance().color ("waveform fill"), 0x80);

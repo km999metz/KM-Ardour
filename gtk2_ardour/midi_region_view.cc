@@ -561,6 +561,8 @@ MidiRegionView::get_fill_color() const
 
 	if (_selected && (mm != Editing::MouseDraw && mm != Editing::MouseContent)) {
 		c = UIConfiguration::instance().color ("selected region base");
+	} else if (_region->clip_color ()) {
+		c = base_display_color ();
 	} else if ((!UIConfiguration::instance().get_show_name_highlight() || high_enough_for_name) && !UIConfiguration::instance().get_color_regions_using_track_color()) {
 		c = UIConfiguration::instance().color (fill_color_name);
 	} else {

@@ -438,6 +438,9 @@ RegionView::region_changed (const PropertyChange& what_changed)
 		region_sync_changed ();
 		update_cue_markers ();
 	}
+	if (what_changed.contains (ARDOUR::Properties::clip_color)) {
+		set_colors ();
+	}
 	if (what_changed.contains (ARDOUR::Properties::muted)) {
 		region_muted ();
 	}
@@ -722,6 +725,12 @@ RegionView::set_duration (timecnt_t const & dur, void *src)
 	}
 
 	return true;
+}
+
+uint32_t
+RegionView::base_display_color () const
+{
+	return _region && _region->clip_color () ? _region->clip_color () : fill_color;
 }
 
 void

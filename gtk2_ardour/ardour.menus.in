@@ -386,6 +386,8 @@
       <separator/>
       <menuitem action='loop-region'/>
       <menuitem action='rename-region'/>
+      <menuitem action='choose-region-color'/>
+      <menuitem action='reset-region-color'/>
       <menuitem action='loudness-analyze-region'/>
       <menuitem action='spectral-analyze-region'/>
       <menu action='RegionMenuEdit'>
@@ -928,6 +930,8 @@
     <separator/>
     <menuitem action='loop-region'/>
     <menuitem action='rename-region'/>
+    <menuitem action='choose-region-color'/>
+    <menuitem action='reset-region-color'/>
     <menuitem action='edit-region-dedicated-window'/>
     <menu action='RegionMenuEdit'>
       <menuitem action='combine-regions'/>
