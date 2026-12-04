@@ -91,6 +91,7 @@ extern VST3PluginUI* create_mac_vst3_gui (std::shared_ptr<ARDOUR::PlugInsertBase
 #include "plugin_dspload_ui.h"
 #include "plugin_eq_gui.h"
 #include "plugin_presets_ui.h"
+#include "km_plugin_undo.h"
 #include "plugin_ui.h"
 #include "processor_box.h"
 #include "public_editor.h"
@@ -531,6 +532,8 @@ PlugUIBase::PlugUIBase (std::shared_ptr<PlugInsertBase> pib)
 	, _delete_button (_("Delete"))
 	, _preset_browser_button (_("Preset Browser"))
 	, _reset_button (_("Reset"))
+	, _km_undo_button (_("Undo"))
+	, _km_redo_button (_("Redo"))
 	, _bypass_button (ArdourButton::led_default_elements)
 	, _pin_management_button (_("Pinout"))
 	, description_expander (_("Description"))
@@ -546,6 +549,7 @@ PlugUIBase::PlugUIBase (std::shared_ptr<PlugInsertBase> pib)
 	, preset_dialog (0)
 {
 	_pi = std::dynamic_pointer_cast<ARDOUR::PluginInsert> (_pib); /* may be NULL */
+	_km_plugin_undo = KMPluginUndo::watch (_pi, true);
 
 	_preset_modified.set_size_request (16, -1);
 	_preset_combo.set_text ("(default)");
@@ -593,6 +597,15 @@ PlugUIBase::PlugUIBase (std::shared_ptr<PlugInsertBase> pib)
 	_reset_button.set_name ("generic button");
 	_reset_button.set_icon (ArdourIcon::PluginReset);
 	_reset_button.signal_clicked.connect (sigc::mem_fun (*this, &PlugUIBase::reset_plugin_parameters));
+
+	_km_undo_button.set_name ("generic button");
+	_km_redo_button.set_name ("generic button");
+	_km_undo_button.signal_clicked.connect (sigc::mem_fun (*this, &PlugUIBase::km_undo));
+	_km_redo_button.signal_clicked.connect (sigc::mem_fun (*this, &PlugUIBase::km_redo));
+	if (_pi) {
+		_pi->session ().history ().Changed.connect (*this, invalidator (*this), std::bind (&PlugUIBase::km_history_changed, this), gui_context ());
+	}
+	km_history_changed ();
 
 	_pin_management_button.set_name ("generic button");
 	_pin_management_button.set_icon (ArdourIcon::PluginPinout);
@@ -671,6 +684,7 @@ void
 PlugUIBase::plugin_going_away ()
 {
 	drop_connections ();
+	_km_plugin_undo.reset ();
 	/* drop references to the plugin/insert */
 	_pib.reset ();
 	_pi.reset ();
@@ -709,12 +723,35 @@ PlugUIBase::add_common_widgets (Gtk::HBox* b, bool with_focus)
 	}
 
 	if (_pi) {
+		b->pack_end (_km_redo_button, false, false);
+		b->pack_end (_km_undo_button, false, false);
 		b->pack_end (_pin_management_button, false, false);
 		b->pack_start (_latency_button, false, false, 4);
 	}
 	else if (std::dynamic_pointer_cast<ARDOUR::RegionFxPlugin> (_pib)) {
 		b->pack_start (_tailtime_button, false, false, 4);
 	}
+}
+
+void
+PlugUIBase::km_undo ()
+{
+	if (_pi) { PublicEditor::instance ().undo (1); }
+}
+
+void
+PlugUIBase::km_redo ()
+{
+	if (_pi) { PublicEditor::instance ().redo (1); }
+}
+
+void
+PlugUIBase::km_history_changed ()
+{
+	_km_undo_button.set_sensitive (_pi && _pi->session ().undo_depth () > 0);
+	_km_redo_button.set_sensitive (_pi && _pi->session ().redo_depth () > 0);
+	set_tooltip (_km_undo_button, _pi ? string_compose (_("Undo the last session edit: %1"), _pi->session ().next_undo ()) : _("Undo the last session edit"));
+	set_tooltip (_km_redo_button, _pi ? string_compose (_("Redo the last session edit: %1"), _pi->session ().next_redo ()) : _("Redo the last session edit"));
 }
 
 void

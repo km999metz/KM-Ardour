@@ -378,6 +378,9 @@ public:
 
 	PBD::Signal<void(uint32_t)> StartTouch;
 	PBD::Signal<void(uint32_t)> EndTouch;
+	/* Opaque state changed in the plugin UI (VST3 setDirty / VST updateDisplay). */
+	PBD::Signal<void()> StateChangedExternally;
+	PBD::Signal<void(bool)> EditGroup;
 
 	PBD::Signal<void(RouteProcessorChange)> ProcessorChange;
 

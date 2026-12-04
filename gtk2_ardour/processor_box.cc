@@ -29,8 +29,11 @@
 #include "gtk2ardour-config.h"
 #endif
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <iterator>
+#include <map>
 #include <set>
 
 #include <sigc++/bind.h>
@@ -75,6 +78,7 @@
 #include "ardour/send.h"
 #include "ardour/session.h"
 #include "ardour/surround_send.h"
+#include "ardour/triggerbox.h"
 #include "ardour/types.h"
 #include "ardour/value_as_string.h"
 
@@ -88,6 +92,7 @@
 #include "gui_thread.h"
 #include "io_selector.h"
 #include "keyboard.h"
+#include "km_plugin_undo.h"
 #include "luainstance.h"
 #include "mixer_ui.h"
 #include "mixer_strip.h"
@@ -142,77 +147,128 @@ Gtkmm2ext::Bindings* ProcessorBox::bindings = 0;
 
 namespace {
 
-// A session-local command for ordinary effect inserts. Use the same XML
-// representation as session save/load, not a retained, disconnected processor.
-// Preserve the processor ID so earlier/later commands address the same insert.
+// Store only plugin objects and their chain positions. Unrelated processors are
+// retained as live objects; restoring history never applies a whole-route state.
 class KMPluginEdit : public PBD::Command
 {
 public:
-	KMPluginEdit (Session& session, std::shared_ptr<Route> route,
-	              std::shared_ptr<Processor> processor, bool adding)
-		: _session (session), _route (route), _id (processor->id()),
-		  _adding (adding), _index (-1)
-	{
-		capture (route, processor);
-	}
+	struct Snapshot {
+		std::map<PBD::ID, std::shared_ptr<XMLNode> > states;
+		std::vector<PBD::ID> order;
+	};
+	struct Edit {
+		std::weak_ptr<Route> route;
+		Snapshot before;
+		Snapshot after;
+		std::set<PBD::ID> affected;
+		std::vector<PBD::ID> after_order;
+	};
 
+	KMPluginEdit (Session& session, std::string const& name, bool reorder)
+		: PBD::Command (name), _session (session), _reorder (reorder), _at_after (true) {}
 	~KMPluginEdit () override { drop_references (); }
 
 	static bool supported (std::shared_ptr<Processor> const& p)
 	{
 		std::shared_ptr<PluginInsert> pi = std::dynamic_pointer_cast<PluginInsert> (p);
-		// Instrument replacement/fan-out and external sidechain routing are
-		// separate edits and intentionally outside this first implementation.
-		return pi && pi->plugin () && !pi->plugin ()->get_info ()->is_instrument ()
-			&& !pi->has_sidechain () && p->display_to_user ();
+		return pi && pi->plugin () && p->display_to_user () && !pi->is_channelstrip ()
+			&& !std::dynamic_pointer_cast<TriggerBox> (p);
 	}
 
-	bool captured () const { return bool (_state) && _index >= 0; }
-
-	void undo () override { apply (!_adding); }
-	void operator() () override { apply (_adding); }
-
-	XMLNode& get_state () const override
+	void add_route (std::shared_ptr<Route> const& route)
 	{
-		// Session history loader skips this marker. In-memory plugin state
-		// may refer to files that are not retained after reopening a session.
-		return *new XMLNode ("KMPluginEditSessionOnly");
+		for (auto const& e : _edits) {
+			if (e.route.lock () == route) {
+				return;
+			}
+		}
+		Edit e;
+		e.route = route;
+		e.before = capture (route);
+		_edits.push_back (std::move (e));
 	}
+
+	void set_after_order (std::shared_ptr<Route> const& route, Route::ProcessorList const& order)
+	{
+		for (auto& e : _edits) {
+			if (e.route.lock () == route) {
+				for (auto const& p : order) {
+					e.after_order.push_back (p->id ());
+				}
+			}
+		}
+	}
+
+	bool finish ()
+	{
+		bool changed = false;
+		for (auto& e : _edits) {
+			std::shared_ptr<Route> route = e.route.lock ();
+			if (!route) {
+				return false;
+			}
+			e.after = capture (route);
+			if (!e.after_order.empty ()) {
+				/* Clickless reorder may still be queued on the audio thread. */
+				e.after.order = e.after_order;
+			}
+			for (auto const& s : e.before.states) {
+				if (!e.after.states.count (s.first)) {
+					e.affected.insert (s.first);
+				}
+			}
+			for (auto const& s : e.after.states) {
+				if (!e.before.states.count (s.first)) {
+					e.affected.insert (s.first);
+				}
+			}
+			changed |= !e.affected.empty () || (_reorder && e.before.order != e.after.order);
+			/* Retain snapshots only for inserts created or removed by this edit.
+			 * Parameter changes to every other insert remain independent. */
+			for (auto i = e.before.states.begin (); i != e.before.states.end (); ) {
+				i = e.affected.count (i->first) ? std::next (i) : e.before.states.erase (i);
+			}
+			for (auto i = e.after.states.begin (); i != e.after.states.end (); ) {
+				i = e.affected.count (i->first) ? std::next (i) : e.after.states.erase (i);
+			}
+		}
+		return changed;
+	}
+
+	void undo () override { apply (false); }
+	void operator() () override { apply (true); }
+	XMLNode& get_state () const override { return *new XMLNode ("KMPluginEditSessionOnly"); }
 
 private:
 	Session& _session;
-	std::weak_ptr<Route> _route;
-	PBD::ID _id;
-	bool _adding;
-	int _index;
-	std::unique_ptr<XMLNode> _state;
+	std::vector<Edit> _edits;
+	bool _reorder;
+	bool _at_after;
 
-	void capture (std::shared_ptr<Route> const& route, std::shared_ptr<Processor> const& p)
+	static Snapshot capture (std::shared_ptr<Route> const& route)
 	{
-		int visible = 0;
-		int found = -1;
+		Snapshot s;
+		Route::ProcessorList processors;
 		route->foreach_processor ([&] (std::weak_ptr<Processor> wp) {
-			std::shared_ptr<Processor> q = wp.lock ();
-			if (!q || !q->display_to_user ()) {
-				return;
+			if (std::shared_ptr<Processor> p = wp.lock ()) {
+				if (p->display_to_user ()) {
+					processors.push_back (p);
+				}
 			}
-			if (q == p) {
-				found = visible;
-			}
-			++visible;
 		});
-		if (found < 0) {
-			return;
+		for (auto const& p : processors) {
+			s.order.push_back (p->id ());
+			if (supported (p)) {
+				KMPluginUndo::finish_pending (std::dynamic_pointer_cast<PluginInsert> (p));
+				s.states[p->id ()].reset (&route->plugin_state_for_history (p));
+			}
 		}
-		std::unique_ptr<XMLNode> state (&p->get_state ());
-		_state = std::move (state);
-		_index = found;
+		return s;
 	}
 
-	void apply (bool add)
+	void apply (bool after)
 	{
-		std::shared_ptr<Route> route = _route.lock ();
-		if (!route || _session.route_by_id (route->id ()) != route) {
+		if (_at_after == after) {
 			return;
 		}
 		if (!_session.engine ().running () || _session.actively_recording ()) {
@@ -220,38 +276,84 @@ private:
 			return;
 		}
 		try {
-			std::shared_ptr<Processor> current = route->processor_by_id (_id);
-			if (add) {
-				if (current || !captured ()) {
+			std::vector<Route::PluginHistoryState> changes;
+			std::vector<std::map<PBD::ID, std::shared_ptr<XMLNode> > > latest;
+			for (auto& e : _edits) {
+				std::shared_ptr<Route> route = e.route.lock ();
+				if (!route || _session.route_by_id (route->id ()) != route) {
 					return;
 				}
-				std::shared_ptr<PluginInsert> pi (new PluginInsert (_session, *route));
-				pi->set_owner (route.get ());
-				if (pi->set_state (*_state, Stateful::current_state_version) != 0
-				    || pi->id () != _id
-				    || !supported (pi)) {
-					PBD::warning << _("Could not restore the plugin from undo history.") << endmsg;
-					return;
+				Snapshot const& source = after ? e.before : e.after;
+				Snapshot const& target = after ? e.after : e.before;
+				Route::PluginHistoryState change;
+				change.route = route;
+				std::map<PBD::ID, std::shared_ptr<Processor> > available;
+				route->foreach_processor ([&] (std::weak_ptr<Processor> wp) {
+					if (std::shared_ptr<Processor> p = wp.lock ()) {
+						if (p->display_to_user ()) {
+							available[p->id ()] = p;
+							change.processors.push_back (p);
+						}
+					}
+				});
+				std::map<PBD::ID, std::shared_ptr<XMLNode> > current_states;
+				for (auto const& id : e.affected) {
+					auto current = available.find (id);
+					if (source.states.count (id) != (current != available.end ())) {
+						PBD::warning << _("The plugin chain changed outside undo history; the plugin edit was not restored.") << endmsg;
+						return;
+					}
+					if (current != available.end ()) {
+						/* Capture the latest settings before removing an insert so
+						 * redo retains edits, presets, automation and bypass. */
+						current_states[id].reset (&route->plugin_state_for_history (current->second));
+						change.processors.remove (current->second);
+						available.erase (current);
+					}
+					auto saved = target.states.find (id);
+					if (saved != target.states.end ()) {
+						std::shared_ptr<PluginInsert> pi (new PluginInsert (_session, *route));
+						pi->set_owner (route.get ());
+						if (pi->set_state (*saved->second, Stateful::current_state_version) != 0
+						    || pi->id () != id || !supported (pi)) {
+							PBD::warning << _("Could not restore the plugin from undo history; the current chains were left unchanged.") << endmsg;
+							return;
+						}
+						available[id] = pi;
+						change.processors.push_back (pi);
+					}
 				}
-				// add_processors retains the active/bypassed state from XML.
-				Route::ProcessorList processors;
-				processors.push_back (pi);
-				if (route->add_processors (processors, route->before_processor_for_index (_index)) != 0) {
-					PBD::warning << _("Could not restore the plugin at its original position.") << endmsg;
-					return;
+				/* Sort the known slots into their saved order. Processors added
+				 * outside this history keep their relative position and identity. */
+				Route::ProcessorList known;
+				std::set<PBD::ID> known_ids;
+				for (auto const& id : target.order) {
+					auto p = available.find (id);
+					if (p != available.end ()) {
+						known.push_back (p->second);
+						known_ids.insert (id);
+					}
 				}
-			} else {
-				if (!current || !supported (current)) {
-					return;
+				auto next = known.begin ();
+				for (auto& p : change.processors) {
+					if (known_ids.count (p->id ())) {
+						p = *next++;
+					}
 				}
-				// Keep the latest settings for redo, including edits made
-				// after insertion. Other plugins are never restored or reset.
-				capture (route, current);
-				if (route->remove_processor (current) != 0) {
-					PBD::warning << _("Could not remove the plugin during undo or redo.") << endmsg;
-					return;
+				changes.push_back (std::move (change));
+				latest.push_back (std::move (current_states));
+			}
+			if (Route::apply_plugin_history (changes) != 0) {
+				PBD::warning << _("The plugin configuration could not be restored; the current chains were left unchanged.") << endmsg;
+				return;
+			}
+			for (size_t n = 0; n < _edits.size (); ++n) {
+				Snapshot& source = after ? _edits[n].before : _edits[n].after;
+				for (auto const& s : latest[n]) {
+					source.states[s.first] = s.second;
 				}
 			}
+			_at_after = after;
 			_session.set_dirty ();
 		} catch (...) {
 			PBD::warning << _("Plugin undo or redo failed.") << endmsg;
@@ -259,55 +361,74 @@ private:
 	}
 };
 
-static std::unique_ptr<KMPluginEdit>
-km_capture_plugin_edit (Session* session, std::shared_ptr<Route> const& route,
-                        std::shared_ptr<Processor> const& processor, bool adding)
+// One user gesture is one transaction, even when it affects several plugins or
+// replaces an instrument. Capturing the result also handles a partial add where
+// a later plugin in the selector is incompatible.
+class KMPluginEditScope
 {
-	if (!session || !route || !processor || !KMPluginEdit::supported (processor)) {
-		return {};
-	}
-	try {
-		std::unique_ptr<KMPluginEdit> command (new KMPluginEdit (*session, route, processor, adding));
-		if (command->captured ()) {
-			return command;
+public:
+	KMPluginEditScope (Session* session, std::shared_ptr<Route> const& route,
+	                   std::string const& name, bool reorder = false)
+		: _session (session)
+	{
+		if (!_session || !route) {
+			return;
 		}
-	} catch (...) {
-		PBD::warning << _("Could not capture plugin settings for undo.") << endmsg;
+		try {
+			_command.reset (new KMPluginEdit (*session, name, reorder));
+			_command->add_route (route);
+		} catch (...) {
+			_command.reset ();
+			PBD::warning << _("Could not capture plugin settings for undo.") << endmsg;
+		}
 	}
-	return {};
-}
-
-static void
-km_commit_plugin_edit (Session* session, std::unique_ptr<KMPluginEdit> command,
-                       std::string const& name)
-{
-	if (command) {
-		session->begin_reversible_command (name);
-		session->commit_reversible_command (command.release ());
-		session->set_dirty ();
+	~KMPluginEditScope ()
+	{
+		try {
+			if (_command && _command->finish ()) {
+				_session->begin_reversible_command (_command->name ());
+				_session->commit_reversible_command (_command.release ());
+				_session->set_dirty ();
+			}
+		} catch (...) {
+			PBD::warning << _("Could not record the plugin edit in undo history.") << endmsg;
+		}
 	}
-}
-
-static void
-km_record_added_plugin (Session* session, std::shared_ptr<Route> const& route,
-                        std::shared_ptr<Processor> const& processor)
-{
-	km_commit_plugin_edit (session, km_capture_plugin_edit (session, route, processor, true),
-	                       string_compose (_("Add %1 to %2"), processor->display_name (), route->name ()));
-}
+	void add_route (std::shared_ptr<Route> const& route)
+	{
+		if (_command) {
+			_command->add_route (route);
+		}
+	}
+	void set_after_order (std::shared_ptr<Route> const& route, Route::ProcessorList const& order)
+	{
+		if (_command) {
+			_command->set_after_order (route, order);
+		}
+	}
+private:
+	Session* _session;
+	std::unique_ptr<KMPluginEdit> _command;
+};
 
 static int
-km_remove_plugin_with_undo (Session* session, std::shared_ptr<Route> const& route,
-                            std::shared_ptr<Processor> const& processor)
+km_remove_processors (std::shared_ptr<Route> const& route, Route::ProcessorList const& remove)
 {
-	std::unique_ptr<KMPluginEdit> command = km_capture_plugin_edit (session, route, processor, false);
-	const std::string name = string_compose (_("Delete %1 from %2"), processor->display_name (), route->name ());
-	const PBD::ID id = processor->id ();
-	const int rv = route->remove_processor (processor);
-	if (rv == 0 && !route->processor_by_id (id)) {
-		km_commit_plugin_edit (session, std::move (command), name);
+	if (remove.empty ()) {
+		return 0;
 	}
-	return rv;
+	if (!std::all_of (remove.begin (), remove.end (), KMPluginEdit::supported)) {
+		return route->remove_processors (remove);
+	}
+	Route::PluginHistoryState state;
+	state.route = route;
+	route->foreach_processor ([&] (std::weak_ptr<Processor> wp) {
+		auto p = wp.lock ();
+		if (p && p->display_to_user () && std::find (remove.begin (), remove.end (), p) == remove.end ()) {
+			state.processors.push_back (p);
+		}
+	});
+	return Route::apply_plugin_history ({ state });
 }
 } // namespace
 
@@ -339,6 +460,7 @@ ProcessorEntry::ProcessorEntry (ProcessorBox* parent, std::shared_ptr<Processor>
 	, _unknown_processor(false)
 	, _ignore_preset_select(false)
 	, _processor (p)
+	, _km_plugin_undo (KMPluginUndo::watch (std::dynamic_pointer_cast<PluginInsert> (p)))
 	, _width (w)
 	, input_icon(true)
 	, output_icon(false)
@@ -2352,6 +2474,7 @@ ProcessorBox::plugin_drop (Gtk::SelectionData const &data, ProcessorEntry* posit
 		return;
 	}
 
+	KMPluginEditScope edit (_session, _route, string_compose (_("Add plugins to %1"), _route->name ()));
 	Route::ProcessorStreams err;
 	if (_route->add_processors (pl, p, &err)) {
 		string msg = _(
@@ -2360,10 +2483,6 @@ the I/O configuration of the plugins could\n\
 not match the configuration of this track.");
 		MessageDialog am (msg);
 		am.run ();
-	} else {
-		for (auto const& processor : pl) {
-			km_record_added_plugin (_session, _route, processor);
-		}
 	}
 }
 
@@ -2393,6 +2512,7 @@ ProcessorBox::object_drop (DnDVBox<ProcessorEntry>* source, ProcessorEntry* posi
 		assert (otherproc && proc && pi && opi);
 
 		PBD::ID id = pi->id();
+		KMPluginUndo::begin_state (pi, _("Copy plugin settings"));
 		XMLNode& state = otherproc->get_state ();
 		/* strip side-chain state (processor inside processor must be a side-chain)
 		 * otherwise we'll end up with duplicate ports-names.
@@ -2421,10 +2541,18 @@ ProcessorBox::object_drop (DnDVBox<ProcessorEntry>* source, ProcessorEntry* posi
 		proc->set_state (state, Stateful::current_state_version);
 		/* but retain the processor's ID (LV2 state save) */
 		std::dynamic_pointer_cast<PluginInsert>(proc)->update_id (id);
+		delete &state;
+		KMPluginUndo::end_state (pi);
 		return;
 	}
 
 	std::shared_ptr<Processor> p = find_drop_position (position);
+	const bool moving = context->get_suggested_action () == Gdk::ACTION_MOVE;
+	ProcessorBox* other = source ? reinterpret_cast<ProcessorBox*> (source->get_data ("processorbox")) : nullptr;
+	KMPluginEditScope edit (_session, _route, moving ? _("Move plugins") : _("Copy plugins"));
+	if (moving && other) {
+		edit.add_route (other->_route);
+	}
 
 	list<ProcessorEntry*> children = source->selection (true);
 	list<std::shared_ptr<Processor> > procs;
@@ -2440,11 +2568,14 @@ ProcessorBox::object_drop (DnDVBox<ProcessorEntry>* source, ProcessorEntry* posi
 		}
 	}
 
+	list<std::shared_ptr<Processor> > copied;
 	for (list<std::shared_ptr<Processor> >::const_iterator i = procs.begin(); i != procs.end(); ++i) {
 		XMLNode& state = (*i)->get_state ();
 		XMLNodeList nlist;
 		nlist.push_back (&state);
-		paste_processor_state (nlist, p, context->get_suggested_action () != Gdk::ACTION_MOVE);
+		if (paste_processor_state (nlist, p, false)) {
+			copied.push_back (*i);
+		}
 		delete &state;
 	}
 
@@ -2452,11 +2583,9 @@ ProcessorBox::object_drop (DnDVBox<ProcessorEntry>* source, ProcessorEntry* posi
 	   ourselves.
 	*/
 
-	if ((context->get_suggested_action() == Gdk::ACTION_MOVE) && source) {
-		ProcessorBox* other = reinterpret_cast<ProcessorBox*> (source->get_data ("processorbox"));
-		if (other) {
-			other->delete_dragged_processors (procs);
-		}
+	if (moving && other && !copied.empty () && !other->delete_dragged_processors (copied)) {
+		MessageDialog am (_("The original plugins could not be removed. They were copied instead."));
+		am.run ();
 	}
 }
 
@@ -3018,6 +3147,7 @@ ProcessorBox::choose_plugin ()
 bool
 ProcessorBox::use_plugins (const SelectedPlugins& plugins)
 {
+	KMPluginEditScope edit (_session, _route, string_compose (_("Add plugins to %1"), _route->name ()));
 	for (SelectedPlugins::const_iterator p = plugins.begin(); p != plugins.end(); ++p) {
 
 		std::shared_ptr<Processor> processor (new PluginInsert (*_session, *_route, *p));
@@ -3025,10 +3155,6 @@ ProcessorBox::use_plugins (const SelectedPlugins& plugins)
 		Route::ProcessorStreams err_streams;
 
 		int rv =_route->add_processor_by_index (processor, _placement, &err_streams, Config->get_new_plugins_active ());
-		if (rv == 0) {
-			km_record_added_plugin (_session, _route, processor);
-		}
-
 		if (rv == -1) {
 			MessageDialog am (_("Cannot add plugin while recording"));
 			am.run ();
@@ -3585,6 +3711,7 @@ ProcessorBox::setup_entry_positions ()
 void
 ProcessorBox::compute_processor_sort_keys ()
 {
+	KMPluginEditScope edit (_session, _route, string_compose (_("Reorder plugins on %1"), _route->name ()), true);
 	list<ProcessorEntry*> children = processor_display.children ();
 	Route::ProcessorList our_processors;
 
@@ -3601,6 +3728,8 @@ ProcessorBox::compute_processor_sort_keys ()
 		   when the drag is torn down after this handler function is finished.
 		*/
 		Glib::signal_idle().connect_once (sigc::mem_fun (*this, &ProcessorBox::report_failed_reorder));
+	} else {
+		edit.set_after_order (_route, our_processors);
 	}
 }
 
@@ -3713,6 +3842,7 @@ ProcessorBox::cut_processors (const ProcSelection& to_be_removed)
 	if (to_be_removed.empty()) {
 		return;
 	}
+	KMPluginEditScope edit (_session, _route, string_compose (_("Cut plugins from %1"), _route->name ()));
 
 	XMLNode* node = new XMLNode (X_("cut"));
 	Route::ProcessorList to_cut;
@@ -3736,7 +3866,7 @@ ProcessorBox::cut_processors (const ProcSelection& to_be_removed)
 		}
 	}
 
-	if (_route->remove_processors (to_cut) != 0) {
+	if (km_remove_processors (_route, to_cut) != 0) {
 		delete node;
 		no_processor_redisplay = false;
 		return;
@@ -3775,6 +3905,7 @@ ProcessorBox::delete_processors (const ProcSelection& targets)
 	if (targets.empty()) {
 		return;
 	}
+	KMPluginEditScope edit (_session, _route, string_compose (_("Delete plugins from %1"), _route->name ()));
 
 	no_processor_redisplay = true;
 
@@ -3786,14 +3917,15 @@ ProcessorBox::delete_processors (const ProcSelection& targets)
 			w->hide ();
 		}
 
-		km_remove_plugin_with_undo (_session, _route, *i);
 	}
+	Route::ProcessorList remove (targets.begin (), targets.end ());
+	km_remove_processors (_route, remove);
 
 	no_processor_redisplay = false;
 	redisplay_processors ();
 }
 
-void
+bool
 ProcessorBox::delete_dragged_processors (const list<std::shared_ptr<Processor> >& procs)
 {
 	list<std::shared_ptr<Processor> >::const_iterator x;
@@ -3807,11 +3939,12 @@ ProcessorBox::delete_dragged_processors (const list<std::shared_ptr<Processor> >
 			w->hide ();
 		}
 
-		_route->remove_processor(*x);
 	}
+	const bool removed = km_remove_processors (_route, procs) == 0;
 
 	no_processor_redisplay = false;
 	redisplay_processors ();
+	return removed;
 }
 
 gint
@@ -3822,11 +3955,12 @@ ProcessorBox::idle_delete_processor (std::weak_ptr<Processor> weak_processor)
 	if (!processor) {
 		return false;
 	}
+	KMPluginEditScope edit (_session, _route, string_compose (_("Delete %1 from %2"), processor->display_name (), _route->name ()));
 
 	/* NOT copied to _mixer.selection() */
 
 	no_processor_redisplay = true;
-	km_remove_plugin_with_undo (_session, _route, processor);
+	km_remove_processors (_route, { processor });
 	no_processor_redisplay = false;
 	redisplay_processors ();
 
@@ -3914,14 +4048,15 @@ ProcessorBox::paste_processors (std::shared_ptr<Processor> before)
 	paste_processor_state (_p_selection.processors.get_node().children(), before);
 }
 
-void
+bool
 ProcessorBox::paste_processor_state (const XMLNodeList& nlist, std::shared_ptr<Processor> p, bool record_undo)
 {
+	KMPluginEditScope edit (record_undo ? _session : nullptr, _route, string_compose (_("Paste plugins into %1"), _route->name ()));
 	XMLNodeConstIterator niter;
 	list<std::shared_ptr<Processor> > copies;
 
 	if (nlist.empty()) {
-		return;
+		return false;
 	}
 
 	for (niter = nlist.begin(); niter != nlist.end(); ++niter) {
@@ -3964,7 +4099,7 @@ ProcessorBox::paste_processor_state (const XMLNodeList& nlist, std::shared_ptr<P
 				PBD::Stateful::ForceIDRegeneration force_ids;
 				if (s->set_state (n, Stateful::current_state_version)) {
 					delete s;
-					return;
+					return false;
 				}
 
 				std::shared_ptr<Route> target = s->target_route();
@@ -3987,7 +4122,7 @@ ProcessorBox::paste_processor_state (const XMLNodeList& nlist, std::shared_ptr<P
 
 				if (s->set_state (n, Stateful::current_state_version)) {
 					delete s;
-					return;
+					return false;
 				}
 
 				p.reset (s);
@@ -4001,7 +4136,7 @@ ProcessorBox::paste_processor_state (const XMLNodeList& nlist, std::shared_ptr<P
 
 				if (r->set_state (n, Stateful::current_state_version)) {
 					delete r;
-					return;
+					return false;
 				}
 
 				p.reset (r);
@@ -4014,7 +4149,7 @@ ProcessorBox::paste_processor_state (const XMLNodeList& nlist, std::shared_ptr<P
 				IOProcessor::prepare_for_reset (n, pi->name());
 
 				if (pi->set_state (n, Stateful::current_state_version)) {
-					return;
+					return false;
 				}
 
 				p.reset (pi);
@@ -4058,7 +4193,9 @@ ProcessorBox::paste_processor_state (const XMLNodeList& nlist, std::shared_ptr<P
 
 				/* Controllable and automation IDs should not be copied */
 				PBD::Stateful::ForceIDRegeneration force_ids;
-				p->set_state (state, Stateful::current_state_version);
+				if (p->set_state (state, Stateful::current_state_version) != 0) {
+					return false;
+				}
 				/* but retain the processor's ID (LV2 state save) */
 				std::dynamic_pointer_cast<PluginInsert>(p)->update_id (id);
 			}
@@ -4072,7 +4209,7 @@ ProcessorBox::paste_processor_state (const XMLNodeList& nlist, std::shared_ptr<P
 	}
 
 	if (copies.empty()) {
-		return;
+		return false;
 	}
 
 	if (_route->add_processors (copies, p)) {
@@ -4083,11 +4220,9 @@ probably because the I/O configuration of the plugins\n\
 could not match the configuration of this track.");
 		MessageDialog am (msg);
 		am.run ();
-	} else if (record_undo) {
-		for (auto const& processor : copies) {
-			km_record_added_plugin (_session, _route, processor);
-		}
+		return false;
 	}
+	return true;
 }
 
 void
@@ -4143,7 +4278,7 @@ ProcessorBox::clear_processors ()
 	vector<string> choices;
 
 	prompt = string_compose (_("Do you really want to remove all processors from %1?\n"
-				   "(this cannot be undone)"), _route->name());
+				   "Plugin removals can be undone. Sends and other routing processors cannot."), _route->name());
 
 	choices.push_back (_("Cancel"));
 	choices.push_back (_("Yes, remove them all"));
@@ -4151,6 +4286,7 @@ ProcessorBox::clear_processors ()
 	ArdourWidgets::Choice prompter (_("Remove processors"), prompt, choices);
 
 	if (prompter.run () == 1) {
+		KMPluginEditScope edit (_session, _route, string_compose (_("Remove plugins from %1"), _route->name ()));
 		_route->clear_processors (PreFader);
 		_route->clear_processors (PostFader);
 	}
@@ -4164,10 +4300,10 @@ ProcessorBox::clear_processors (Placement p)
 
 	if (p == PreFader) {
 		prompt = string_compose (_("Do you really want to remove all pre-fader processors from %1?\n"
-					   "(this cannot be undone)"), _route->name());
+					   "Plugin removals can be undone. Sends and other routing processors cannot."), _route->name());
 	} else {
 		prompt = string_compose (_("Do you really want to remove all post-fader processors from %1?\n"
-					   "(this cannot be undone)"), _route->name());
+					   "Plugin removals can be undone. Sends and other routing processors cannot."), _route->name());
 	}
 
 	choices.push_back (_("Cancel"));
@@ -4176,6 +4312,7 @@ ProcessorBox::clear_processors (Placement p)
 	ArdourWidgets::Choice prompter (_("Remove processors"), prompt, choices);
 
 	if (prompter.run () == 1) {
+		KMPluginEditScope edit (_session, _route, string_compose (_("Remove plugins from %1"), _route->name ()));
 		_route->clear_processors (p);
 	}
 }

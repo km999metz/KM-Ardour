@@ -66,6 +66,13 @@ typedef enum
 
 NSWindow *gdk_quartz_window_get_nswindow                        (GdkWindow      *window);
 NSView   *gdk_quartz_window_get_nsview                          (GdkWindow      *window);
+/* Opt-in magnification delivery for one native window. The callback receives
+ * the NSEvent as an opaque pointer and returns TRUE only when it handled it.
+ * Clear the callback before releasing its user_data. No global event filter. */
+typedef gboolean (*GdkQuartzMagnifyFunc) (GdkWindow *, gpointer, gpointer);
+void      gdk_quartz_window_set_magnify_callback                (GdkWindow      *window,
+                                                               GdkQuartzMagnifyFunc callback,
+                                                               gpointer        user_data);
 NSImage  *gdk_quartz_pixbuf_to_ns_image_libgtk_only             (GdkPixbuf      *pixbuf);
 id        gdk_quartz_drag_context_get_dragging_info_libgtk_only (GdkDragContext *context);
 NSEvent  *gdk_quartz_event_get_nsevent                          (GdkEvent       *event);

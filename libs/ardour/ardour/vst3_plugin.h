@@ -172,7 +172,9 @@ public:
 	bool& component_is_synced () { return _restart_component_is_synced; }
 
 
-	enum ParameterChange { BeginGesture,
+	enum ParameterChange { BeginGroup,
+	                       EndGroup,
+	                       BeginGesture,
 	                       EndGesture,
 	                       ValueChange,
 	                       InternalChange,

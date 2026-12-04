@@ -85,6 +85,7 @@ class PluginEqGui;
 class PluginLoadStatsGui;
 class PluginPresetsUI;
 class VSTPluginUI;
+class KMPluginUndo;
 
 class PlugUIBase : public virtual sigc::trackable, public PBD::ScopedConnectionList
 {
@@ -123,6 +124,7 @@ protected:
 	std::shared_ptr<ARDOUR::PlugInsertBase> _pib;
 	std::shared_ptr<ARDOUR::PluginInsert> _pi;
 	std::shared_ptr<ARDOUR::Plugin> plugin;
+	std::shared_ptr<KMPluginUndo> _km_plugin_undo;
 
 	void add_common_widgets (Gtk::HBox*, bool with_focus = true);
 
@@ -142,6 +144,11 @@ protected:
 	ArdourWidgets::ArdourButton _preset_browser_button;
 	/** a button to delete the reset the plugin params */
 	ArdourWidgets::ArdourButton _reset_button;
+	ArdourWidgets::ArdourButton _km_undo_button;
+	ArdourWidgets::ArdourButton _km_redo_button;
+	void km_undo ();
+	void km_redo ();
+	void km_history_changed ();
 	/** a button to bypass the plugin */
 	ArdourWidgets::ArdourButton _bypass_button;
 	/** and self-explaining button :) */

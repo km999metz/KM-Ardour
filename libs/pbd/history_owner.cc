@@ -8,6 +8,7 @@
 #include "pbd/history_owner.h"
 #include "pbd/stateful_diff_command.h"
 #include "pbd/undo.h"
+#include "pbd/unwind.h"
 
 using namespace std;
 using namespace PBD;
@@ -15,6 +16,7 @@ using namespace PBD;
 HistoryOwner::HistoryOwner (std::string const & str)
 	: _name (str)
 	, _current_trans (nullptr)
+	, _notifying_before_command (false)
 {
 }
 
@@ -67,6 +69,10 @@ HistoryOwner::begin_reversible_command (const string& name)
 void
 HistoryOwner::begin_reversible_command (GQuark q)
 {
+	if (!_current_trans && !_notifying_before_command) {
+		PBD::Unwinder<bool> guard (_notifying_before_command, true);
+		BeforeCommand ();
+	}
 	if (_current_trans) {
 #ifndef NDEBUG
 		cerr << "An UNDO transaction was started while a prior command was underway. Aborting command (" << g_quark_to_string (q) << ") and prior (" << _current_trans->name() << ")" << "\n";

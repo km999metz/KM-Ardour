@@ -19,6 +19,7 @@
 #include "ardour/plug_insert_base.h"
 #include "ardour/ardour.h"
 #include "ardour/automation_control.h"
+#include "ardour/audioengine.h"
 #include "ardour/ladspa_plugin.h"
 #include "ardour/luaproc.h"
 #include "ardour/lv2_plugin.h"
@@ -47,6 +48,22 @@
 
 using namespace PBD;
 using namespace ARDOUR;
+
+void
+PlugInsertBase::km_begin_state_edit (std::string const& name)
+{
+	if (_km_undo_suppressed.fetch_add (1) == 0) {
+		KMStateEditBegin (name);
+	}
+}
+
+void
+PlugInsertBase::km_end_state_edit ()
+{
+	if (_km_undo_suppressed.fetch_sub (1) == 1) {
+		KMStateEditEnd ();
+	}
+}
 
 bool
 PlugInsertBase::parse_plugin_type (XMLNode const& node, PluginType& type, std::string& id) const
@@ -295,11 +312,25 @@ PlugInsertBase::PluginControl::PluginControl (Session&                        s,
                                               std::shared_ptr<AutomationList> list)
 	: AutomationControl (s, param, desc, list, p->describe_parameter (param))
 	, _pib (p)
+	, _km_touching (false)
 {
+	UserTouch.connect_same_thread (_km_touch_connection, std::bind (&PluginControl::km_touch_changed, this, std::placeholders::_1));
 	if (alist ()) {
 		if (desc.toggled) {
 			list->set_interpolation (Evoral::ControlList::Discrete);
 		}
+	}
+}
+
+void
+PlugInsertBase::PluginControl::km_touch_changed (bool touching)
+{
+	if (_km_touching.exchange (touching) == touching) {
+		return;
+	}
+	if (!_pib->km_undo_suppressed () && automation_state () == Off
+	    && !AudioEngine::instance ()->in_process_thread ()) {
+		_pib->KMParameterTouch (parameter (), touching);
 	}
 }
 
@@ -308,17 +339,31 @@ PlugInsertBase::PluginControl::PluginControl (Session&                        s,
 void
 PlugInsertBase::PluginControl::actually_set_value (double user_val, PBD::Controllable::GroupControlDisposition group_override)
 {
+	const bool undoable = !_pib->km_undo_suppressed () && automation_state () == Off
+	                      && !AudioEngine::instance ()->in_process_thread ();
+	const double before = undoable ? get_value () : 0;
 	for (uint32_t i = 0; i < _pib->get_count (); ++i) {
 		_pib->plugin (i)->set_parameter (parameter ().id (), user_val, 0);
 	}
 
 	AutomationControl::actually_set_value (user_val, group_override);
+	if (undoable) {
+		const double after = get_value ();
+		if (before != after) {
+			_pib->KMParameterEdited (parameter (), before, after, _km_touching.load ());
+		}
+	}
 }
 
 void
 PlugInsertBase::PluginControl::catch_up_with_external_value (double user_val)
 {
+	const double before = Control::get_double ();
 	AutomationControl::actually_set_value (user_val, Controllable::NoGroup);
+	if (!_pib->km_undo_suppressed () && automation_state () == Off
+	    && !AudioEngine::instance ()->in_process_thread () && before != user_val) {
+		_pib->KMParameterEdited (parameter (), before, user_val, _km_touching.load ());
+	}
 }
 
 XMLNode&
@@ -376,6 +421,9 @@ PlugInsertBase::PluginPropertyControl::PluginPropertyControl (Session&          
 void
 PlugInsertBase::PluginPropertyControl::actually_set_value (double user_val, Controllable::GroupControlDisposition gcd)
 {
+	const bool undoable = !_pib->km_undo_suppressed () && automation_state () == Off
+	                      && !AudioEngine::instance ()->in_process_thread ();
+	const double before = _value.to_double ();
 	/* Old numeric set_value(), coerce to appropriate datatype if possible.
 	 * This is lossy, but better than nothing until Ardour's automation system
 	 * can handle various datatypes all the way down.
@@ -393,6 +441,9 @@ PlugInsertBase::PluginPropertyControl::actually_set_value (double user_val, Cont
 	_value = value;
 
 	AutomationControl::actually_set_value (user_val, gcd);
+	if (undoable && before != _value.to_double ()) {
+		_pib->KMParameterEdited (parameter (), before, _value.to_double (), touching ());
+	}
 }
 
 void

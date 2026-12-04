@@ -1161,6 +1161,7 @@ public:
 	 * @param n Number of transactions to undo.
 	 */
 	void redo (uint32_t n);
+	PBD::Signal<void()> BeforeUndoRedo;
 
 	PBD::UndoHistory& history() { return _history; }
 

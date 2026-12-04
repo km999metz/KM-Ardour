@@ -25,6 +25,30 @@
 #include "gdkprivate-quartz.h"
 #include "gdkquartz.h"
 
+#define KM_MAGNIFY_HANDLER "km-window-magnify-handler"
+
+typedef struct
+{
+  GdkQuartzMagnifyFunc callback;
+  gpointer user_data;
+} KMMagnifyHandler;
+
+void
+gdk_quartz_window_set_magnify_callback (GdkWindow *window,
+                                      GdkQuartzMagnifyFunc callback,
+                                      gpointer user_data)
+{
+  KMMagnifyHandler *handler = NULL;
+  g_return_if_fail (GDK_IS_WINDOW (window));
+  if (callback)
+    {
+      handler = g_new (KMMagnifyHandler, 1);
+      handler->callback = callback;
+      handler->user_data = user_data;
+    }
+  g_object_set_data_full (G_OBJECT (window), KM_MAGNIFY_HANDLER, handler, g_free);
+}
+
 @implementation GdkQuartzView
 
 static int  showInvalidation = 0;
@@ -71,6 +95,21 @@ static bool fullDrawNextTime = FALSE;
 
 -(void)flagsChanged: (NSEvent *) theEvent
 {
+}
+
+-(void)magnifyWithEvent: (NSEvent *)event
+{
+  KMMagnifyHandler *handler = gdk_window ?
+    g_object_get_data (G_OBJECT (gdk_window), KM_MAGNIFY_HANDLER) : NULL;
+  if (handler)
+    {
+      /* The callback may clear its registration, so do not read handler
+       * again after calling it. */
+      GdkQuartzMagnifyFunc callback = handler->callback;
+      gpointer user_data = handler->user_data;
+      if (callback (gdk_window, event, user_data)) return;
+    }
+  [super magnifyWithEvent:event];
 }
 
 -(NSUInteger)characterIndexForPoint: (NSPoint)aPoint

@@ -1270,6 +1270,166 @@ Route::add_processors (const ProcessorList& others, std::shared_ptr<Processor> b
 	return 0;
 }
 
+XMLNode&
+Route::plugin_state_for_history (std::shared_ptr<Processor> const& processor) const
+{
+	/* Called on the UI thread, before a structural edit. Protect native
+	 * plugin get-state callbacks from simultaneous DSP and undo feedback. */
+	std::shared_ptr<PluginInsert> pi = std::dynamic_pointer_cast<PluginInsert> (processor);
+	struct UndoGuard {
+		explicit UndoGuard (std::shared_ptr<PluginInsert> p) : plugin (p) { if (plugin) { plugin->km_suspend_undo (); } }
+		~UndoGuard () { if (plugin) { plugin->km_resume_undo (); } }
+		std::shared_ptr<PluginInsert> plugin;
+	} guard (pi);
+	PBD::Mutex::Lock lx (AudioEngine::instance ()->process_lock ());
+	XMLNode& state = processor->get_state ();
+	/* The track FX button is a temporary audition. History, like session
+	 * saving, retains the underlying activation state. */
+	PBD::Mutex::Lock lm (_fx_bypass_lock);
+	auto i = _fx_bypass_states.find (processor);
+	if (_fx_bypassed && i != _fx_bypass_states.end ()) {
+		state.set_property ("active", i->second);
+	}
+	return state;
+}
+
+int
+Route::apply_plugin_history (const std::vector<PluginHistoryState>& changes)
+{
+	if (changes.empty ()) {
+		return 0;
+	}
+	if (!AudioEngine::instance ()->running ()) {
+		return -1;
+	}
+	struct Change {
+		std::shared_ptr<Route> route;
+		ProcessorList order;
+		ProcessorList added;
+		ProcessorList removed;
+		std::unique_ptr<ProcessorState> before;
+	};
+	std::vector<Change> work;
+	std::set<Route*> routes;
+
+	/* Validate the entire request before modifying any route. In particular,
+	 * history cannot remove or recreate faders, sends, or internal processors. */
+	for (auto const& change : changes) {
+		std::shared_ptr<Route> r = change.route;
+		if (!r || !routes.insert (r.get ()).second || r->_session.actively_recording ()
+		    || r->_session.route_by_id (r->id ()) != r) {
+			return -1;
+		}
+		Change w;
+		w.route = r;
+		w.order = change.processors;
+		std::set<Processor*> seen;
+		PBD::RWLock::ReaderLock lm (r->_processor_lock);
+		for (auto const& p : w.order) {
+			if (!p || !p->display_to_user () || !seen.insert (p.get ()).second) {
+				return -1;
+			}
+			if (std::find (r->_processors.begin (), r->_processors.end (), p) == r->_processors.end ()) {
+				std::shared_ptr<PluginInsert> pi = std::dynamic_pointer_cast<PluginInsert> (p);
+				if (!pi || !pi->plugin () || pi->is_channelstrip () || std::dynamic_pointer_cast<TriggerBox> (p) || r->is_internal_processor (p)
+				    || (p->owner () && p->owner () != r.get ())) {
+					return -1;
+				}
+				w.added.push_back (p);
+			}
+		}
+		for (auto const& p : r->_processors) {
+			if (!p->display_to_user () || seen.count (p.get ())) {
+				continue;
+			}
+			std::shared_ptr<PluginInsert> pi = std::dynamic_pointer_cast<PluginInsert> (p);
+			if (!pi || pi->is_channelstrip () || r->is_internal_processor (p)) {
+				return -1;
+			}
+			w.removed.push_back (p);
+		}
+		work.push_back (std::move (w));
+	}
+
+	{
+		/* One process lock makes multi-track moves atomic to the audio thread.
+		 * Take route locks one at a time; configuration may inspect other routes. */
+		PBD::Mutex::Lock lx (AudioEngine::instance ()->process_lock ());
+		bool failed = false;
+		try {
+			for (auto& w : work) {
+				Route& r = *w.route;
+				if (r._pending_process_reorder.load () || r._pending_listen_change.load ()) {
+					r.apply_processor_changes_rt ();
+				}
+				PBD::RWLock::WriterLock lm (r._processor_lock);
+				w.before.reset (new ProcessorState (&r));
+				for (auto const& p : w.removed) {
+					r._processors.remove (p);
+				}
+				for (auto const& p : w.added) {
+					p->set_owner (&r);
+					std::dynamic_pointer_cast<PluginInsert> (p)->set_strict_io (r._strict_io);
+				}
+				r.apply_processor_order (w.order);
+				if (r.configure_processors_unlocked (nullptr, &lm)) {
+					failed = true;
+					break;
+				}
+			}
+		} catch (...) {
+			failed = true;
+		}
+		if (failed) {
+			/* None of the removed objects has been disconnected or had its
+			 * references dropped, so a failed configuration is reversible. */
+			for (auto& w : work) {
+				if (w.before) {
+					PBD::RWLock::WriterLock lm (w.route->_processor_lock);
+					w.before->restore ();
+					w.route->_in_configure_processors = false;
+					w.route->configure_processors_unlocked (nullptr, &lm);
+				}
+			}
+			return -1;
+		}
+		for (auto& w : work) {
+			w.route->_have_internal_generator = false;
+			for (auto const& p : w.order) {
+				std::shared_ptr<PluginInsert> pi = std::dynamic_pointer_cast<PluginInsert> (p);
+				if (pi && pi->has_no_inputs ()) {
+					w.route->_have_internal_generator = true;
+					break;
+				}
+			}
+		}
+	}
+
+	for (auto& w : work) {
+		Route& r = *w.route;
+		for (auto const& p : w.removed) {
+			std::shared_ptr<PluginInsert> pi = std::dynamic_pointer_cast<PluginInsert> (p);
+			if (pi->has_sidechain ()) {
+				pi->sidechain ()->disconnect ();
+			}
+			p->drop_references ();
+		}
+		for (auto const& p : w.added) {
+			std::shared_ptr<PluginInsert> pi = std::dynamic_pointer_cast<PluginInsert> (p);
+			if (pi->has_sidechain ()) {
+				/* Keep the restored port names and connections from XML. */
+				pi->sidechain_input ()->changed.connect_same_thread (*pi, std::bind (&Route::sidechain_change_handler, &r, _1));
+			}
+			p->ActiveChanged.connect_same_thread (r, std::bind (&Session::queue_latency_recompute, &r._session));
+		}
+		r.reset_instrument_info ();
+		r.processors_changed (RouteProcessorChange ());
+		r.set_processor_positions ();
+		r._session.set_dirty ();
+	}
+	return 0;
+}
+
 void
 Route::placement_range(Placement p, ProcessorList::iterator& start, ProcessorList::iterator& end)
 {

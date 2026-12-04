@@ -6695,6 +6695,7 @@ Session::undo (uint32_t n)
 	if (actively_recording()) {
 		return;
 	}
+	BeforeUndoRedo ();
 	StateProtector stp (this);
 	_history.undo (n);
 }
@@ -6706,6 +6707,7 @@ Session::redo (uint32_t n)
 		return;
 	}
 
+	BeforeUndoRedo ();
 	StateProtector stp (this);
 	_history.redo (n);
 }

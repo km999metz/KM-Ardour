@@ -34,14 +34,23 @@
 using namespace ARDOUR;
 
 MidiExportDialog::MidiExportDialog (PublicEditor&, std::shared_ptr<MidiRegion> region)
+#ifdef __APPLE__
+	: Gtk::FileChooserDialog (string_compose (_("Export MIDI: %1"), region->name()), Gtk::FILE_CHOOSER_ACTION_SAVE)
+#else
 	: ArdourDialog (string_compose (_("Export MIDI: %1"), region->name()))
 	, file_chooser (Gtk::FILE_CHOOSER_ACTION_SAVE)
+#endif
 {
 	set_border_width (12);
 
 	add_button (Gtk::Stock::CANCEL, Gtk::RESPONSE_CANCEL);
 	add_button (Gtk::Stock::SAVE, Gtk::RESPONSE_ACCEPT);
 
+#ifdef __APPLE__
+	set_do_overwrite_confirmation (true);
+	set_current_name (region->name() + ".mid");
+	Gtkmm2ext::add_volume_shortcuts (*this);
+#else
 	get_vbox()->set_border_width (12);
 	get_vbox()->pack_start (file_chooser);
 
@@ -52,6 +61,7 @@ MidiExportDialog::MidiExportDialog (PublicEditor&, std::shared_ptr<MidiRegion> r
 	file_chooser.show ();
 
 	file_chooser.signal_file_activated().connect (sigc::bind (sigc::mem_fun (*this, &MidiExportDialog::response), Gtk::RESPONSE_ACCEPT));
+#endif
 }
 
 MidiExportDialog::~MidiExportDialog ()
@@ -61,14 +71,24 @@ MidiExportDialog::~MidiExportDialog ()
 void
 MidiExportDialog::set_session (Session* s)
 {
+#ifdef __APPLE__
+	if (!set_current_folder (Glib::build_filename (Glib::path_get_dirname (s->path()), ARDOUR::export_dir_name))) {
+		set_current_folder (s->path());
+	}
+#else
 	ArdourDialog::set_session (s);
 
 	file_chooser.set_current_folder (Glib::build_filename (Glib::path_get_dirname (s->path()), ARDOUR::export_dir_name));
+#endif
 }
 
 std::string
 MidiExportDialog::get_path () const
 {
+#ifdef __APPLE__
+	return get_filename ();
+#else
 	return file_chooser.get_filename ();
+#endif
 
 }

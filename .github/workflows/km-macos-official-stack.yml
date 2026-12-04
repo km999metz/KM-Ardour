@@ -24,6 +24,8 @@ jobs:
     if: github.repository == 'km999metz/KM-Ardour'
     runs-on: macos-15-intel
     timeout-minutes: 360
+    outputs:
+      package-version: ${{ steps.package-version.outputs.version }}
     env:
       KM_PROGRAM_NAME: KM Ardour
       KM_CROSS_BUILD: '1'
@@ -117,11 +119,19 @@ jobs:
           restore-keys: |
             km-official-arm64-clt132-v1-${{ hashFiles('tools/km/compile-official-arm64.sh', 'tools/km/build-official-stack.py', 'tools/km/official-stack-sources.json', 'tools/km/apple-clt13.json') }}-
 
-      - name: Compile the six KM changes against the official stack
+      - name: Compile KM Ardour against the official stack
         run: bash tools/km/compile-official-arm64.sh
 
       - name: Package and verify the ARM64 app
         run: bash tools/km/package-macos.sh
+
+      - name: Upload the matching native test driver
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: km-native-test-drivers
+          path: build/session_utils/km-plugin-history-check
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Save verified Apple toolchain downloads
         if: always() && steps.apple-tools.outputs.cache-hit != 'true'
@@ -159,7 +169,11 @@ jobs:
           key: km-official-arm64-clt132-v1-${{ hashFiles('tools/km/compile-official-arm64.sh', 'tools/km/build-official-stack.py', 'tools/km/official-stack-sources.json', 'tools/km/apple-clt13.json') }}-${{ github.sha }}-${{ github.run_attempt }}
 
       - name: Resolve package version
-        run: echo "KM_PACKAGE_VERSION=9.10.$(git rev-list --count 9.10..HEAD)" >> "$GITHUB_ENV"
+        id: package-version
+        run: |
+          KM_PACKAGE_VERSION="9.10.$(git rev-list --count 9.10..HEAD)"
+          echo "KM_PACKAGE_VERSION=$KM_PACKAGE_VERSION" >> "$GITHUB_ENV"
+          echo "version=$KM_PACKAGE_VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Upload the packaged app
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -167,7 +181,7 @@ jobs:
           name: KM-Ardour-${{ env.KM_PACKAGE_VERSION }}-macOS-arm64
           path: |
             dist/KM-Ardour-${{ env.KM_PACKAGE_VERSION }}-macOS-arm64.zip
-            dist/KM-Ardour-macOS-arm64.zip.sha256
+            dist/KM-Ardour-${{ env.KM_PACKAGE_VERSION }}-macOS-arm64.zip.sha256
           if-no-files-found: error
           retention-days: 14
 
@@ -180,5 +194,44 @@ jobs:
             km-build-logs
             build/config.log
             /tmp/km-official-stack/gtk/src/**/config.log
+          retention-days: 7
+          if-no-files-found: warn
+
+  native-check:
+    needs: compile
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - name: Check out the matching validation sources
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Download this run's exact finished app
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: KM-Ardour-${{ needs.compile.outputs.package-version }}-macOS-arm64
+          path: native-package
+
+      - name: Download this run's matching plugin history test
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: km-native-test-drivers
+          path: native-test-drivers
+
+      - name: Check native launch, session creation and macOS panels
+        run: |
+          python3 tools/km/tests/native_package_check.py \
+            --package-dir native-package --revision "${{ github.sha }}" \
+            --version "${{ needs.compile.outputs.package-version }}" \
+            --plugin-history-driver native-test-drivers/km-plugin-history-check \
+            --logs km-native-check-logs
+
+      - name: Upload native check results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: km-native-arm64-checks
+          path: km-native-check-logs
           retention-days: 7
           if-no-files-found: warn

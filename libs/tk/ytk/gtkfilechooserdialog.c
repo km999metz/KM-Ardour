@@ -23,6 +23,9 @@
 #include "gtkfilechooserprivate.h"
 #include "gtkfilechooserdialog.h"
 #include "gtkfilechooserwidget.h"
+#ifdef GDK_WINDOWING_QUARTZ
+#include "gtkfilechooserquartz.h"
+#endif
 #include "gtkfilechooserutils.h"
 #include "gtkfilechooserembed.h"
 #include "gtkfilechoosersettings.h"
@@ -353,6 +356,12 @@ ensure_default_response (GtkFileChooserDialog *dialog)
 static void
 gtk_file_chooser_dialog_map (GtkWidget *widget)
 {
+#ifdef GDK_WINDOWING_QUARTZ
+  /* Keep the GTK shell unmapped at the window-system level. Cocoa provides
+   * the actual dialog; the GTK object still supplies its normal signals. */
+  GTK_WIDGET_SET_FLAGS (widget, GTK_MAPPED);
+  _gtk_file_chooser_quartz_present_dialog (GTK_FILE_CHOOSER_DIALOG (widget));
+#else
   GtkFileChooserDialog *dialog = GTK_FILE_CHOOSER_DIALOG (widget);
   GtkFileChooserDialogPrivate *priv = GTK_FILE_CHOOSER_DIALOG_GET_PRIVATE (dialog);
 
@@ -361,6 +370,7 @@ gtk_file_chooser_dialog_map (GtkWidget *widget)
   _gtk_file_chooser_embed_initial_focus (GTK_FILE_CHOOSER_EMBED (priv->widget));
 
   GTK_WIDGET_CLASS (gtk_file_chooser_dialog_parent_class)->map (widget);
+#endif
 }
 
 /* GtkDialog::response handler */

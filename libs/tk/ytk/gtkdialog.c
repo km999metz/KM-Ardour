@@ -43,6 +43,9 @@
 #include "gtkprivate.h"
 #include "gtkbuildable.h"
 #include "gtkalias.h"
+#ifdef GDK_WINDOWING_QUARTZ
+#include "gtkfilechooserquartz.h"
+#endif
 
 #define GET_PRIVATE(obj) (G_TYPE_INSTANCE_GET_PRIVATE ((obj), GTK_TYPE_DIALOG, GtkDialogPrivate))
 
@@ -1063,6 +1066,10 @@ gtk_dialog_run (GtkDialog *dialog)
 
   if (!gtk_widget_get_visible (GTK_WIDGET (dialog)))
     gtk_widget_show (GTK_WIDGET (dialog));
+#ifdef GDK_WINDOWING_QUARTZ
+  else if (GTK_IS_FILE_CHOOSER_DIALOG (dialog))
+    _gtk_file_chooser_quartz_present_dialog (GTK_FILE_CHOOSER_DIALOG (dialog));
+#endif
   
   response_handler =
     g_signal_connect (dialog,

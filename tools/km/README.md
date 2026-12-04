@@ -70,17 +70,24 @@ The first Apple Silicon version contains these six changes:
 5. Transport buttons centered beneath the main time readouts.
 6. The name **KM Ardour**, a distinct KM icon and separate preferences.
 
-Plug-in undo/redo and native macOS file dialogs are deferred to a later version.
+That first version did not include plugin parameter undo or native macOS file
+dialogs. The current implementation is described in
+[native dialogs and plugin undo](native-dialogs-plugin-undo.md).
 
-## Pinch zoom removal (performance diagnostic)
+## Earlier pinch zoom removal (performance diagnostic)
 
-The custom macOS trackpad magnification feature has been removed, including its
+An earlier diagnostic revision removed custom macOS trackpad magnification, including its
 application-wide event filter, gesture implementation, editor state, and
 preference. Ordinary scroll and zoom controls remain unchanged. This isolates
 the custom gesture code as a possible source of UI stalls; it does not establish
 that the stalls are fixed. Test the same session, normal pointer movement,
 scrolling, playback, and shutdown on the user's Mac. The pinned official-stack
 build recipe and prior plugin undo and toolbar changes are retained.
+
+The current revision restores pinch zoom through an editor-specific native
+view responder. It does not reinstall the application-wide event filter. The
+gesture is enabled by default under Preferences > Editor > Scroll and Zoom
+Behaviors.
 
 ## Toolbar revision
 
@@ -112,7 +119,7 @@ identity and verification limits. The additional
 was still queued at that record's timestamp; no native launch or visual-layout
 result is claimed for this revision there. Consult that run for any later result.
 
-## Plugin insertion/deletion undo (first implementation)
+## Plugin insertion/deletion undo (historical first implementation)
 
 Ordinary audio effect inserts on tracks and buses are entered in the normal
 session undo history. The command name identifies the effect and destination
@@ -136,6 +143,16 @@ and position; repeat on a mono track and with an AU; test existing timeline
 undo and redo ordering, reopening the session, and a failed plugin insertion.
 Verify bypass state, no duplicate insert, and unchanged unrelated plugins.
 These are test cases, not completed runtime tests.
+
+## Native macOS dialogs and expanded plugin undo
+
+The current revision replaces the bundled toolkit's macOS file-chooser backend
+with AppKit panels and adds session undo for plugin settings, grouped plugin
+chain edits and instrument restoration. See the
+[implementation and acceptance checks](native-dialogs-plugin-undo.md) for exact
+coverage and limitations. The official compiler, SDK, dependency stack and
+production configure flags are unchanged. A separate Apple Silicon validation
+job checks the finished archive without modifying or re-signing the app.
 
 ## Build baseline for future revisions
 

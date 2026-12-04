@@ -19,6 +19,8 @@
 #ifndef _ardour_plugin_insert_base_h_
 #define _ardour_plugin_insert_base_h_
 
+#include <atomic>
+
 #include "pbd/destructible.h"
 
 #include "evoral/ControlSet.h"
@@ -39,7 +41,22 @@ class Session;
 class LIBARDOUR_API PlugInsertBase : virtual public Evoral::ControlSet, virtual public PBD::Destructible
 {
 public:
+	PlugInsertBase () : _km_undo_suppressed (0) {}
 	virtual ~PlugInsertBase () {}
+
+	/* User edits only; emitted outside the audio thread.  Explicit old/new
+	 * values keep GUI dispatch from losing the beginning of a native gesture.
+	 * Playback automation is never entered in this history.
+	 */
+	PBD::Signal<void(Evoral::Parameter, double, double, bool)> KMParameterEdited;
+	PBD::Signal<void(Evoral::Parameter, bool)> KMParameterTouch;
+	PBD::Signal<void(std::string)> KMStateEditBegin;
+	PBD::Signal<void()> KMStateEditEnd;
+	void km_begin_state_edit (std::string const&);
+	void km_end_state_edit ();
+	bool km_undo_suppressed () const { return _km_undo_suppressed.load () != 0; }
+	void km_suspend_undo () { ++_km_undo_suppressed; }
+	void km_resume_undo () { --_km_undo_suppressed; }
 
 	virtual uint32_t get_count () const = 0;
 	virtual std::shared_ptr<Plugin> plugin (uint32_t num = 0) const = 0;
@@ -89,6 +106,9 @@ public:
 	protected:
 		virtual void    actually_set_value (double val, PBD::Controllable::GroupControlDisposition group_override);
 		PlugInsertBase* _pib;
+		PBD::ScopedConnection _km_touch_connection;
+		std::atomic<bool> _km_touching;
+		void km_touch_changed (bool);
 	};
 
 	/** A control that manipulates a plugin property (message). */
@@ -144,6 +164,9 @@ protected:
 
 	void set_control_ids (const XMLNode&, int version, bool by_value = false);
 	void preset_load_set_value (uint32_t, float);
+
+private:
+	std::atomic<unsigned> _km_undo_suppressed;
 };
 
 } // namespace ARDOUR

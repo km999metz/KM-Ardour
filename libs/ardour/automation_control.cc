@@ -285,6 +285,7 @@ AutomationControl::set_automation_state (AutoState as)
 void
 AutomationControl::start_touch (timepos_t const & when)
 {
+	UserTouch (true);
 	if (!_list || touching ()) {
 		return;
 	}
@@ -308,6 +309,7 @@ AutomationControl::start_touch (timepos_t const & when)
 void
 AutomationControl::stop_touch (timepos_t const & when)
 {
+	UserTouch (false);
 	if (!_list || !touching ()) {
 		return;
 	}

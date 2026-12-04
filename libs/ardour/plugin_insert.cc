@@ -53,6 +53,14 @@ using namespace std;
 using namespace ARDOUR;
 using namespace PBD;
 
+namespace {
+struct KMStateEditScope {
+	KMStateEditScope (PlugInsertBase& p, std::string const& label) : plugin (p) { plugin.km_begin_state_edit (label); }
+	~KMStateEditScope () { plugin.km_end_state_edit (); }
+	PlugInsertBase& plugin;
+};
+}
+
 const string PluginInsert::port_automation_node_name = "PortAutomation";
 
 PluginInsert::PluginInsert (Session& s, Temporal::TimeDomainProvider const & tdp, std::shared_ptr<Plugin> plug)
@@ -1513,6 +1521,7 @@ PluginInsert::can_reset_all_parameters ()
 bool
 PluginInsert::reset_parameters_to_default ()
 {
+	KMStateEditScope undo_scope (*this, _("Reset plugin parameters"));
 	bool all = true;
 
 	for (uint32_t par = 0; par < _plugins[0]->parameter_count(); ++par) {
@@ -3166,6 +3175,7 @@ PluginInsert::add_sidechain_from_xml (const XMLNode& node, int version)
 bool
 PluginInsert::load_preset (ARDOUR::Plugin::PresetRecord pr)
 {
+	KMStateEditScope undo_scope (*this, string_compose (_("Load plugin preset %1"), pr.label));
 	bool ok = true;
 	for (Plugins::iterator i = _plugins.begin(); i != _plugins.end(); ++i) {
 		if (! (*i)->load_preset (pr)) {

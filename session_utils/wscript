@@ -64,6 +64,8 @@ def build_ardour_util(bld, util):
     if bld.is_defined('NEED_INTL'):
         obj.linkflags.append ('-lintl')
 
+    return obj
+
 def build(bld):
     # session-utils depend on the dummy backend
     if not "dummy" in bld.env['BACKENDS']:
@@ -78,6 +80,13 @@ def build(bld):
         build_ardour_util(bld, fn)
         if bld.env['build_target'] != 'mingw' and bld.env['build_target'] != 'msvc':
             bld.symlink_as(bld.env['BINDIR'] + '/' + pgmprefix + "-" + fn, bld.env['LIBDIR'] + '/utils/ardour-util.sh')
+
+    # Exercise the real plugin-history transaction with a dummy session and
+    # bundled LV2 plugins. Keep this test executable outside the application.
+    check = build_ardour_util(bld, 'km-plugin-history-check')
+    check.source = ['common.cc', '../tools/km/tests/plugin_history.cc']
+    check.target = 'km-plugin-history-check'
+    check.install_path = None
 
     if bld.env['build_target'] == 'mingw' or bld.env['build_target'] == 'msvc':
         return

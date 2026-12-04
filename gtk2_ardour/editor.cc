@@ -799,6 +799,9 @@ Editor::Editor ()
 
 Editor::~Editor()
 {
+#ifdef __APPLE__
+	disconnect_canvas_magnify ();
+#endif
 	delete own_bindings;
 	delete tempo_marker_menu;
 	delete meter_marker_menu;
@@ -5485,6 +5488,9 @@ void
 Editor::session_going_away ()
 {
 	_canvas_click_pending = false;
+#ifdef __APPLE__
+	_pinch_active = false;
+#endif
 	_have_idled = false;
 
 	_session_connections.drop_connections ();

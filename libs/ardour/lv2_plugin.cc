@@ -27,6 +27,7 @@
 
 #include <cctype>
 #include <string>
+#include <glibmm/fileutils.h>
 #include <vector>
 #include <limits>
 
@@ -1514,8 +1515,14 @@ LV2Plugin::add_state(XMLNode* root) const
 	}
 
 	if (_has_state_interface) {
-		// Provisionally increment state version and create directory
-		const std::string new_dir = state_dir(++_state_version);
+		/* Undo can load an older state version. Never overwrite a directory
+		 * still referenced by an earlier snapshot or its redo command.
+		 */
+		const unsigned previous_version = _state_version;
+		std::string new_dir;
+		do {
+			new_dir = state_dir (++_state_version);
+		} while (Glib::file_test (new_dir, Glib::FILE_TEST_EXISTS));
 		// and keep track of it (for templates & archive)
 		unsigned int saved_state = _state_version;;
 		g_mkdir_with_parents(new_dir.c_str(), 0744);
@@ -1554,7 +1561,7 @@ LV2Plugin::add_state(XMLNode* root) const
 			if (force_state_save) {
 				// archive or save-as
 				lilv_state_free(state);
-				--_state_version;
+				_state_version = previous_version;
 			}
 			else if (_plugin_state_dir.empty()) {
 				// normal session save
@@ -1564,13 +1571,13 @@ LV2Plugin::add_state(XMLNode* root) const
 				// template save (dedicated state-dir)
 				lilv_state_free(state);
 				g_rmdir (xternal_dir.c_str()); // try remove unused dir
-				--_state_version;
+				_state_version = previous_version;
 			}
 		} else {
 			// State is identical, decrement version and nuke directory
 			lilv_state_free(state);
 			PBD::remove_directory(new_dir);
-			--_state_version;
+			_state_version = previous_version;
 			saved_state = _state_version;
 		}
 

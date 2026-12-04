@@ -91,6 +91,8 @@ Editor::initialize_canvas ()
 	// as of april 12 2024 on X Window and Windows, setting this to false
 	// causes redraw errors, but not on macOS as far as we can tell
 	_track_canvas->set_single_exposure (false);
+	_track_canvas->signal_map().connect (sigc::mem_fun (*this, &Editor::connect_canvas_magnify));
+	_track_canvas->signal_unmap().connect (sigc::mem_fun (*this, &Editor::disconnect_canvas_magnify));
 #endif
 
 	/* scroll group for items that should not automatically scroll

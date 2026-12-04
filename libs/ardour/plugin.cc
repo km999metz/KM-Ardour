@@ -57,6 +57,8 @@
 #include "ardour/midi_buffer.h"
 #include "ardour/midi_state_tracker.h"
 #include "ardour/plugin.h"
+#include "ardour/plug_insert_base.h"
+#include "ardour/audioengine.h"
 #include "ardour/plugin_manager.h"
 #include "ardour/port.h"
 #include "ardour/session.h"
@@ -550,6 +552,9 @@ Plugin::state_changed ()
 {
 	_parameter_changed_since_last_preset = true;
 	_session.set_dirty ();
+	if ((!_pib || !_pib->km_undo_suppressed ()) && !_engine.in_process_thread ()) {
+		StateChangedExternally ();
+	}
 	PresetDirty (); /* EMIT SIGNAL */
 }
 

@@ -235,6 +235,7 @@ gtk2_ardour_sources = [
         'plugin_setup_dialog.cc',
         'plugin_selector.cc',
         'plugin_ui.cc',
+        'km_plugin_undo.cc',
         'plugin_dspload_ui.cc',
         'plugin_dspload_window.cc',
         'plugin_window_proxy.cc',
@@ -694,7 +695,7 @@ def build(bld):
     if sys.platform == 'darwin':
         obj.uselib += ' AUDIOUNITS OSX '
         obj.use    += ' libappleutility'
-        obj.source += [ 'cocoacarbon.mm', 'bundle_env_cocoa.cc' ]
+        obj.source += [ 'cocoacarbon.mm', 'bundle_env_cocoa.cc', 'editor_macos_gestures.mm' ]
     elif bld.env['build_target'] == 'mingw':
         obj.source += [ 'bundle_env_mingw.cc' ]
         obj.source += [ 'windows_icon.rc' ]

@@ -71,6 +71,7 @@ class PluginSelector;
 class PluginUIWindow;
 class ProcessorSelection;
 class MixerStrip;
+class KMPluginUndo;
 
 namespace ARDOUR {
 	class Connection;
@@ -201,6 +202,7 @@ private:
 	void setup_tooltip ();
 
 	std::shared_ptr<ARDOUR::Processor> _processor;
+	std::shared_ptr<KMPluginUndo> _km_plugin_undo;
 	Width _width;
 	PBD::ScopedConnection active_connection;
 	PBD::ScopedConnection name_connection;
@@ -572,7 +574,7 @@ private:
 	void paste_processors ();
 	void paste_processors (std::shared_ptr<ARDOUR::Processor> before);
 
-	void delete_dragged_processors (const std::list<std::shared_ptr<ARDOUR::Processor> >&);
+	bool delete_dragged_processors (const std::list<std::shared_ptr<ARDOUR::Processor> >&);
 	void clear_processors ();
 	void clear_processors (ARDOUR::Placement);
 	void rename_processors ();
@@ -598,7 +600,7 @@ private:
 	static Glib::RefPtr<Gtk::Action> disk_io_action;
 	static Glib::RefPtr<Gtk::Action> edit_action;
 	static Glib::RefPtr<Gtk::Action> edit_generic_action;
-	void paste_processor_state (const XMLNodeList&, std::shared_ptr<ARDOUR::Processor>, bool record_undo = true);
+	bool paste_processor_state (const XMLNodeList&, std::shared_ptr<ARDOUR::Processor>, bool record_undo = true);
 
 	void hide_processor_editor (std::shared_ptr<ARDOUR::Processor>);
 	void rename_processor (std::shared_ptr<ARDOUR::Processor>);

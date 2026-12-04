@@ -86,11 +86,18 @@ class LIBPBD_API HistoryOwner
 
 	PBD::UndoHistory& undo_redo() { return _history; }
 
+	/* Allow frontends to finish queued user edits before a different command
+	 * starts. Listeners may commit a complete command; recursive notification
+	 * is suppressed by HistoryOwner.
+	 */
+	PBD::Signal<void()> BeforeCommand;
+
   protected:
 	std::string           _name;
 	PBD::UndoHistory      _history;
 	/** current undo transaction, or 0 */
 	PBD::UndoTransaction* _current_trans;
+	bool _notifying_before_command;
 	/** GQuarks to describe the reversible commands that are currently in progress.
 	 *  These may be nested, in which case more recently-started commands are toward
 	 *  the front of the list.

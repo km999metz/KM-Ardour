@@ -23,11 +23,16 @@
 #include <memory>
 
 #include <ytkmm/filechooserwidget.h>
+#include <ytkmm/filechooserdialog.h>
 
 #include "ardour_dialog.h"
 #include "public_editor.h"
 
+#ifdef __APPLE__
+class MidiExportDialog : public Gtk::FileChooserDialog
+#else
 class MidiExportDialog : public ArdourDialog
+#endif
 {
 public:
 	MidiExportDialog (PublicEditor& editor, std::shared_ptr<ARDOUR::MidiRegion>);
@@ -38,7 +43,9 @@ public:
 	std::string get_path() const;
 
 private:
+#ifndef __APPLE__
 	Gtk::FileChooserWidget file_chooser;
+#endif
 };
 
 #endif /* __gtk2_ardour_midi_export_dialog_h__ */

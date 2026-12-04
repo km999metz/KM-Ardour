@@ -31,6 +31,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <vector>
 
 #include "pbd/fastlog.h"
 #include "pbd/xml++.h"
@@ -308,6 +309,17 @@ public:
 	int add_processor_by_index (std::shared_ptr<Processor>, int, ProcessorStreams* err = 0, bool activation_allowed = true);
 	int add_processor (std::shared_ptr<Processor>, std::shared_ptr<Processor>, ProcessorStreams* err = 0, bool activation_allowed = true);
 	int add_processors (const ProcessorList&, std::shared_ptr<Processor>, ProcessorStreams* err = 0);
+	/** A complete visible processor order used by session-local plugin undo.
+	 * Existing non-plugin processors must be retained. New PluginInserts are
+	 * prepared before calling apply_plugin_history; no instrument setup or
+	 * automatic fan-out is performed while restoring history.
+	 */
+	struct PluginHistoryState {
+		std::shared_ptr<Route> route;
+		ProcessorList processors;
+	};
+	static int apply_plugin_history (const std::vector<PluginHistoryState>&);
+	XMLNode& plugin_state_for_history (std::shared_ptr<Processor> const&) const;
 	std::shared_ptr<Processor> before_processor_for_placement (Placement);
 	std::shared_ptr<Processor> before_processor_for_index (int);
 	bool processors_reorder_needs_configure (const ProcessorList& new_order);

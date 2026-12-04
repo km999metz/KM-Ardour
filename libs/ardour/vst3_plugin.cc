@@ -124,6 +124,12 @@ void
 VST3Plugin::parameter_change_handler (VST3PI::ParameterChange t, uint32_t param, float value)
 {
 	switch (t) {
+		case VST3PI::BeginGroup:
+			Plugin::EditGroup (true);
+			break;
+		case VST3PI::EndGroup:
+			Plugin::EditGroup (false);
+			break;
 		case VST3PI::BeginGesture:
 			Plugin::StartTouch (param);
 			break;
@@ -1820,18 +1826,15 @@ VST3PI::requestOpenEditor (FIDString name)
 tresult
 VST3PI::startGroupEdit ()
 {
-	/* TODO:
-	 * remember current time, update StartTouch API
-	 * to allow passing a timestamp to PluginInsert::start_touch
-	 * replacing  .audible_sample()
-	 */
-	return kNotImplemented;
+	OnParameterChange (BeginGroup, 0, 0);
+	return kResultOk;
 }
 
 tresult
 VST3PI::finishGroupEdit ()
 {
-	return kNotImplemented;
+	OnParameterChange (EndGroup, 0, 0);
+	return kResultOk;
 }
 
 bool

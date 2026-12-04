@@ -1,0 +1,289 @@
+/* Exercise the public chooser API in the exact packaged libytk.
+ * The small test driver is compiled on the validation host, outside the app.
+ * It never changes or re-signs the production bundle, and requires no
+ * Accessibility/Apple Events permission or user input.
+ */
+#import <Cocoa/Cocoa.h>
+#include <dlfcn.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { OPEN = 0, SAVE = 1, FOLDER = 2, CREATE_FOLDER = 3 };
+enum { ACCEPT = -3, CANCEL = -6 };
+
+static void *(*chooser_new)(const char *, void *, int, const char *, ...);
+static void *(*chooser_widget_new)(int);
+static int (*dialog_run)(void *);
+static void (*widget_destroy)(void *);
+static void (*widget_show_all)(void *);
+static void (*widget_hide)(void *);
+static void *(*window_new)(int);
+static void (*container_add)(void *, void *);
+static void (*container_foreach)(void *, void (*)(void *, void *), void *);
+static unsigned long (*container_get_type)(void);
+static unsigned long (*button_get_type)(void);
+static int (*is_a)(void *, unsigned long);
+static const char *(*button_get_label)(void *);
+static void (*button_clicked)(void *);
+static void (*set_multiple)(void *, int);
+static int (*set_folder)(void *, const char *);
+static int (*set_filename)(void *, const char *);
+static char *(*get_filename)(void *);
+static void (*set_name)(void *, const char *);
+static void (*object_ref_sink)(void *);
+static void (*object_unref)(void *);
+static void (*free_data)(void *);
+static void *(*widget_get_window)(void *);
+static NSView *(*native_view)(void *);
+static void (*set_magnify)(void *, int (*)(void *, void *, void *), void *);
+
+static void fail(const char *message)
+{
+    fprintf(stderr, "FAIL: %s\n", message);
+    fflush(stderr);
+    exit(1);
+}
+
+static void *symbol(const char *name)
+{
+    void *p = dlsym(RTLD_DEFAULT, name);
+    if (!p) fail(name);
+    return p;
+}
+
+@interface PanelDriver : NSObject {
+@public
+    int action;
+    BOOL multiple;
+    BOOL accept;
+    BOOL observed;
+    BOOL acted;
+    NSString *directory;
+    NSString *filename;
+    NSDate *deadline;
+}
+- (void)tick:(NSTimer *)timer;
+@end
+
+/* A direct responder-method probe: this does not synthesize system input or
+ * claim to test a physical trackpad, editor hit testing or zoom anchoring. */
+@interface MagnifyProbeEvent : NSEvent
+@end
+@implementation MagnifyProbeEvent
+- (NSEventType)type { return NSEventTypeMagnify; }
+- (CGFloat)magnification { return 0.25; }
+- (NSEventPhase)phase { return NSEventPhaseChanged; }
+@end
+
+static int magnify_callback(void *window, void *opaque_event, void *data)
+{
+    NSEvent *event = (NSEvent *)opaque_event;
+    if (!window || [event type] != NSEventTypeMagnify || [event magnification] != 0.25)
+        fail("Native magnification callback did not preserve its event");
+    ++*(int *)data;
+    return 1;
+}
+
+static void check_scoped_magnification(void)
+{
+    void *window = window_new(0);
+    object_ref_sink(window);
+    widget_show_all(window);
+    void *gdk_window = widget_get_window(window);
+    NSView *view = native_view(gdk_window);
+    if (!view || ![view respondsToSelector:@selector(magnifyWithEvent:)])
+        fail("Native window does not provide magnification delivery");
+    int count = 0;
+    MagnifyProbeEvent *event = [MagnifyProbeEvent new];
+    set_magnify(gdk_window, magnify_callback, &count);
+    [view magnifyWithEvent:event];
+    if (count != 1) fail("Registered window did not receive native magnification");
+    set_magnify(gdk_window, NULL, NULL);
+    [view magnifyWithEvent:event];
+    if (count != 1) fail("Cleared native magnification callback remained active");
+    [event release];
+    widget_destroy(window);
+    object_unref(window);
+    puts("PASS window-scoped magnification callback delivery and removal");
+}
+
+@implementation PanelDriver
+- (void)tick:(NSTimer *)timer
+{
+    if ([deadline timeIntervalSinceNow] <= 0) fail("Native panel did not complete within 12 seconds");
+    for (NSWindow *window in [NSApp windows]) {
+        if (![window isKindOfClass:[NSSavePanel class]] || ![window isVisible]) continue;
+        NSSavePanel *panel = (NSSavePanel *)window;
+        BOOL isOpen = [panel isKindOfClass:[NSOpenPanel class]];
+        if ((action == SAVE) == isOpen) fail("Wrong AppKit panel class");
+        if (isOpen) {
+            NSOpenPanel *open = (NSOpenPanel *)panel;
+            BOOL folders = action == FOLDER || action == CREATE_FOLDER;
+            if ([open canChooseDirectories] != folders || [open canChooseFiles] == folders)
+                fail("Incorrect file/folder selection mode");
+            if ([open allowsMultipleSelection] != multiple)
+                fail("Incorrect multi-selection mode");
+        }
+        observed = YES;
+        if (acted) return;
+        acted = YES;
+        if (accept) {
+            [panel setDirectoryURL:[NSURL fileURLWithPath:directory isDirectory:YES]];
+            [panel setNameFieldStringValue:filename];
+            [panel ok:nil];
+        } else {
+            [panel cancel:nil];
+        }
+        return;
+    }
+}
+@end
+
+static NSTimer *start_driver(PanelDriver *driver)
+{
+    driver->deadline = [NSDate dateWithTimeIntervalSinceNow:12];
+    NSTimer *timer = [NSTimer timerWithTimeInterval:0.1 target:driver
+        selector:@selector(tick:) userInfo:nil repeats:YES];
+    [[NSRunLoop mainRunLoop] addTimer:timer forMode:NSDefaultRunLoopMode];
+    [[NSRunLoop mainRunLoop] addTimer:timer forMode:NSModalPanelRunLoopMode];
+    return timer;
+}
+
+static void check_dialog(int action, BOOL multiple, BOOL accept, NSString *directory)
+{
+    PanelDriver *driver = [PanelDriver new];
+    driver->action = action;
+    driver->multiple = multiple;
+    driver->accept = accept;
+    driver->directory = directory;
+    driver->filename = @"KM native save café.wav";
+    void *dialog = chooser_new("KM native panel check", NULL, action,
+        "Cancel", CANCEL, "Select", ACCEPT, NULL);
+    if (!dialog) fail("Could not construct chooser dialog");
+    object_ref_sink(dialog);
+    if (!set_folder(dialog, [directory fileSystemRepresentation])) fail("Cannot set initial directory");
+    if (action == OPEN) set_multiple(dialog, multiple);
+    if (action == SAVE) set_name(dialog, [driver->filename UTF8String]);
+    NSTimer *timer = start_driver(driver);
+    int response = dialog_run(dialog);
+    [timer invalidate];
+    if (!driver->observed) fail("Chooser returned without presenting an AppKit panel");
+    if (response != (accept ? ACCEPT : CANCEL)) fail("Incorrect GTK response returned from native panel");
+    if (action == OPEN && !multiple && !accept) {
+        /* Ardour retries a dialog after an unsuccessful export without
+         * hiding the GTK object first. The native panel must reopen. */
+        driver->observed = NO;
+        driver->acted = NO;
+        timer = start_driver(driver);
+        response = dialog_run(dialog);
+        [timer invalidate];
+        if (!driver->observed || response != CANCEL)
+            fail("Re-running a visible chooser did not reopen its native panel");
+    }
+    if (accept) {
+        char *chosen = get_filename(dialog);
+        NSString *expected = [directory stringByAppendingPathComponent:driver->filename];
+        if (!chosen || ![[NSString stringWithUTF8String:chosen] isEqualToString:expected])
+            fail("Native save filename did not round-trip through GtkFileChooser");
+        free_data(chosen);
+        if ([[NSFileManager defaultManager] fileExistsAtPath:expected])
+            fail("Chooser unexpectedly wrote a file");
+    }
+    widget_hide(dialog);
+    widget_destroy(dialog);
+    object_unref(dialog);
+    printf("PASS dialog action=%d multiple=%d accept=%d\n", action, multiple, accept);
+    fflush(stdout);
+    [driver release];
+}
+
+static void find_choose_button(void *widget, void *result)
+{
+    if (*(void **)result) return;
+    if (is_a(widget, button_get_type())) {
+        const char *label = button_get_label(widget);
+        if (label && (strstr(label, "Choose") || strstr(label, "Browse"))) {
+            *(void **)result = widget;
+            return;
+        }
+    }
+    if (is_a(widget, container_get_type())) container_foreach(widget, find_choose_button, result);
+}
+
+static void check_embedded(NSString *directory)
+{
+    void *window = window_new(0);
+    object_ref_sink(window);
+    void *chooser = chooser_widget_new(OPEN);
+    container_add(window, chooser);
+    widget_show_all(window);
+    NSString *existing = [directory stringByAppendingPathComponent:@"existing.wav"];
+    if (!set_filename(chooser, [existing fileSystemRepresentation])) fail("Cannot preselect embedded file");
+    void *button = NULL;
+    find_choose_button(chooser, &button);
+    if (!button) fail("Embedded chooser has no native browse button");
+    PanelDriver *driver = [PanelDriver new];
+    driver->action = OPEN;
+    NSTimer *timer = start_driver(driver);
+    button_clicked(button);
+    [timer invalidate];
+    if (!driver->observed) fail("Embedded chooser did not open an NSOpenPanel");
+    char *chosen = get_filename(chooser);
+    if (!chosen || ![[NSString stringWithUTF8String:chosen] isEqualToString:existing])
+        fail("Cancellation changed the embedded chooser's previous selection");
+    free_data(chosen);
+    widget_destroy(window);
+    object_unref(window);
+    [driver release];
+    puts("PASS embedded native browse and cancellation preserve selection");
+}
+
+int main(int argc, char **argv)
+{
+    @autoreleasepool {
+        if (argc != 3) fail("Usage: native_file_panels <packaged libytk.dylib> <temporary directory>");
+        if (!dlopen(argv[1], RTLD_NOW | RTLD_GLOBAL)) fail(dlerror());
+        int (*init)(int *, char ***) = symbol("gtk_init_check");
+        int gtk_argc = 1;
+        char **gtk_argv = argv;
+        if (!init(&gtk_argc, &gtk_argv)) fail("GTK initialization failed");
+#define LOAD(variable, name) variable = symbol(name)
+        LOAD(chooser_new, "gtk_file_chooser_dialog_new");
+        LOAD(chooser_widget_new, "gtk_file_chooser_widget_new");
+        LOAD(dialog_run, "gtk_dialog_run");
+        LOAD(widget_destroy, "gtk_widget_destroy");
+        LOAD(widget_show_all, "gtk_widget_show_all");
+        LOAD(widget_hide, "gtk_widget_hide");
+        LOAD(window_new, "gtk_window_new");
+        LOAD(container_add, "gtk_container_add");
+        LOAD(container_foreach, "gtk_container_foreach");
+        LOAD(container_get_type, "gtk_container_get_type");
+        LOAD(button_get_type, "gtk_button_get_type");
+        LOAD(is_a, "g_type_check_instance_is_a");
+        LOAD(button_get_label, "gtk_button_get_label");
+        LOAD(button_clicked, "gtk_button_clicked");
+        LOAD(set_multiple, "gtk_file_chooser_set_select_multiple");
+        LOAD(set_folder, "gtk_file_chooser_set_current_folder");
+        LOAD(set_filename, "gtk_file_chooser_set_filename");
+        LOAD(get_filename, "gtk_file_chooser_get_filename");
+        LOAD(set_name, "gtk_file_chooser_set_current_name");
+        LOAD(object_ref_sink, "g_object_ref_sink");
+        LOAD(object_unref, "g_object_unref");
+        LOAD(free_data, "g_free");
+        LOAD(widget_get_window, "gtk_widget_get_window");
+        LOAD(native_view, "gdk_quartz_window_get_nsview");
+        LOAD(set_magnify, "gdk_quartz_window_set_magnify_callback");
+        NSString *directory = [NSString stringWithUTF8String:argv[2]];
+        check_dialog(OPEN, NO, NO, directory);
+        check_dialog(OPEN, YES, NO, directory);
+        check_dialog(FOLDER, NO, NO, directory);
+        check_dialog(CREATE_FOLDER, NO, NO, directory);
+        check_dialog(SAVE, NO, NO, directory);
+        check_dialog(SAVE, NO, YES, directory);
+        check_embedded(directory);
+        check_scoped_magnification();
+        puts("PASS all packaged native file panel checks");
+    }
+    return 0;
+}
