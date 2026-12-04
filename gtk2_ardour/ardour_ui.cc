@@ -1858,8 +1858,29 @@ ARDOUR_UI::transport_roll ()
 	}
 
 	if (!rolling) {
-		_session->request_roll ();
+		roll_with_return_on_play ();
 	}
+}
+
+void
+ARDOUR_UI::roll_with_return_on_play ()
+{
+	/* Ardour already records the actual start of a roll and updates it
+	 * on explicit locates. Reuse that session-local anchor, not the
+	 * current stop position. Do not interfere with recording, external
+	 * synchronization, bounded playback, or an in-flight locate.
+	 */
+	if (_session->config.get_return_on_play () && !_session->config.get_auto_return () &&
+	    !_session->config.get_external_sync () && !_session->get_record_enabled () &&
+	    !_session->get_play_loop () && !_session->get_play_range () &&
+	    _session->transport_stopped () && !_session->locate_initiated ()) {
+		const samplepos_t anchor = _session->last_transport_start ();
+		if (anchor >= 0 && anchor != _session->transport_sample ()) {
+			_session->request_locate (anchor, false, MustRoll);
+			return;
+		}
+	}
+	_session->request_roll ();
 }
 
 bool
@@ -1939,10 +1960,14 @@ ARDOUR_UI::toggle_roll (bool with_abort, bool roll_out_of_bounded_mode)
 				list<TimelineRange>& range = editor->get_selection().time;
 				if (!range.empty() && range.front().start().samples() == _session->transport_sample()) { // if playhead is exactly at the start of a range, we assume it was placed there by follow_edits
 					_session->request_play_range (&range, true);
-					_session->set_requested_return_sample (range.front().start().samples());  //force an auto-return here
+					if (!_session->config.get_return_on_play ()) {
+						_session->set_requested_return_sample (range.front().start().samples());  //force an auto-return here
+					}
+					_session->request_roll ();
+					return;
 				}
 			}
-			_session->request_roll ();
+			roll_with_return_on_play ();
 		}
 	}
 }

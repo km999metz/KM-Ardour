@@ -182,7 +182,21 @@ ARDOUR_UI::auto_play_action_toggled ()
 void
 ARDOUR_UI::auto_return_action_toggled ()
 {
+	if (!_session) { return; }
 	ActionManager::toggle_config_state_foo ("Transport", "ToggleAutoReturn", sigc::mem_fun (_session->config, &SessionConfiguration::set_auto_return), sigc::mem_fun (_session->config, &SessionConfiguration::get_auto_return));
+	if (_session->config.get_auto_return ()) {
+		_session->config.set_return_on_play (false);
+	}
+}
+
+void
+ARDOUR_UI::return_on_play_action_toggled ()
+{
+	if (!_session) { return; }
+	ActionManager::toggle_config_state_foo ("Transport", "ToggleReturnOnPlay", sigc::mem_fun (_session->config, &SessionConfiguration::set_return_on_play), sigc::mem_fun (_session->config, &SessionConfiguration::get_return_on_play));
+	if (_session->config.get_return_on_play ()) {
+		_session->config.set_auto_return (false);
+	}
 }
 
 void
@@ -339,10 +353,12 @@ ARDOUR_UI::parameter_changed (std::string p)
 			ActionManager::get_action ("Transport", "ToggleAutoPlay")->set_sensitive (true);
 			ActionManager::get_action ("Transport", "ToggleAutoReturn")->set_sensitive (true);
 			ActionManager::get_action ("Transport", "ToggleFollowEdits")->set_sensitive (true);
+			ActionManager::get_action ("Transport", "ToggleReturnOnPlay")->set_sensitive (true);
 		} else {
 			/* XXX we need to make sure that auto-play is off as well as insensitive */
 			ActionManager::get_action ("Transport", "ToggleAutoPlay")->set_sensitive (false);
 			ActionManager::get_action ("Transport", "ToggleFollowEdits")->set_sensitive (false);
+			ActionManager::get_action ("Transport", "ToggleReturnOnPlay")->set_sensitive (false);
 			if (!_session->synced_to_engine()) {
 				/* JACK transport allows auto-return */
 				ActionManager::get_action ("Transport", "ToggleAutoReturn")->set_sensitive (false);
@@ -372,6 +388,8 @@ ARDOUR_UI::parameter_changed (std::string p)
 		ActionManager::map_some_state ("Transport", "ToggleAutoPlay", sigc::mem_fun (_session->config, &SessionConfiguration::get_auto_play));
 	} else if (p == "auto-return") {
 		ActionManager::map_some_state ("Transport", "ToggleAutoReturn", sigc::mem_fun (_session->config, &SessionConfiguration::get_auto_return));
+	} else if (p == "return-on-play") {
+		ActionManager::map_some_state ("Transport", "ToggleReturnOnPlay", sigc::mem_fun (_session->config, &SessionConfiguration::get_return_on_play));
 	} else if (p == "auto-input") {
 		ActionManager::map_some_state ("Transport", "ToggleAutoInput", sigc::mem_fun (_session->config, &SessionConfiguration::get_auto_input));
 	} else if (p == "session-monitoring") {

@@ -436,6 +436,7 @@ protected:
 	void punch_out_action_toggled ();
 	void punch_action_toggled ();
 	void auto_return_action_toggled ();
+	void return_on_play_action_toggled ();
 	void auto_play_action_toggled ();
 	void auto_input_action_toggled ();
 	void click_action_toggled ();
@@ -628,6 +629,7 @@ private:
 	void transport_stop ();
 	void transport_record (bool roll);
 	void transport_roll ();
+	void roll_with_return_on_play ();
 	void transport_play_selection();
 	void transport_play_preroll();
 	void transport_rec_preroll();

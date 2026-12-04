@@ -198,6 +198,7 @@
       <menuitem action='ToggleFollowEdits'/>
       <menuitem action='ToggleAutoPlay'/>
       <menuitem action='ToggleAutoReturn'/>
+      <menuitem action='ToggleReturnOnPlay'/>
       <menuitem action='ToggleClick'/>
       <menuitem action='EditorEditing/toggle-follow-playhead'/>
       <menuitem action='EditorEditing/toggle-stationary-playhead'/>

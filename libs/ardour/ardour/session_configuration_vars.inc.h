@@ -35,6 +35,7 @@ CONFIG_VARIABLE (SampleFormat, native_file_data_format,  "native-file-data-forma
 CONFIG_VARIABLE (HeaderFormat, native_file_header_format,  "native-file-header-format", ARDOUR::RF64_WAV)
 CONFIG_VARIABLE (bool, auto_play, "auto-play", false)
 CONFIG_VARIABLE (bool, auto_return, "auto-return", false)
+CONFIG_VARIABLE (bool, return_on_play, "return-on-play", false)
 CONFIG_VARIABLE (bool, auto_input, "auto-input", true)
 CONFIG_VARIABLE (bool, triggerbox_overrides_disk_monitoring, "triggerbox-overrides-disk-monitoring", true)
 CONFIG_VARIABLE (CueBehavior, cue_behavior, "cue-behavior", FollowCues)

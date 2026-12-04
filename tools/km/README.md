@@ -4,6 +4,23 @@ This is a custom build based on the upstream Ardour **9.10** tag
 (`820eaaa7f53daab5c4e48831018dc4bbd6ff625c`). It uses Ardour's normal
 session format and keeps the upstream license and credits.
 
+## Return on Play
+
+Transport > Return on Play is an opt-in, session-saved alternative to Auto Return.
+It leaves the playhead at stop and starts ordinary Play (including Space) from
+Ardour's last playback-start or explicit locate position. Enabling either mode
+turns the other off. Follow Playhead is independent. Recording, externally
+synchronized playback, explicit loop/range/preroll commands retain their normal
+semantics. Follow Range's implicit range play does not force an immediate return
+when this option is active.
+
+Native macOS validation: enable Follow Playhead and Return on Play, locate to A,
+play to B, stop, confirm B remains, press Play, confirm playback starts at A;
+stop again, locate to C and confirm repeated playback starts at C. Test both
+Space and the Play/Stop buttons; test toggling modes, loading another session,
+recording, and explicit loop/range playback. These are required manual checks,
+not a claim of completed native validation.
+
 ## First version
 
 The first Apple Silicon version contains these six changes:
