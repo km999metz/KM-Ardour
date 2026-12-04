@@ -62,108 +62,113 @@ using namespace PBD;
 using namespace Gtk;
 using namespace Gtkmm2ext;
 
-/** @return -1 in case of error, 1 if operation was cancelled by the user, 0 if everything went ok */
+/* Rendering can run a modal event loop. Only open the undo transaction once
+ * all renders have finished and the editor is ready to change the playlists. */
+static void
+apply_timefx_results (Editor& editor, Session& session, TimeFXDialog::Replacements const& replacements, bool fixed_end, std::string const& command_name)
+{
+	PlaylistSet affected;
+	for (auto const& result : replacements) {
+		if (auto playlist = result.first->playlist ()) {
+			affected.insert (playlist);
+		}
+	}
+	if (affected.empty ()) {
+		return;
+	}
+
+	editor.begin_reversible_command (command_name);
+	for (auto const& playlist : affected) {
+		playlist->clear_changes ();
+		playlist->clear_owned_changes ();
+		playlist->freeze ();
+	}
+	for (auto const& result : replacements) {
+		auto const& original = result.first;
+		if (auto playlist = original->playlist ()) {
+			timepos_t const position = fixed_end ? original->end_position ().earlier (result.second->length ()) : original->position ();
+			playlist->replace_region (original, result.second, position);
+		}
+	}
+	for (auto const& playlist : affected) {
+		playlist->thaw ();
+		playlist->rdiff_and_add_command (&session);
+	}
+	editor.commit_reversible_command ();
+}
+
+static void
+discard_timefx_results (TimeFXDialog::Replacements& replacements)
+{
+	for (auto const& result : replacements) {
+		RegionFactory::map_remove (result.second);
+	}
+	replacements.clear ();
+}
+
 int
 Editor::time_stretch (RegionSelection& regions, Temporal::ratio_t const & ratio, bool fixed_end)
 {
 	RegionList audio;
 	RegionList midi;
-
-	begin_reversible_command (_("stretch/shrink"));
-
-	for (RegionSelection::iterator i = regions.begin(); i != regions.end(); ++i) {
-		if  ((*i)->region()->data_type() == DataType::AUDIO) {
-			audio.push_back ((*i)->region());
-		} else if  ((*i)->region()->data_type() == DataType::MIDI) {
-			midi.push_back ((*i)->region());
+	for (auto const& view : regions) {
+		auto region = view->region ();
+		if (region->data_type () == DataType::AUDIO) {
+			audio.push_back (region);
+		} else if (region->data_type () == DataType::MIDI) {
+			midi.push_back (region);
 		}
 	}
 
-	int aret = time_fx (audio, ratio, false, fixed_end);
-	if (aret < 0) {
-		abort_reversible_command ();
-		return aret;
+	int const rendered = time_fx (audio, ratio, false);
+	if (rendered < 0) {
+		return -1;
+	}
+	TimeFXDialog::Replacements replacements;
+	if (rendered > 0) {
+		replacements.swap (current_timefx->replacements);
 	}
 
-	PlaylistSet midi_playlists_affected;
-
-	for (RegionList::iterator i = midi.begin(); i != midi.end(); ++i) {
-		std::shared_ptr<Playlist> playlist = (*i)->playlist();
-
-		if (playlist) {
-			playlist->clear_changes ();
-		}
-
-	}
-
-	ARDOUR::TimeFXRequest request;
+	TimeFXRequest request;
 	request.time_fraction = ratio;
-
-	for (RegionList::iterator i = midi.begin(); i != midi.end(); ++i) {
-		std::shared_ptr<Playlist> playlist = (*i)->playlist();
-
-		if (!playlist) {
+	for (auto const& region : midi) {
+		if (!region->playlist ()) {
 			continue;
 		}
-
 		MidiStretch stretch (*_session, request);
-		stretch.run (*i);
-
-		timepos_t newpos;
-
-		if (fixed_end)
-			newpos = regions.front()->region()->end_position().earlier(stretch.results[0]->length());
-		else
-			newpos = regions.front()->region()->position();
-
-		playlist->replace_region (regions.front()->region(), stretch.results[0], newpos);
-		midi_playlists_affected.insert (playlist);
-	}
-
-	for (PlaylistSet::iterator p = midi_playlists_affected.begin(); p != midi_playlists_affected.end(); ++p) {
-		PBD::StatefulDiffCommand* cmd = new StatefulDiffCommand (*p);
-		_session->add_command (cmd);
-		if (!cmd->empty ()) {
-			++aret;
+		if (stretch.run (region) || stretch.results.empty ()) {
+			discard_timefx_results (replacements);
+			return -1;
 		}
+		replacements.emplace_back (region, stretch.results.front ());
 	}
 
-	if (aret > 0) {
-		commit_reversible_command ();
-	} else {
-		abort_reversible_command ();
-	}
-
+	apply_timefx_results (*this, *_session, replacements, fixed_end, _("stretch/shrink"));
 	return 0;
 }
 
 int
 Editor::pitch_shift (RegionSelection& regions, float fraction)
 {
-	RegionList rl;
-
-	for (RegionSelection::iterator i = regions.begin(); i != regions.end(); ++i) {
-		rl.push_back ((*i)->region());
+	RegionList audio;
+	for (auto const& view : regions) {
+		audio.push_back (view->region ());
 	}
 
-	begin_reversible_command (_("pitch shift"));
-
-	int ret = time_fx (rl, fraction, true, false);
-
-	if (ret > 0) {
-		commit_reversible_command ();
-	} else {
-		abort_reversible_command ();
+	int const rendered = time_fx (audio, fraction, true);
+	if (rendered > 0) {
+		TimeFXDialog::Replacements replacements;
+		replacements.swap (current_timefx->replacements);
+		apply_timefx_results (*this, *_session, replacements, false, _("pitch shift"));
 	}
-
-	return ret < 0 ? -1 : 0;
+	return rendered < 0 ? -1 : 0;
 }
 
 /** @param val Percentage to time stretch by; ignored if pitch-shifting.
  *  @param pitching true to pitch shift, false to time stretch.
  *  @return -1 in case of error, otherwise number of regions processed */
 int
-Editor::time_fx (RegionList& regions, Temporal::ratio_t ratio, bool pitching, bool fixed_end)
+Editor::time_fx (RegionList& regions, Temporal::ratio_t ratio, bool pitching)
 {
 	delete current_timefx;
 
@@ -176,7 +181,7 @@ Editor::time_fx (RegionList& regions, Temporal::ratio_t ratio, bool pitching, bo
 	const timecnt_t newlen = regions.front()->length().scale (ratio);
 	const timepos_t pos = regions.front()->position ();
 
-	current_timefx = new TimeFXDialog (*this, pitching, oldlen, newlen, ratio, pos, fixed_end);
+	current_timefx = new TimeFXDialog (*this, pitching, oldlen, newlen, ratio, pos);
 	current_timefx->regions = regions;
 
 	switch (current_timefx->run ()) {
@@ -363,10 +368,9 @@ Editor::time_fx (RegionList& regions, Temporal::ratio_t ratio, bool pitching, bo
 }
 
 void
-Editor::do_timefx (bool fixed_end)
+Editor::do_timefx ()
 {
-	typedef std::map<std::shared_ptr<Region>, std::shared_ptr<Region> > ResultMap;
-	ResultMap results;
+	auto& results = current_timefx->replacements;
 
 	uint32_t const N = current_timefx->regions.size ();
 
@@ -412,7 +416,7 @@ Editor::do_timefx (bool fixed_end)
 		}
 
 		if (!fx->results.empty()) {
-			results[region] = fx->results.front();
+			results.emplace_back (region, fx->results.front ());
 		}
 
 		current_timefx->ascend ();
@@ -422,29 +426,9 @@ Editor::do_timefx (bool fixed_end)
 	pthread_setcancelstate (PTHREAD_CANCEL_DISABLE, NULL);
 	if (current_timefx->request.cancel) {
 		current_timefx->status = -1;
-		for (ResultMap::const_iterator i = results.begin(); i != results.end(); ++i) {
-			std::weak_ptr<Region> w = i->second;
-			RegionFactory::map_remove (w);
-		}
+		discard_timefx_results (results);
 	} else {
-		current_timefx->status = 0;
-		for (ResultMap::const_iterator i = results.begin(); i != results.end(); ++i) {
-			std::shared_ptr<Region> region = i->first;
-			std::shared_ptr<Region> new_region = i->second;
-			std::shared_ptr<Playlist> playlist = region->playlist();
-
-			playlist->clear_changes ();
-			if (fixed_end)
-				playlist->replace_region (region, new_region, region->end_position ().earlier(new_region->length ()));
-			else
-				playlist->replace_region (region, new_region, region->position());
-
-			PBD::StatefulDiffCommand* cmd = new StatefulDiffCommand (playlist);
-			_session->add_command (cmd);
-			if (!cmd->empty ()) {
-				++current_timefx->status;
-			}
-		}
+		current_timefx->status = results.size ();
 	}
 	pthread_setcancelstate (PTHREAD_CANCEL_ENABLE, NULL);
 
@@ -461,7 +445,7 @@ Editor::timefx_thread (void *arg)
 
 	pthread_setcanceltype (PTHREAD_CANCEL_ASYNCHRONOUS, 0);
 
-	tsd->editor.do_timefx (tsd->fixed_end);
+	tsd->editor.do_timefx ();
 
 	/* GACK! HACK! sleep for a bit so that our request buffer for the GUI
 	   event loop doesn't die before any changes we made are processed

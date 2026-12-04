@@ -6,21 +6,30 @@ session format and keeps the upstream license and credits.
 
 ## Track FX Bypass
 
-The FX button on each audio track's editor header temporarily hard-bypasses
+The FX button beside Solo in each audio and MIDI track header temporarily hard-bypasses
 user-visible effect inserts, external inserts and sends. Click again to restore
 the original hard activation states; native plug-in bypass controls, parameter
-automation, fader, pan and routing are not rewritten. The button lights while
-bypassed. The route owns the snapshot; ordinary session saving writes the
+automation, fader, pan and routing are not rewritten. In the default theme the FX button turns yellow while
+bypassed. A MIDI instrument keeps playing while its track effects are bypassed. The route owns the snapshot; ordinary session saving writes the
 original activation states so a temporary audition does not permanently disable
 the effects on reopening. Newly added processors are picked up on chain change.
-Instruments, internal monitoring, frozen tracks, region effects and downstream
-bus/master processing are outside this feature. Avoid changing individual
+Freezing a track ends the audition first so the normal chain is rendered.
+Instruments, internal monitoring, already-frozen tracks, region effects and
+downstream bus/master processing are outside this feature. Avoid changing individual
 processor bypass controls during the temporary audition.
 
 Native verification: start with mixed enabled/disabled effects and sends,
 toggle FX twice during playback, inspect the individual states, save/reopen
 while bypassed, test a second track, and check that volume/pan are unchanged.
 These are manual tests to run, not completed validation.
+
+## Undo for rendered pitch and time edits
+
+Pitch Shift and Time Stretch render first. Once the render succeeds, the
+editor replaces the selected regions and records the changes in one undo
+transaction, including playlist layering. A cancelled render leaves the
+previous edit available to Undo. Stretching several MIDI regions uses each
+region's own position or end anchor.
 
 ## Individual clip colors
 

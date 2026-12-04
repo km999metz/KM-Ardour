@@ -114,11 +114,13 @@ MidiStretch::run (std::shared_ptr<Region> r, Progress*)
 
 	new_src->copy_interpolation_from (src);
 
-	const int ret = finish (region, nsrcs, new_name);
+	if (finish (region, nsrcs, new_name) || results.empty ()) {
+		return -1;
+	}
 
 	/* set start (length) of new region to precisely match source start (length) */
 	results[0]->set_start (region->start().scale(_request.time_fraction));
 	results[0]->set_length (region->length().scale (_request.time_fraction));
 
-	return ret;
+	return 0;
 }

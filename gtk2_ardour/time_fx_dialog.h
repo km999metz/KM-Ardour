@@ -21,6 +21,9 @@
 
 #pragma once
 
+#include <utility>
+#include <vector>
+
 #include <ytkmm/adjustment.h>
 #include <ytkmm/spinbutton.h>
 #include <ytkmm/progressbar.h>
@@ -41,13 +44,15 @@ class TimeFXDialog : public ArdourDialog, public ProgressReporter
 {
 public:
 	/* We need a position so that BBT mode in the clock can function */
-	TimeFXDialog (Editor& e, bool for_pitch, Temporal::timecnt_t const & old_length, Temporal::timecnt_t const & new_length, Temporal::ratio_t const &, Temporal::timepos_t const & position, bool fixed_end);
+	TimeFXDialog (Editor& e, bool for_pitch, Temporal::timecnt_t const & old_length, Temporal::timecnt_t const & new_length, Temporal::ratio_t const &, Temporal::timepos_t const & position);
 
 	ARDOUR::TimeFXRequest request;
 	Editor&               editor;
 	bool                  pitching;
 	Gtk::ProgressBar      progress_bar;
 	ARDOUR::RegionList    regions;
+	using Replacements = std::vector<std::pair<std::shared_ptr<ARDOUR::Region>, std::shared_ptr<ARDOUR::Region>>>;
+	Replacements          replacements;
 
 	Gtk::ComboBoxText     stretch_opts_selector;
 	Gtk::Label            stretch_opts_label;
@@ -65,7 +70,6 @@ public:
 	Gtk::Button*          action_button;
 	Gtk::VBox             packer;
 	int                   status;
-	bool                  fixed_end;
 
 	sigc::connection first_cancel;
 	sigc::connection first_delete;

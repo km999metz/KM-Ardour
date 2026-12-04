@@ -253,6 +253,7 @@ protected:
 	ArdourWidgets::ArdourButton automation_button;
 	ArdourWidgets::ArdourButton fx_bypass_button;
 	void toggle_fx_bypass ();
+	void update_fx_bypass ();
 	ArdourWidgets::ArdourButton number_label;
 
 	Gtk::Menu           subplugin_menu;

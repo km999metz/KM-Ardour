@@ -266,13 +266,14 @@ RouteTimeAxisView::set_route (std::shared_ptr<Route> rt)
 		controls_table.attach (gm.get_gain_slider(), 0, 2, 2, 3, Gtk::FILL|Gtk::EXPAND, Gtk::FILL|Gtk::EXPAND, 1, 0);
 	}
 
-	if (is_audio_track ()) {
-		fx_bypass_button.set_name ("route button");
+	if (is_track ()) {
+		fx_bypass_button.set_name ("mute button");
 		fx_bypass_button.set_tweaks (ArdourButton::TrackHeader);
-		fx_bypass_button.set_active_state (_route->fx_bypassed () ? Gtkmm2ext::ExplicitActive : Gtkmm2ext::Off);
+		_route->FxBypassChanged.connect (*this, invalidator (*this), std::bind (&RouteTimeAxisView::update_fx_bypass, this), gui_context ());
+		update_fx_bypass ();
 		fx_bypass_button.set_act_on_release (true);
 		fx_bypass_button.signal_clicked.connect (sigc::mem_fun (*this, &RouteTimeAxisView::toggle_fx_bypass));
-		set_tooltip (fx_bypass_button, _("FX Bypass: temporarily bypass all track effects and sends; click again to restore their previous states"));
+		set_tooltip (fx_bypass_button, _("Bypass track effects and sends. Click again to restore them. Instruments keep playing."));
 		controls_table.attach (fx_bypass_button, 5, 6, 0, 1, Gtk::SHRINK, Gtk::SHRINK, 0, 0);
 		fx_bypass_button.show ();
 	}
@@ -494,10 +495,15 @@ RouteTimeAxisView::update_track_number_visibility ()
 void
 RouteTimeAxisView::toggle_fx_bypass ()
 {
-	if (!_route || !is_audio_track ()) {
+	if (!is_track () || track ()->freeze_state () == Track::Frozen) {
 		return;
 	}
 	_route->set_fx_bypassed (!_route->fx_bypassed ());
+}
+
+void
+RouteTimeAxisView::update_fx_bypass ()
+{
 	fx_bypass_button.set_active_state (_route->fx_bypassed () ? Gtkmm2ext::ExplicitActive : Gtkmm2ext::Off);
 }
 
@@ -2250,7 +2256,7 @@ RouteTimeAxisView::drop_instrument_ref ()
 void
 RouteTimeAxisView::processors_changed (RouteProcessorChange c)
 {
-	if (_route && is_audio_track () && _route->fx_bypassed () && c.type != RouteProcessorChange::MeterPointChange) {
+	if (is_track () && _route->fx_bypassed () && c.type != RouteProcessorChange::MeterPointChange) {
 		_route->set_fx_bypassed (true);
 	}
 	if (_route) {

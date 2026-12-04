@@ -334,6 +334,7 @@ public:
 	void disable_plugins (Placement);
 	void disable_plugins ();
 	void ab_plugins (bool forward);
+	PBD::Signal<void()> FxBypassChanged;
 	bool fx_bypassed () const;
 	void set_fx_bypassed (bool);
 	void clear_processors (Placement);

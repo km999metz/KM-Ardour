@@ -1362,13 +1362,13 @@ Route::fx_bypassed () const
 void
 Route::set_fx_bypassed (bool bypass)
 {
-	/* Match the existing A/B implementation's processor-list locking.
-	 * The snapshot lock is never held during ActiveChanged callbacks.
-	 */
-	PBD::RWLock::ReaderLock pl (_processor_lock);
+	/* Keep the processors alive while notifying observers outside both locks. */
 	ProcessorList enable, disable;
+	bool changed;
 	{
+		PBD::RWLock::ReaderLock pl (_processor_lock);
 		PBD::Mutex::Lock lm (_fx_bypass_lock);
+		changed = bypass != _fx_bypassed;
 		if (!bypass && !_fx_bypassed) {
 			return;
 		}
@@ -1414,6 +1414,9 @@ Route::set_fx_bypassed (bool bypass)
 		PBD::Mutex::Lock lm (_fx_bypass_lock);
 		_fx_bypass_states.clear ();
 		_fx_bypassed = false;
+	}
+	if (changed) {
+		FxBypassChanged ();
 	}
 }
 

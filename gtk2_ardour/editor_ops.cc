@@ -4090,6 +4090,11 @@ Editor::freeze_route ()
 		}
 	}
 
+	/* Freeze the normal signal chain, including its original active states. */
+	if (clicked_routeview->track ()->fx_bypassed ()) {
+		clicked_routeview->track ()->set_fx_bypassed (false);
+	}
+
 	InterThreadInfo itt;
 	current_interthread_info = &itt;
 

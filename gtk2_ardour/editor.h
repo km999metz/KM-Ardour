@@ -1988,7 +1988,7 @@ private:
 
 	TimeFXDialog* current_timefx;
 	static void* timefx_thread (void* arg);
-	void do_timefx (bool fixed_end);
+	void do_timefx ();
 
 	int time_stretch (RegionSelection&, Temporal::ratio_t const & fraction, bool fixed_end);
 	int pitch_shift (RegionSelection&, float cents);
@@ -2209,7 +2209,7 @@ private:
 	void toggle_show_touched_automation ();
 	void set_show_touched_automation (bool);
 
-	int time_fx (ARDOUR::RegionList&, Temporal::ratio_t ratio, bool pitching, bool fixed_end);
+	int time_fx (ARDOUR::RegionList&, Temporal::ratio_t ratio, bool pitching);
 	void toggle_sound_midi_notes ();
 
 	/** Flag for a bit of a hack wrt control point selection; see set_selected_control_point_from_click */
