@@ -126,6 +126,27 @@ CONFIG_VARIABLE (bool, interview_editing, "interview-editing", false)
 
 /* monitoring, mute, solo etc */
 
+/* KM: local, application-wide monitoring-only hearing profiles. */
+CONFIG_VARIABLE (bool, km_hc_enabled, "km-hc-enabled", false)
+CONFIG_VARIABLE (int32_t, km_hc_slot, "km-hc-slot", 0)
+CONFIG_VARIABLE (int32_t, km_hc_strength, "km-hc-strength", 50)
+CONFIG_VARIABLE (std::string, km_hc_name1, "km-hc-name1", "Profile 1")
+CONFIG_VARIABLE (std::string, km_hc_left1, "km-hc-left1", "")
+CONFIG_VARIABLE (std::string, km_hc_right1, "km-hc-right1", "")
+CONFIG_VARIABLE (std::string, km_hc_left_trim1, "km-hc-left-trim1", "0 0 0 0 0 0 0 0")
+CONFIG_VARIABLE (std::string, km_hc_right_trim1, "km-hc-right-trim1", "0 0 0 0 0 0 0 0")
+CONFIG_VARIABLE (std::string, km_hc_name2, "km-hc-name2", "Profile 2")
+CONFIG_VARIABLE (std::string, km_hc_left2, "km-hc-left2", "")
+CONFIG_VARIABLE (std::string, km_hc_right2, "km-hc-right2", "")
+CONFIG_VARIABLE (std::string, km_hc_left_trim2, "km-hc-left-trim2", "0 0 0 0 0 0 0 0")
+CONFIG_VARIABLE (std::string, km_hc_right_trim2, "km-hc-right-trim2", "0 0 0 0 0 0 0 0")
+CONFIG_VARIABLE (std::string, km_hc_name3, "km-hc-name3", "Profile 3")
+CONFIG_VARIABLE (std::string, km_hc_left3, "km-hc-left3", "")
+CONFIG_VARIABLE (std::string, km_hc_right3, "km-hc-right3", "")
+CONFIG_VARIABLE (std::string, km_hc_left_trim3, "km-hc-left-trim3", "0 0 0 0 0 0 0 0")
+CONFIG_VARIABLE (std::string, km_hc_right_trim3, "km-hc-right-trim3", "0 0 0 0 0 0 0 0")
+
+
 CONFIG_VARIABLE (bool, mute_affects_pre_fader, "mute-affects-pre-fader", false)
 CONFIG_VARIABLE (bool, mute_affects_post_fader, "mute-affects-post-fader", true)
 CONFIG_VARIABLE (bool, mute_affects_control_outs, "mute-affects-control-outs", true)
