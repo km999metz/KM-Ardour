@@ -10,14 +10,14 @@ permissions:
   actions: read
 
 concurrency:
-  group: km-native-smoke-${{ github.ref }}
+  group: km-native-smoke-15-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   smoke:
     # Set false and push this branch to disable the job and cancel an older run.
     if: ${{ github.repository == 'km999metz/KM-Ardour' && true }}
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 10
     env:
       SOURCE_REPOSITORY: km999metz/KM-Ardour
