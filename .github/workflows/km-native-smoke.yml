@@ -21,8 +21,8 @@ jobs:
     timeout-minutes: 10
     env:
       SOURCE_REPOSITORY: km999metz/KM-Ardour
-      SOURCE_RUN_ID: 47154092571
-      SOURCE_SHA: 5923b8f6ff96732c4474d0c951b6434e4ba6622c
+      SOURCE_RUN_ID: 47381041504
+      SOURCE_SHA: 7295a41e0c12883914063046b457264964980d1c
       SOURCE_BRANCH: km/macos-official-stack
       SOURCE_WORKFLOW_PATH: .github/workflows/km-macos-official-stack.yml
       SOURCE_ARTIFACT: KM-Ardour-macOS-arm64-official-stack
@@ -34,6 +34,7 @@ jobs:
         shell: bash
         run: |
           python3 - <<'PY'
+          import base64
           import datetime
           import hashlib
           import json
@@ -71,7 +72,7 @@ jobs:
               'bundle_modified_or_resigned': False,
               'limitations': [
                   'Native command-line launch and dummy session checks; optional bounded GUI capture is separate.',
-                  'A screenshot does not establish visual correctness; no gestures, playback, hardware audio, or plug-in tests.',
+                  'FX state checks use bundled effects and a test instrument. No hardware audio or third-party plug-ins are tested.',
                   'No user song was opened; no performance comparison or beachball fix is proven.',
                   'This external report does not rewrite the build-time metadata in the app.',
                   'The runner uses its current macOS; this does not test every supported macOS.',
@@ -514,9 +515,37 @@ jobs:
                       report['checks']['dummy-session']['passed'] = False
                       raise RuntimeError('The dummy backend did not create a valid 48 kHz session')
                   report['checks']['dummy-session']['session_xml_valid'] = True
+                  script_path = '/contents/tools/km/tests/track_fx_bypass.lua?ref=' + expected_sha
+                  test_source = api_json(prefix + script_path)
+                  script_bytes = base64.b64decode(test_source['content'])
+                  script_sha = hashlib.sha1(b'blob ' + str(len(script_bytes)).encode() + b'\x00' + script_bytes).hexdigest()
+                  if script_sha != test_source['sha'] or test_source['size'] != len(script_bytes):
+                      raise RuntimeError('Track FX test source did not match the repository blob')
+                  test_script = work / 'track_fx_bypass.lua'
+                  test_script.write_bytes(script_bytes)
+                  fx_session = work / 'Track FX check'
+                  fx_env = dict(runtime_env, LV2_PATH=str(contents / 'lib/LV2'))
+                  lua = contents / 'MacOS/ardour9-lua'
+                  for mode in ('create', 'reopen'):
+                      key = 'track-fx-' + mode
+                      output = check(key, [lua, test_script, fx_session, mode], timeout=100, env=fx_env)
+                      if 'Track FX ' + mode + ' passed' not in output:
+                          report['checks'][key]['passed'] = False
+                          raise RuntimeError('Track FX test did not reach its final assertion')
+                  signal_script = work / 'track_fx_signal.lua'
+                  signal_script.write_text('local directory, output_dir = arg[1], arg[2]\nassert (load_session (directory, "Track FX check"))\nlocal track = Session:route_by_name ("Audio test")\nlocal buses = Session:new_audio_route (2, 2, ARDOUR.RouteGroup (), 1, "Test FX Return",\n\tARDOUR.PresentationInfo.Flag.AudioBus, ARDOUR.PresentationInfo.max_order)\nlocal bus = buses:front ()\nbus:gain_control ():set_value (0, PBD.GroupControlDisposition.NoGroup)\nlocal senders = ARDOUR.RouteListPtr ()\nsenders:push_back (track)\nSession:add_internal_sends (bus, ARDOUR.Placement.PostFader, senders)\nlocal first, second = track:nth_send (0), track:nth_send (1)\nassert (not first:isnil () and not second:isnil ())\nlocal aux = first:to_internalsend ():isnil () and second or first\nassert (not aux:to_internalsend ():isnil ())\naux:activate ()\nlocal eq = track:nth_plugin (0)\nlocal soft_bypass = track:nth_plugin (1):to_plugininsert ()\nsoft_bypass:activate ()\nsoft_bypass:enable (false)\nassert (soft_bypass:active () and not soft_bypass:enabled ())\nassert (ARDOUR.LuaAPI.set_processor_param (eq, 16, -12))\nlocal tone = ARDOUR.LuaAPI.new_plugin (Session, "SinGen", ARDOUR.PluginType.Lua, "")\nassert (not tone:isnil ())\nassert (track:add_processor_by_index (tone, 0, nil, true) == 0)\nlocal function render (name, dry)\n\ttrack:set_fx_bypassed (dry)\n\tassert (tone:active () and eq:active () ~= dry and aux:active () ~= dry)\n\tassert (soft_bypass:active () ~= dry and not soft_bypass:enabled ())\n\tlocal export = ARDOUR.LuaAPI.simple_export (Session)\n\tassert (export:set_preset ("75969a1c-3133-4694-864b-a1fa50e43348"))\n\texport:set_folder (output_dir .. "/" .. name)\n\texport:set_name (name)\n\texport:set_range (0, 96000)\n\tassert (export:run_export (), name)\nend\nrender ("wet", false)\nrender ("dry", true)\nrender ("restored", false)\nprint ("Track FX renders passed")\n')
+                  measure = work / 'measure_fx_signal.py'
+                  measure.write_text("import array\nimport json\nimport math\nfrom pathlib import Path\nimport sys\nimport wave\n\nlevels = {}\nfor name in ('wet', 'dry', 'restored'):\n    files = list((Path(sys.argv[1]) / name).glob('*.wav'))\n    assert len(files) == 1, files\n    with wave.open(str(files[0]), 'rb') as wav:\n        assert wav.getsampwidth() == 2 and wav.getframerate() == 48000\n        wav.setpos(wav.getframerate() // 2)\n        samples = array.array('h', wav.readframes(wav.getframerate()))\n        assert len(samples) == wav.getframerate() * wav.getnchannels()\n        rms = math.sqrt(sum(x * x for x in samples) / len(samples)) / 32768\n        assert rms > 0.001, (name, rms)\n        levels[name] = 20 * math.log10(rms)\nchange = levels['dry'] - levels['wet']\nrestore_error = levels['restored'] - levels['wet']\nassert abs(change - 12) < 0.35, levels\nassert abs(restore_error) < 0.15, levels\nprint(json.dumps({'dBFS_RMS': levels, 'dry_minus_wet_dB': change, 'restored_minus_wet_dB': restore_error}))\n")
+                  rendered = work / 'rendered'
+                  output = check('track-fx-render', [lua, signal_script, fx_session, rendered], timeout=90, env=fx_env)
+                  if 'Track FX renders passed' not in output:
+                      report['checks']['track-fx-render']['passed'] = False
+                      raise RuntimeError('Audio export did not reach its final assertion')
+                  output = check('track-fx-audio', [sys.executable, measure, rendered])
+                  report['checks']['track-fx-audio']['measurements'] = json.loads(output)
                   report['passed'] = True
                   try:
-                      report['gui_capture'] = capture_gui(main, contents, session, work, runtime_env, metadata)
+                      report['gui_capture'] = capture_gui(main, contents, fx_session, work, runtime_env, metadata)
                   except Exception as error:
                       report['gui_capture'] = {'optional': True, 'status': 'unverified',
                                                'visual_validation_passed': None, 'reason': str(error)}
