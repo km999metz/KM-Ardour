@@ -547,7 +547,10 @@ int main(int argc, char **argv)
          * it. Ardour calls gtk_application_ready(), which performs this step;
          * this standalone driver must likewise complete AppKit startup before
          * exercising native panels or querying its Accessibility window tree. */
-        if (![NSApp setActivationPolicy:NSApplicationActivationPolicyRegular])
+        printf("INITIAL native activation policy=%ld\n", (long)[NSApp activationPolicy]);
+        fflush(stdout);
+        if ([NSApp activationPolicy] != NSApplicationActivationPolicyRegular &&
+            ![NSApp setActivationPolicy:NSApplicationActivationPolicyRegular])
             fail("Cannot establish the native test application's activation policy");
         [NSApp finishLaunching];
         [NSApp activateIgnoringOtherApps:YES];
