@@ -119,7 +119,7 @@ pass/fail results. A listed test is not evidence that it has passed. These check
 do not establish performance or compatibility with Waves or other third-party
 plugins, hardware audio, user sessions, or every supported macOS release.
 
-### 9.10.46 validation record
+### Initial 9.10.46 validation record
 
 The development package was compiled from
 `fd8fc2123bd6d6a21c15c72d893e17f910e279ff`, with ZIP SHA-256
@@ -143,6 +143,30 @@ Save, but an actual Save operation still needs interactive verification. The
 9.10.46 download is a development build with this outstanding check, not a fully
 validated release. Physical-trackpad use and third-party plugin editors also
 remain interactive checks.
+
+### Final 9.10.46 validation result
+
+[Native validation run 47458479906](https://github.com/km999metz/KM-Ardour/actions/runs/47458479906)
+passed every automated check against the same 9.10.46 archive and source
+revision identified above. This resolves the earlier Save-acceptance gap.
+Strict signature verification passed both before and after the tests; the
+application bundle was not modified or re-signed.
+
+The standalone driver now completes AppKit startup as Ardour itself does. With
+the runner's existing Accessibility authorization, it locates the single
+enabled Save button in its own focused native panel and performs the public
+press action. The actual GTK response was ACCEPT. The returned filename used
+macOS's decomposed Unicode representation and resolved `/var` to `/private/var`;
+the test verified the same parent device/inode and canonically identical
+basename, and confirmed that the chooser itself did not write a file. No
+permission was requested or changed and no modal result was forced.
+
+Package identity/checksum, native launch and dummy-session creation, the
+bundled-plugin history fixture, native panel modes and cancellation, repeated
+dialog presentation, embedded selection preservation and scoped magnification
+callback delivery/removal all passed. Hardware playback, a physical trackpad,
+third-party plugin editors, existing user sessions and every supported macOS
+version remain outside these automated checks.
 
 ### Interactive checks
 
