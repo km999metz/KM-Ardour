@@ -109,6 +109,13 @@ static void check_scoped_magnification(void)
 }
 
 @implementation PanelDriver
+- (void)dealloc
+{
+    [directory release];
+    [filename release];
+    [deadline release];
+    [super dealloc];
+}
 - (void)tick:(NSTimer *)timer
 {
     if ([deadline timeIntervalSinceNow] <= 0) fail("Native panel did not complete within 12 seconds");
@@ -142,9 +149,12 @@ static void check_scoped_magnification(void)
 
 static NSTimer *start_driver(PanelDriver *driver)
 {
-    driver->deadline = [NSDate dateWithTimeIntervalSinceNow:12];
-    NSTimer *timer = [NSTimer timerWithTimeInterval:0.1 target:driver
-        selector:@selector(tick:) userInfo:nil repeats:YES];
+    /* GDK drains its own autorelease pool when entering the GTK main loop.
+     * Everything used after that entry must have explicit ownership. */
+    [driver->deadline release];
+    driver->deadline = [[NSDate dateWithTimeIntervalSinceNow:12] retain];
+    NSTimer *timer = [[NSTimer timerWithTimeInterval:0.1 target:driver
+        selector:@selector(tick:) userInfo:nil repeats:YES] retain];
     [[NSRunLoop mainRunLoop] addTimer:timer forMode:NSDefaultRunLoopMode];
     [[NSRunLoop mainRunLoop] addTimer:timer forMode:NSModalPanelRunLoopMode];
     return timer;
@@ -152,12 +162,14 @@ static NSTimer *start_driver(PanelDriver *driver)
 
 static void check_dialog(int action, BOOL multiple, BOOL accept, NSString *directory)
 {
+    printf("RUN dialog action=%d multiple=%d accept=%d\n", action, multiple, accept);
+    fflush(stdout);
     PanelDriver *driver = [PanelDriver new];
     driver->action = action;
     driver->multiple = multiple;
     driver->accept = accept;
-    driver->directory = directory;
-    driver->filename = @"KM native save café.wav";
+    driver->directory = [directory copy];
+    driver->filename = [@"KM native save café.wav" retain];
     void *dialog = chooser_new("KM native panel check", NULL, action,
         "Cancel", CANCEL, "Select", ACCEPT, NULL);
     if (!dialog) fail("Could not construct chooser dialog");
@@ -168,6 +180,7 @@ static void check_dialog(int action, BOOL multiple, BOOL accept, NSString *direc
     NSTimer *timer = start_driver(driver);
     int response = dialog_run(dialog);
     [timer invalidate];
+    [timer release];
     if (!driver->observed) fail("Chooser returned without presenting an AppKit panel");
     if (response != (accept ? ACCEPT : CANCEL)) fail("Incorrect GTK response returned from native panel");
     if (action == OPEN && !multiple && !accept) {
@@ -178,6 +191,7 @@ static void check_dialog(int action, BOOL multiple, BOOL accept, NSString *direc
         timer = start_driver(driver);
         response = dialog_run(dialog);
         [timer invalidate];
+        [timer release];
         if (!driver->observed || response != CANCEL)
             fail("Re-running a visible chooser did not reopen its native panel");
     }
@@ -193,9 +207,9 @@ static void check_dialog(int action, BOOL multiple, BOOL accept, NSString *direc
     widget_hide(dialog);
     widget_destroy(dialog);
     object_unref(dialog);
+    [driver release];
     printf("PASS dialog action=%d multiple=%d accept=%d\n", action, multiple, accept);
     fflush(stdout);
-    [driver release];
 }
 
 static void find_choose_button(void *widget, void *result)
@@ -218,7 +232,7 @@ static void check_embedded(NSString *directory)
     void *chooser = chooser_widget_new(OPEN);
     container_add(window, chooser);
     widget_show_all(window);
-    NSString *existing = [directory stringByAppendingPathComponent:@"existing.wav"];
+    NSString *existing = [[directory stringByAppendingPathComponent:@"existing.wav"] retain];
     if (!set_filename(chooser, [existing fileSystemRepresentation])) fail("Cannot preselect embedded file");
     void *button = NULL;
     find_choose_button(chooser, &button);
@@ -228,11 +242,13 @@ static void check_embedded(NSString *directory)
     NSTimer *timer = start_driver(driver);
     button_clicked(button);
     [timer invalidate];
+    [timer release];
     if (!driver->observed) fail("Embedded chooser did not open an NSOpenPanel");
     char *chosen = get_filename(chooser);
     if (!chosen || ![[NSString stringWithUTF8String:chosen] isEqualToString:existing])
         fail("Cancellation changed the embedded chooser's previous selection");
     free_data(chosen);
+    [existing release];
     widget_destroy(window);
     object_unref(window);
     [driver release];
@@ -274,7 +290,10 @@ int main(int argc, char **argv)
         LOAD(widget_get_window, "gtk_widget_get_window");
         LOAD(native_view, "gdk_quartz_window_get_nsview");
         LOAD(set_magnify, "gdk_quartz_window_set_magnify_callback");
-        NSString *directory = [NSString stringWithUTF8String:argv[2]];
+        /* gtk_init_check creates a GDK autorelease pool inside this outer
+         * pool; a convenience NSString would be freed at the first run(). */
+        NSString *directory = [[NSString alloc] initWithUTF8String:argv[2]];
+        if (!directory) fail("Temporary directory is not valid UTF-8");
         check_dialog(OPEN, NO, NO, directory);
         check_dialog(OPEN, YES, NO, directory);
         check_dialog(FOLDER, NO, NO, directory);
@@ -283,6 +302,7 @@ int main(int argc, char **argv)
         check_dialog(SAVE, NO, YES, directory);
         check_embedded(directory);
         check_scoped_magnification();
+        [directory release];
         puts("PASS all packaged native file panel checks");
     }
     return 0;

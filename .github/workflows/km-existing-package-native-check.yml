@@ -1,0 +1,56 @@
+name: KM Ardour 9.10.46 native package validation
+
+# Recheck the immutable finished app with the repaired external test driver.
+# This job neither rebuilds nor modifies or re-signs the application bundle.
+on:
+  push:
+    branches: [km/native-package-validation]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  native-check:
+    if: github.repository == 'km999metz/KM-Ardour'
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - name: Check out the corrected validation sources
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Download the exact finished 9.10.46 app
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47450006385
+          name: KM-Ardour-9.10.46-macOS-arm64
+          path: native-package
+
+      - name: Download the matching compiled plugin history test
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47450006385
+          name: km-native-test-drivers
+          path: native-test-drivers
+
+      - name: Validate the unchanged 9.10.46 package on Apple Silicon
+        run: |
+          python3 tools/km/tests/native_package_check.py \
+            --package-dir native-package \
+            --revision fd8fc2123bd6d6a21c15c72d893e17f910e279ff \
+            --version 9.10.46 \
+            --plugin-history-driver native-test-drivers/km-plugin-history-check \
+            --logs km-native-check-logs
+
+      - name: Upload the native validation results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: km-native-arm64-checks-9.10.46
+          path: km-native-check-logs
+          retention-days: 7
+          if-no-files-found: warn
