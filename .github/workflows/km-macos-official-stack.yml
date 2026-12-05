@@ -2,11 +2,12 @@ name: KM Ardour official dependency stack
 
 on:
   push:
-    branches: [km/macos-official-stack]
+    branches: [km/macos-official-stack, km/follow-drums-tempo-map]
     paths:
       - .github/workflows/km-macos-official-stack.yml
       - tools/km/**
       - tools/osx_packaging/**
+      - share/scripts/**
       - gtk2_ardour/**
       - libs/**
       - wscript
