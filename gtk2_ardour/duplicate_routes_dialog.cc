@@ -59,7 +59,8 @@ DuplicateRouteDialog::DuplicateRouteDialog ()
 	insert_at_combo.append (_("Before Selection"));
 	insert_at_combo.append (_("After Selection"));
 	insert_at_combo.append (_("Last"));
-	insert_at_combo.set_active (3);
+	/* Keep the common one-track duplicate directly beneath the original. */
+	insert_at_combo.set_active (2);
 
 	Gtk::Label* l = manage (new Label (_("Insert duplicates at: ")));
 	Gtk::HBox* b = manage (new HBox);
@@ -82,6 +83,10 @@ DuplicateRouteDialog::restart (Session* s)
 	}
 
 	set_session (s);
+
+	/* Default to adjacent duplicates on each invocation. Users can still
+	 * explicitly choose First, Before Selection, or Last in this dialog. */
+	insert_at_combo.set_active (2);
 
 	TrackSelection& tracks  (PublicEditor::instance().get_selection().tracks);
 	uint32_t ntracks = 0;
