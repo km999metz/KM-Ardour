@@ -59,6 +59,7 @@ using namespace ARDOUR_UI_UTILS;
 
 ColorThemeManager::ColorThemeManager ()
 	: reset_button (_("Restore Defaults"))
+	, alias_search_label (_("Search colors:"))
 	, palette_viewport (*palette_scroller.get_hadjustment(), *palette_scroller.get_vadjustment())
 	, palette_group (0)
 	, palette_window (0)
@@ -116,7 +117,9 @@ ColorThemeManager::ColorThemeManager ()
 	/* Now the alias list */
 
 	alias_list = TreeStore::create (alias_columns);
-	alias_display.set_model (alias_list);
+	alias_filter = TreeModelFilter::create (alias_list);
+	alias_filter->set_visible_func (sigc::mem_fun (*this, &ColorThemeManager::alias_row_visible));
+	alias_display.set_model (alias_filter);
 	alias_display.append_column (_("Object"), alias_columns.name);
 
 	Gtkmm2ext::CellRendererColorSelector* color_renderer = manage (new Gtkmm2ext::CellRendererColorSelector);
@@ -134,6 +137,14 @@ ColorThemeManager::ColorThemeManager ()
 	alias_display.signal_button_press_event().connect (sigc::mem_fun (*this, &ColorThemeManager::alias_button_press_event), false);
 
 	alias_scroller.add (alias_display);
+	alias_search_bar.set_spacing (8);
+	alias_search.set_width_chars (26);
+	alias_search_bar.pack_start (alias_search_label, false, false);
+	alias_search_bar.pack_start (alias_search, true, true);
+	alias_pane.set_spacing (5);
+	alias_pane.pack_start (alias_search_bar, false, false);
+	alias_pane.pack_start (alias_scroller, true, true);
+	alias_search.signal_changed ().connect (sigc::mem_fun (*this, &ColorThemeManager::alias_search_changed));
 
 	palette_group = initialize_palette_canvas (*palette_viewport.canvas());
 	palette_viewport.signal_size_allocate().connect (sigc::bind (sigc::mem_fun (*this, &ColorThemeManager::palette_canvas_allocated), palette_group, palette_viewport.canvas(),
@@ -142,7 +153,7 @@ ColorThemeManager::ColorThemeManager ()
 
 	modifier_scroller.add (modifier_vbox);
 
-	notebook.append_page (alias_scroller, _("Items"));
+	notebook.append_page (alias_pane, _("Items"));
 	notebook.append_page (palette_scroller, _("Palette"));
 	notebook.append_page (modifier_scroller, _("Transparency"));
 
@@ -491,6 +502,42 @@ ColorThemeManager::choose_color_from_palette (string const & name)
 }
 
 void
+ColorThemeManager::alias_search_changed ()
+{
+	if (alias_filter) {
+		alias_filter->refilter ();
+		if (!alias_search.get_text ().empty ()) {
+			alias_display.expand_all ();
+		}
+	}
+}
+
+bool
+ColorThemeManager::alias_row_visible (const Gtk::TreeModel::const_iterator& iter)
+{
+	const Glib::ustring term = alias_search.get_text ().casefold ();
+	if (term.empty ()) {
+		return true;
+	}
+
+	const Glib::ustring key = Glib::ustring (std::string ((*iter)[alias_columns.key])).casefold ();
+	const Glib::ustring name = Glib::ustring (std::string ((*iter)[alias_columns.name])).casefold ();
+	if (key.find (term) != Glib::ustring::npos || name.find (term) != Glib::ustring::npos) {
+		return true;
+	}
+
+	/* Preserve a category heading only if a child color matches the query. */
+	for (Gtk::TreeModel::Children::const_iterator child = (*iter).children ().begin ();
+	     child != (*iter).children ().end (); ++child) {
+		const Glib::ustring child_key = Glib::ustring (std::string ((*child)[alias_columns.key])).casefold ();
+		if (child_key.find (term) != Glib::ustring::npos) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void
 ColorThemeManager::setup_aliases ()
 {
 	using namespace ArdourCanvas;
@@ -577,7 +624,7 @@ ColorThemeManager::alias_button_press_event (GdkEventButton* ev)
 		return false;
 
 	case 1: /* color */
-		if ((iter = alias_list->get_iter (path))) {
+		if ((iter = alias_display.get_model ()->get_iter (path))) {
 			string target_color_alias = (*iter)[alias_columns.key];
 			if (!target_color_alias.empty()) {
 				choose_color_from_palette (target_color_alias);

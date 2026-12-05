@@ -21,6 +21,8 @@
 
 #include <ytkmm/treeview.h>
 #include <ytkmm/treestore.h>
+#include <ytkmm/treemodelfilter.h>
+#include <ytkmm/entry.h>
 #include <ytkmm/scrolledwindow.h>
 #include <ytkmm/colorselection.h>
 #include <ytkmm/button.h>
@@ -117,7 +119,15 @@ private:
 	ColorAliasModelColumns       alias_columns;
 	Gtk::TreeView                alias_display;
 	Glib::RefPtr<Gtk::TreeStore> alias_list;
+	Glib::RefPtr<Gtk::TreeModelFilter> alias_filter;
+	Gtk::VBox                    alias_pane;
+	Gtk::HBox                    alias_search_bar;
+	Gtk::Label                   alias_search_label;
+	Gtk::Entry                   alias_search;
 	Gtk::ScrolledWindow          alias_scroller;
+
+	void alias_search_changed ();
+	bool alias_row_visible (const Gtk::TreeModel::const_iterator&);
 
 	bool alias_button_press_event (GdkEventButton*);
 
