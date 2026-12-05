@@ -1,12 +1,13 @@
 /* Exercise the public chooser API in the exact packaged libytk.
  * The small test driver is compiled on the validation host, outside the app.
  * It never changes or re-signs the production bundle or requests permission.
- * Save acceptance requires pre-existing Accessibility/event-posting access;
+ * Save acceptance requires pre-existing Accessibility access;
  * the other checks need neither that access nor user input.
  */
 #import <Cocoa/Cocoa.h>
 #import <ApplicationServices/ApplicationServices.h>
 #include <dlfcn.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -55,6 +56,178 @@ static void *symbol(const char *name)
     return p;
 }
 
+typedef struct {
+    CFStringRef windowTitle;
+    CFStringRef buttonTitle;
+    AXError result;
+} AXSaveRequest;
+
+static CFTypeRef ax_copy_value(AXUIElementRef element, CFStringRef attribute)
+{
+    CFTypeRef value = NULL;
+    if (AXUIElementCopyAttributeValue(element, attribute, &value) != kAXErrorSuccess) {
+        if (value) CFRelease(value);
+        return NULL;
+    }
+    return value;
+}
+
+static BOOL ax_string_equal(CFTypeRef value, CFStringRef expected)
+{
+    return value && CFGetTypeID(value) == CFStringGetTypeID() && CFEqual(value, expected);
+}
+
+static BOOL ax_true(CFTypeRef value)
+{
+    return value && CFGetTypeID(value) == CFBooleanGetTypeID() && CFBooleanGetValue(value);
+}
+
+static const char *ax_text(CFTypeRef value, char *buffer, size_t size)
+{
+    if (!value || CFGetTypeID(value) != CFStringGetTypeID()) return "(absent)";
+    if (!CFStringGetCString(value, buffer, size, kCFStringEncodingUTF8)) return "(long title)";
+    return buffer;
+}
+
+/* AX requests to our own process run off the AppKit thread. The worker owns
+ * its AX objects and uses only copied immutable input, never driver ivars. */
+static void *press_save_accessibility(void *opaque)
+{
+    AXSaveRequest *request = opaque;
+    AXUIElementRef app = AXUIElementCreateApplication(getpid());
+    if (!app || AXUIElementSetMessagingTimeout(app, 0.5) != kAXErrorSuccess)
+        fail("Cannot initialize bounded Accessibility access to the test process");
+    const CFAbsoluteTime limit = CFAbsoluteTimeGetCurrent() + 8.0;
+    unsigned attempts = 0;
+    BOOL reportedWindow = NO;
+    while (CFAbsoluteTimeGetCurrent() < limit) {
+        ++attempts;
+        CFTypeRef focused = NULL;
+        AXError focusError = AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute, &focused);
+        CFArrayRef windows = NULL;
+        AXError windowError = AXUIElementCopyAttributeValues(app, kAXWindowsAttribute, 0, 8, &windows);
+        if (attempts == 1) {
+            printf("AX scope query: focus_status=%d windows_status=%d windows=%ld\n",
+                (int)focusError, (int)windowError, windows ? (long)CFArrayGetCount(windows) : 0L);
+            fflush(stdout);
+        }
+        BOOL scoped = focusError == kAXErrorSuccess && focused && CFGetTypeID(focused) == AXUIElementGetTypeID() &&
+            windowError == kAXErrorSuccess && windows &&
+            CFArrayContainsValue(windows, CFRangeMake(0, CFArrayGetCount(windows)), focused);
+        if (windows) CFRelease(windows);
+        if (!scoped) {
+            if (focused) CFRelease(focused);
+            usleep(100000);
+            continue;
+        }
+        AXUIElementRef window = (AXUIElementRef)focused;
+        if (AXUIElementSetMessagingTimeout(window, 0.5) != kAXErrorSuccess)
+            fail("Cannot bound Accessibility messaging for the focused test window");
+        CFTypeRef role = ax_copy_value(window, kAXRoleAttribute);
+        CFTypeRef title = ax_copy_value(window, kAXTitleAttribute);
+        CFTypeRef modal = ax_copy_value(window, kAXModalAttribute);
+        scoped = ax_string_equal(role, kAXWindowRole) &&
+            (ax_string_equal(title, request->windowTitle) || ax_true(modal));
+        if (scoped && !reportedWindow) {
+            char text[256];
+            printf("AX scoped focused window: title=%s modal=%d\n", ax_text(title, text, sizeof(text)), ax_true(modal));
+            fflush(stdout);
+            reportedWindow = YES;
+        }
+        if (role) CFRelease(role);
+        if (title) CFRelease(title);
+        if (modal) CFRelease(modal);
+        if (!scoped) {
+            CFRelease(window);
+            usleep(100000);
+            continue;
+        }
+
+        enum { MAX_NODES = 256, MAX_DEPTH = 12 };
+        CFMutableArrayRef nodes = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
+        unsigned depths[MAX_NODES] = {0};
+        AXUIElementRef selected = NULL;
+        unsigned matches = 0;
+        BOOL complete = YES;
+        CFArrayAppendValue(nodes, window);
+        for (CFIndex index = 0; index < CFArrayGetCount(nodes); ++index) {
+            if (CFAbsoluteTimeGetCurrent() >= limit) { complete = NO; break; }
+            AXUIElementRef node = (AXUIElementRef)CFArrayGetValueAtIndex(nodes, index);
+            if (AXUIElementSetMessagingTimeout(node, 0.5) != kAXErrorSuccess)
+                fail("Cannot bound Accessibility messaging for a panel element");
+            CFTypeRef nodeRole = ax_copy_value(node, kAXRoleAttribute);
+            if (!nodeRole) { complete = NO; break; }
+            if (ax_string_equal(nodeRole, kAXButtonRole)) {
+                CFTypeRef nodeTitle = ax_copy_value(node, kAXTitleAttribute);
+                CFTypeRef enabled = ax_copy_value(node, kAXEnabledAttribute);
+                if (ax_string_equal(nodeTitle, request->buttonTitle) || ax_string_equal(nodeTitle, CFSTR("Save"))) {
+                    char text[256];
+                    printf("AX candidate: role=AXButton title=%s enabled=%d\n", ax_text(nodeTitle, text, sizeof(text)), ax_true(enabled));
+                    fflush(stdout);
+                    if (ax_true(enabled)) {
+                        ++matches;
+                        if (!selected) selected = (AXUIElementRef)CFRetain(node);
+                    }
+                }
+                if (nodeTitle) CFRelease(nodeTitle);
+                if (enabled) CFRelease(enabled);
+            }
+            CFRelease(nodeRole);
+            CFIndex count = 0;
+            AXError childrenError = AXUIElementGetAttributeValueCount(node, kAXChildrenAttribute, &count);
+            if (childrenError == kAXErrorAttributeUnsupported || childrenError == kAXErrorNoValue)
+                continue;
+            if (childrenError != kAXErrorSuccess) { complete = NO; break; }
+            if (!count) continue;
+            if (depths[index] >= MAX_DEPTH || count > MAX_NODES - CFArrayGetCount(nodes))
+                fail("Save-panel Accessibility traversal exceeded its depth or node bound");
+            CFArrayRef children = NULL;
+            childrenError = AXUIElementCopyAttributeValues(node, kAXChildrenAttribute, 0, count, &children);
+            if (childrenError != kAXErrorSuccess || !children) { complete = NO; break; }
+            for (CFIndex childIndex = 0; childIndex < CFArrayGetCount(children); ++childIndex) {
+                CFTypeRef child = CFArrayGetValueAtIndex(children, childIndex);
+                if (CFGetTypeID(child) != AXUIElementGetTypeID()) continue;
+                if (CFArrayContainsValue(nodes, CFRangeMake(0, CFArrayGetCount(nodes)), child)) continue;
+                depths[CFArrayGetCount(nodes)] = depths[index] + 1;
+                CFArrayAppendValue(nodes, child);
+            }
+            CFRelease(children);
+        }
+        if (attempts == 1 || matches) {
+            printf("AX traversal: nodes=%ld enabled_matches=%u complete=%d\n", (long)CFArrayGetCount(nodes), matches, complete);
+            fflush(stdout);
+        }
+        CFRelease(nodes);
+        CFRelease(window);
+        if (complete && matches > 1) fail("More than one enabled Save button matched in the focused panel");
+        if (complete && matches == 1 && CFAbsoluteTimeGetCurrent() < limit) {
+            /* The sole matching enabled button is retained beyond traversal.
+             * AXPress follows its normal UI action; only GTK's actual returned
+             * response and filename can satisfy the acceptance check. */
+            if (AXUIElementSetMessagingTimeout(selected, 2.0) != kAXErrorSuccess)
+                fail("Cannot bound Accessibility Save-button action time");
+            request->result = AXUIElementPerformAction(selected, kAXPressAction);
+            printf("AX action: role=AXButton action=AXPress status=%d\n", (int)request->result);
+            fflush(stdout);
+            CFRelease(selected);
+            CFRelease(app);
+            return request;
+        }
+        if (selected) CFRelease(selected);
+        usleep(100000);
+    }
+    CFRelease(app);
+    fail("Save acceptance unverified: no unique enabled Save button was available in the test process's focused native panel within 8 seconds");
+    return NULL;
+}
+
+static void *press_save_accessibility_thread(void *opaque)
+{
+    @autoreleasepool {
+        return press_save_accessibility(opaque);
+    }
+}
+
 @interface PanelDriver : NSObject {
 @public
     int action;
@@ -64,6 +237,8 @@ static void *symbol(const char *name)
     BOOL acted;
     BOOL prepared;
     BOOL panelClosed;
+    BOOL axThreadStarted;
+    pthread_t axThread;
     NSString *directory;
     NSString *filename;
     NSDate *deadline;
@@ -125,9 +300,9 @@ static void check_scoped_magnification(void)
 {
     if ([deadline timeIntervalSinceNow] <= 0) {
         if (accept && panelClosed)
-            fail("Save panel closed after Return, but GtkFileChooser did not return a response");
+            fail("Save panel closed during Accessibility acceptance, but GtkFileChooser did not return a response");
         if (accept && acted)
-            fail("Save acceptance could not be verified: the panel stayed open after authorized WindowServer Return delivery; no modal result was forced");
+            fail("Save acceptance could not be verified: the panel stayed open during authorized Accessibility acceptance; no modal result was forced");
         if (accept && observed)
             fail("Save acceptance automation unavailable: the visible panel did not become the key window");
         fail("Native panel did not complete within 12 seconds");
@@ -169,34 +344,31 @@ static void check_scoped_magnification(void)
             if (![[panel nameFieldStringValue] isEqualToString:filename])
                 fail("Save panel did not receive the filename configured through GtkFileChooser");
 
-            /* Previous runner checks did not accept in-process synthetic NSEvents.
-             * Use WindowServer delivery only with authorization already held
-             * by this driver. These public queries never request permission. */
+            /* Use only Accessibility authorization already held by this
+             * process. No permission request or global event injection. */
             BOOL trusted = AXIsProcessTrusted();
-            BOOL canPost = CGPreflightPostEventAccess();
-            printf("EXISTING authorization: accessibility_trusted=%d event_posting=%d\n", trusted, canPost);
+            printf("EXISTING authorization: accessibility_trusted=%d\n", trusted);
             fflush(stdout);
             if (!trusted)
-                fail("Save acceptance unverified: this test process lacks existing Accessibility trust; no permission was requested and no event was posted");
-            if (!canPost)
-                fail("Save acceptance unverified: this test process lacks existing event-posting permission; no permission was requested and no event was posted");
+                fail("Save acceptance unverified: this test process lacks existing Accessibility trust; no permission was requested and no action was performed");
 
-            CGEventRef down = CGEventCreateKeyboardEvent(NULL, (CGKeyCode)36, YES);
-            CGEventRef up = CGEventCreateKeyboardEvent(NULL, (CGKeyCode)36, NO);
-            if (!down || !up) fail("Could not construct public Return key events");
-            CGEventSetFlags(down, 0);
-            CGEventSetFlags(up, 0);
+            AXSaveRequest *request = calloc(1, sizeof(*request));
+            if (!request) fail("Cannot allocate Accessibility Save request");
+            NSString *windowTitle = [panel title];
+            NSString *buttonTitle = [panel prompt];
+            request->windowTitle = CFStringCreateCopy(NULL, (CFStringRef)(windowTitle ? windowTitle : @""));
+            request->buttonTitle = CFStringCreateCopy(NULL, (CFStringRef)([buttonTitle length] ? buttonTitle : @"Save"));
+            if (!request->windowTitle || !request->buttonTitle)
+                fail("Cannot copy Accessibility Save request labels");
+            request->result = kAXErrorFailure;
             acted = YES;
-            printf("POSTING authorized Return to test process: pid=%d key=%d active=%d responder=%s\n",
+            printf("STARTING authorized AX Save search: pid=%d key=%d active=%d responder=%s\n",
                 getpid(), [panel isKeyWindow], [NSApp isActive],
                 [NSStringFromClass([[panel firstResponder] class]) UTF8String]);
             fflush(stdout);
-            CGEventPostToPid(getpid(), down);
-            CGEventPostToPid(getpid(), up);
-            CFRelease(down);
-            CFRelease(up);
-            printf("RETURNED authorized Return delivery: panel_visible=%d\n", [panel isVisible]);
-            fflush(stdout);
+            if (pthread_create(&axThread, NULL, press_save_accessibility_thread, request) != 0)
+                fail("Cannot start the Accessibility Save worker");
+            axThreadStarted = YES;
         } else {
             acted = YES;
             [panel cancel:nil];
@@ -247,6 +419,19 @@ static void check_dialog(int action, BOOL multiple, BOOL accept, NSString *direc
     fflush(stdout);
     [timer invalidate];
     [timer release];
+    if (driver->axThreadStarted) {
+        void *result = NULL;
+        if (pthread_join(driver->axThread, &result) != 0 || !result)
+            fail("Cannot join the Accessibility Save worker");
+        driver->axThreadStarted = NO;
+        AXSaveRequest *request = result;
+        AXError actionResult = request->result;
+        CFRelease(request->windowTitle);
+        CFRelease(request->buttonTitle);
+        free(request);
+        if (actionResult != kAXErrorSuccess)
+            fail("The Accessibility Save-button press did not report success");
+    }
     if (!driver->observed) fail("Chooser returned without presenting an AppKit panel");
     if (response != (accept ? ACCEPT : CANCEL)) fail("Incorrect GTK response returned from native panel");
     if (action == OPEN && !multiple && !accept) {
