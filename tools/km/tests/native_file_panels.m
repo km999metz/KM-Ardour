@@ -124,7 +124,7 @@ static void check_scoped_magnification(void)
         if (accept && panelClosed)
             fail("Save panel closed after Return, but GtkFileChooser did not return a response");
         if (accept && acted)
-            fail("Save acceptance could not be verified: the panel stayed open after the posted Return event; no modal result was forced");
+            fail("Save acceptance could not be verified: the panel stayed open after direct Return delivery; no modal result was forced");
         if (accept && observed)
             fail("Save acceptance automation unavailable: the visible panel did not become the key window");
         fail("Native panel did not complete within 12 seconds");
@@ -167,8 +167,9 @@ static void check_scoped_magnification(void)
                 fail("Save panel did not receive the filename configured through GtkFileChooser");
 
             /* Since macOS 10.15, NSSavePanel.ok: cannot be called directly.
-             * Post Return through the public application event queue so the
+             * Deliver Return through the public NSWindow event method so the
              * visible panel performs its own normal validation and acceptance.
+             * This avoids application queue/modal routing of a synthetic key.
              * Never stop the modal loop or synthesize a GTK ACCEPT response. */
             NSTimeInterval now = [[NSProcessInfo processInfo] systemUptime];
             NSEvent *down = [NSEvent keyEventWithType:NSEventTypeKeyDown
@@ -181,9 +182,13 @@ static void check_scoped_magnification(void)
                 charactersIgnoringModifiers:@"\r" isARepeat:NO keyCode:36];
             if (!down || !up) fail("Could not construct public Return key events");
             acted = YES;
-            [NSApp postEvent:down atStart:NO];
-            [NSApp postEvent:up atStart:NO];
-            puts("DISPATCHED Return to visible key save panel");
+            printf("DELIVERING Return directly: key=%d active=%d event_window_matches=%d responder=%s\n",
+                [panel isKeyWindow], [NSApp isActive], [down window] == panel,
+                [NSStringFromClass([[panel firstResponder] class]) UTF8String]);
+            fflush(stdout);
+            [panel sendEvent:down];
+            [panel sendEvent:up];
+            printf("RETURNED direct Return delivery: panel_visible=%d\n", [panel isVisible]);
             fflush(stdout);
         } else {
             acted = YES;
@@ -281,6 +286,8 @@ static void find_choose_button(void *widget, void *result)
 
 static void check_embedded(NSString *directory)
 {
+    puts("RUN embedded native browse and cancellation");
+    fflush(stdout);
     void *window = window_new(0);
     object_ref_sink(window);
     void *chooser = chooser_widget_new(OPEN);
@@ -353,9 +360,13 @@ int main(int argc, char **argv)
         check_dialog(FOLDER, NO, NO, directory);
         check_dialog(CREATE_FOLDER, NO, NO, directory);
         check_dialog(SAVE, NO, NO, directory);
-        check_dialog(SAVE, NO, YES, directory);
         check_embedded(directory);
+        puts("RUN window-scoped magnification callback");
+        fflush(stdout);
         check_scoped_magnification();
+        /* Keep acceptance last: an unsupported automation route must not
+         * prevent the independent embedded and responder checks from running. */
+        check_dialog(SAVE, NO, YES, directory);
         [directory release];
         puts("PASS all packaged native file panel checks");
     }
