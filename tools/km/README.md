@@ -325,3 +325,7 @@ KM_CROSS_BUILD=1 KM_STACK_PREFIX=/tmp/km-arm64 bash tools/km/package-macos.sh
 - [Current dependencies](https://ardour.org/current_dependencies.html)
 - [Published ARM64 build host](https://nightly.ardour.org/i/A_MAC_arm64/info.txt)
 - [Published ARM64 build log](https://nightly.ardour.org/i/A_MAC_arm64/build_log.txt)
+
+## Reversion of macOS file panels
+
+The requested native macOS Open/Save replacement has been reverted. The original GTK file selection dialogs are used again. Plugin undo, pinch zoom and the new independent-ear hearing EQ are retained.

@@ -23,9 +23,6 @@
 
 #include "gtkfilechooserwidget.h"
 #include "gtkfilechooserdefault.h"
-#ifdef GDK_WINDOWING_QUARTZ
-#include "gtkfilechooserquartz.h"
-#endif
 #include "gtkfilechooserutils.h"
 #include "gtktypebuiltins.h"
 #include "gtkfilechooserembed.h"
@@ -103,11 +100,7 @@ gtk_file_chooser_widget_constructor (GType                  type,
 
   gtk_widget_push_composite_child ();
 
-#ifdef GDK_WINDOWING_QUARTZ
-  priv->impl = _gtk_file_chooser_quartz_new ();
-#else
   priv->impl = _gtk_file_chooser_default_new ();
-#endif
   
   gtk_box_pack_start (GTK_BOX (object), priv->impl, TRUE, TRUE, 0);
   gtk_widget_show (priv->impl);

@@ -50,10 +50,6 @@
 #include "gtkbuildable.h"
 #include "gtkalias.h"
 
-#ifdef GDK_WINDOWING_QUARTZ
-#include "gtkfilechooserquartz.h"
-#endif
-
 #ifdef GDK_WINDOWING_X11
 #include "ydk/gdkx.h"
 #endif
@@ -6795,14 +6791,6 @@ gtk_window_present_with_time (GtkWindow *window,
   GtkWidget *widget;
 
   g_return_if_fail (GTK_IS_WINDOW (window));
-
-#ifdef GDK_WINDOWING_QUARTZ
-  if (GTK_IS_FILE_CHOOSER_DIALOG (window))
-    {
-      _gtk_file_chooser_quartz_present_dialog (GTK_FILE_CHOOSER_DIALOG (window));
-      return;
-    }
-#endif
 
   widget = GTK_WIDGET (window);
 

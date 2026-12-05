@@ -298,7 +298,7 @@ if os.environ['KM_OFFICIAL_STACK'] == '1':
               'Actual SDK version: ' + profile['sdk'] + '. Build host: Intel macOS15.',
               'The reference is the published post-9.10 nightly profile; no separate',
               'production manifest for the stock9.10 installer was available.',
-              'The KM features are retained, including native macOS file panels,',
+              'The KM features are retained, including original GTK file dialogs,',
               'track/bus plugin undo and restored timeline pinch zoom.',
               'Plugin-owned file dialogs and unreported internal plugin changes',
               'remain under the third-party plugin\'s control.', '']

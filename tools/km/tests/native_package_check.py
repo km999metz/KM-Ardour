@@ -47,7 +47,7 @@ def main():
         "checks": {},
         "limitations": [
             "No hardware audio, user session, or third-party plugin was tested.",
-            "Native panel checks cover public chooser API integration, not every Ardour workflow.",
+            "GTK file dialogs restored; native AppKit file-panel checks are no longer applicable.",
             "Core plugin-history restoration is tested with bundled plugins; native plugin editor gestures still require interactive checks.",
             "This runner's macOS version does not cover every supported version.",
         ],
@@ -144,15 +144,6 @@ def main():
             check("plugin-history", [history_driver, work / "PluginHistory"], 110)
             env.pop("DYLD_LIBRARY_PATH", None)
             env.pop("LV2_PATH", None)
-            driver = work / "native-file-panels"
-            check("compile-panel-test-driver", ["/usr/bin/xcrun", "clang", "-fno-objc-arc",
-                "-framework", "Cocoa", "-framework", "ApplicationServices",
-                Path(__file__).with_name("native_file_panels.m").resolve(),
-                "-o", driver])
-            fixture = work / "chooser files"
-            fixture.mkdir()
-            (fixture / "existing.wav").write_bytes(b"Native chooser selection fixture\n")
-            check("native-file-panels", [driver, contents / "lib/libytk.dylib", fixture], 65)
             check("codesign-after", ["/usr/bin/codesign", "--verify", "--deep", "--strict", "--verbose=2", app])
             report["passed"] = True
     except Exception as error:

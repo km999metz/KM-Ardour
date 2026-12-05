@@ -575,9 +575,6 @@ gtk_file_chooser_button_set_current_folder (GtkFileChooser    *chooser,
   priv->current_folder_while_inactive = g_object_ref (file);
 
   update_combo_box (button);
-#ifdef GDK_WINDOWING_QUARTZ
-  update_label_and_image (button);
-#endif
 
   g_signal_emit_by_name (button, "current-folder-changed");
 
@@ -955,14 +952,8 @@ gtk_file_chooser_button_set_property (GObject      *object,
 	  gtk_widget_show (priv->button);
 	  break;
 	case GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER:
-#ifdef GDK_WINDOWING_QUARTZ
-	  /* Folder selection opens the native panel directly, like file selection. */
-	  gtk_widget_hide (priv->combo_box);
-	  gtk_widget_show (priv->button);
-#else
 	  gtk_widget_hide (priv->button);
 	  gtk_widget_show (priv->combo_box);
-#endif
 	  break;
 	default:
 	  g_assert_not_reached ();
@@ -1337,11 +1328,7 @@ gtk_file_chooser_button_mnemonic_activate (GtkWidget *widget,
       gtk_widget_grab_focus (priv->button);
       break;
     case GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER:
-#ifdef GDK_WINDOWING_QUARTZ
-      gtk_widget_grab_focus (priv->button);
-#else
       return gtk_widget_mnemonic_activate (priv->combo_box, group_cycling);
-#endif
       break;
     default:
       g_assert_not_reached ();

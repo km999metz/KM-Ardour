@@ -219,7 +219,6 @@ Editor::process_midi_export_dialog (MidiExportDialog& dialog, std::shared_ptr<Mi
 	string path = dialog.get_path ();
 
 	if (Glib::file_test (path, Glib::FILE_TEST_EXISTS)) {
-#ifndef __APPLE__
 		bool overwrite = ARDOUR_UI_UTILS::overwrite_file_dialog (dialog,
 									 _("Confirm MIDI File Overwrite"),
 									 _("A file with the same name already exists. Do you want to overwrite it?"));
@@ -227,8 +226,6 @@ Editor::process_midi_export_dialog (MidiExportDialog& dialog, std::shared_ptr<Mi
 		if (!overwrite) {
 			return false;
 		}
-#endif
-		/* On macOS, NSSavePanel already confirmed replacement. */
 
 		/* force ::g_unlink because the backend code will
 		   go wrong if it tries to open an existing

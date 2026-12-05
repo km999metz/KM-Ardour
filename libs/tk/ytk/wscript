@@ -236,7 +236,6 @@ libytk_x11_sources = [
 
 libytk_quartz_sources = [
     'gtkclipboard-quartz.c',
-    'gtkfilechooserquartz.c',
     'gtkdnd-quartz.c',
     'gtkmountoperation-stub.c',
     'gtkplug-stub.c',
