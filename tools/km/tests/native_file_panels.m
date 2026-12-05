@@ -543,6 +543,16 @@ int main(int argc, char **argv)
         LOAD(widget_get_window, "gtk_widget_get_window");
         LOAD(native_view, "gdk_quartz_window_get_nsview");
         LOAD(set_magnify, "gdk_quartz_window_set_magnify_callback");
+        /* gtk_init_check creates NSApplication but does not finish launching
+         * it. Ardour calls gtk_application_ready(), which performs this step;
+         * this standalone driver must likewise complete AppKit startup before
+         * exercising native panels or querying its Accessibility window tree. */
+        if (![NSApp setActivationPolicy:NSApplicationActivationPolicyRegular])
+            fail("Cannot establish the native test application's activation policy");
+        [NSApp finishLaunching];
+        [NSApp activateIgnoringOtherApps:YES];
+        puts("FINISHED native test application startup");
+        fflush(stdout);
         /* gtk_init_check creates a GDK autorelease pool inside this outer
          * pool; a convenience NSString would be freed at the first run(). */
         NSString *directory = [[NSString alloc] initWithUTF8String:argv[2]];
