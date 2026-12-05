@@ -329,3 +329,27 @@ KM_CROSS_BUILD=1 KM_STACK_PREFIX=/tmp/km-arm64 bash tools/km/package-macos.sh
 ## Reversion of macOS file panels
 
 The requested native macOS Open/Save replacement has been reverted. The original GTK file selection dialogs are used again. Plugin undo, pinch zoom and the new independent-ear hearing EQ are retained.
+
+
+## Experimental Follow Drums tempo-map action (development branch)
+
+The new `share/scripts/KM_Follow_Drums.lua` EditorAction reads **one selected
+Drums audio region** using the bundled QM Vamp BarBeat tracker. It previews
+measured bar positions and quarter-note BPMs, rejects outliers or pre-existing
+tempo changes, and generates a per-bar 4/4 tempo map anchored to detected
+bar positions. Imported audio is **not** stretched or moved intentionally;
+verify any beat-locked MIDI material and all audio alignment after application.
+Create a separate session snapshot before testing. A zero or multi-bar intro
+can be accommodated; non-aligned short intros are rejected rather than
+silently producing a displaced grid. Changing tempo maps does not enable
+pitch-preserving slow practice/playback; Ardour's VariSpeed is distinct.
+
+Validation to date: Lua syntax parse and an isolated headless API stub test
+using five artificial downbeats (four 120 BPM markers). This is **not** a
+successful native Ardour run or an end-to-end audio-analysis test. Test the
+bundled plugin's timestamps, tempo-map semantics, preserve existing audio
+positions, and compare grid/downbeats on a real Suno stem before release.
+
+Keep the official-stack compiler, dependency manifest and packaging recipe
+unchanged. The feature branch adds only itself and `share/scripts/**` to
+the build workflow's push triggers for isolated validation.
