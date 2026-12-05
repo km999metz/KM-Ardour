@@ -59,6 +59,8 @@ static void *symbol(const char *name)
     BOOL accept;
     BOOL observed;
     BOOL acted;
+    BOOL prepared;
+    BOOL panelClosed;
     NSString *directory;
     NSString *filename;
     NSDate *deadline;
@@ -109,9 +111,24 @@ static void check_scoped_magnification(void)
 }
 
 @implementation PanelDriver
+- (void)dealloc
+{
+    [directory release];
+    [filename release];
+    [deadline release];
+    [super dealloc];
+}
 - (void)tick:(NSTimer *)timer
 {
-    if ([deadline timeIntervalSinceNow] <= 0) fail("Native panel did not complete within 12 seconds");
+    if ([deadline timeIntervalSinceNow] <= 0) {
+        if (accept && panelClosed)
+            fail("Save panel closed after Return, but GtkFileChooser did not return a response");
+        if (accept && acted)
+            fail("Save acceptance could not be verified: the panel stayed open after direct Return delivery; no modal result was forced");
+        if (accept && observed)
+            fail("Save acceptance automation unavailable: the visible panel did not become the key window");
+        fail("Native panel did not complete within 12 seconds");
+    }
     for (NSWindow *window in [NSApp windows]) {
         if (![window isKindOfClass:[NSSavePanel class]] || ![window isVisible]) continue;
         NSSavePanel *panel = (NSSavePanel *)window;
@@ -125,26 +142,76 @@ static void check_scoped_magnification(void)
             if ([open allowsMultipleSelection] != multiple)
                 fail("Incorrect multi-selection mode");
         }
-        observed = YES;
+        if (!observed) {
+            printf("OBSERVED AppKit panel=%s key=%d active=%d\n",
+                [NSStringFromClass([panel class]) UTF8String], [panel isKeyWindow], [NSApp isActive]);
+            fflush(stdout);
+            observed = YES;
+        }
         if (acted) return;
-        acted = YES;
         if (accept) {
-            [panel setDirectoryURL:[NSURL fileURLWithPath:directory isDirectory:YES]];
-            [panel setNameFieldStringValue:filename];
-            [panel ok:nil];
+            if (!prepared) {
+                /* The GTK API has already supplied the folder and filename.
+                 * Allow a run-loop turn for the remote panel to become key. */
+                prepared = YES;
+                [NSApp activateIgnoringOtherApps:YES];
+                [panel makeKeyAndOrderFront:nil];
+                printf("PREPARED save name=%s directory=%s\n",
+                    [[panel nameFieldStringValue] UTF8String],
+                    [[[panel directoryURL] path] UTF8String]);
+                fflush(stdout);
+                return;
+            }
+            if (![panel isKeyWindow]) return;
+            if (![[panel nameFieldStringValue] isEqualToString:filename])
+                fail("Save panel did not receive the filename configured through GtkFileChooser");
+
+            /* Since macOS 10.15, NSSavePanel.ok: cannot be called directly.
+             * Deliver Return through the public NSWindow event method so the
+             * visible panel performs its own normal validation and acceptance.
+             * This avoids application queue/modal routing of a synthetic key.
+             * Never stop the modal loop or synthesize a GTK ACCEPT response. */
+            NSTimeInterval now = [[NSProcessInfo processInfo] systemUptime];
+            NSEvent *down = [NSEvent keyEventWithType:NSEventTypeKeyDown
+                location:NSZeroPoint modifierFlags:0 timestamp:now
+                windowNumber:[panel windowNumber] context:nil characters:@"\r"
+                charactersIgnoringModifiers:@"\r" isARepeat:NO keyCode:36];
+            NSEvent *up = [NSEvent keyEventWithType:NSEventTypeKeyUp
+                location:NSZeroPoint modifierFlags:0 timestamp:now
+                windowNumber:[panel windowNumber] context:nil characters:@"\r"
+                charactersIgnoringModifiers:@"\r" isARepeat:NO keyCode:36];
+            if (!down || !up) fail("Could not construct public Return key events");
+            acted = YES;
+            printf("DELIVERING Return directly: key=%d active=%d event_window_matches=%d responder=%s\n",
+                [panel isKeyWindow], [NSApp isActive], [down window] == panel,
+                [NSStringFromClass([[panel firstResponder] class]) UTF8String]);
+            fflush(stdout);
+            [panel sendEvent:down];
+            [panel sendEvent:up];
+            printf("RETURNED direct Return delivery: panel_visible=%d\n", [panel isVisible]);
+            fflush(stdout);
         } else {
+            acted = YES;
             [panel cancel:nil];
         }
         return;
+    }
+    if (accept && acted && !panelClosed) {
+        panelClosed = YES;
+        puts("OBSERVED save panel closed; waiting for GTK response");
+        fflush(stdout);
     }
 }
 @end
 
 static NSTimer *start_driver(PanelDriver *driver)
 {
-    driver->deadline = [NSDate dateWithTimeIntervalSinceNow:12];
-    NSTimer *timer = [NSTimer timerWithTimeInterval:0.1 target:driver
-        selector:@selector(tick:) userInfo:nil repeats:YES];
+    /* GDK drains its own autorelease pool when entering the GTK main loop.
+     * Everything used after that entry must have explicit ownership. */
+    [driver->deadline release];
+    driver->deadline = [[NSDate dateWithTimeIntervalSinceNow:12] retain];
+    NSTimer *timer = [[NSTimer timerWithTimeInterval:0.1 target:driver
+        selector:@selector(tick:) userInfo:nil repeats:YES] retain];
     [[NSRunLoop mainRunLoop] addTimer:timer forMode:NSDefaultRunLoopMode];
     [[NSRunLoop mainRunLoop] addTimer:timer forMode:NSModalPanelRunLoopMode];
     return timer;
@@ -152,12 +219,14 @@ static NSTimer *start_driver(PanelDriver *driver)
 
 static void check_dialog(int action, BOOL multiple, BOOL accept, NSString *directory)
 {
+    printf("RUN dialog action=%d multiple=%d accept=%d\n", action, multiple, accept);
+    fflush(stdout);
     PanelDriver *driver = [PanelDriver new];
     driver->action = action;
     driver->multiple = multiple;
     driver->accept = accept;
-    driver->directory = directory;
-    driver->filename = @"KM native save café.wav";
+    driver->directory = [directory copy];
+    driver->filename = [@"KM native save café.wav" retain];
     void *dialog = chooser_new("KM native panel check", NULL, action,
         "Cancel", CANCEL, "Select", ACCEPT, NULL);
     if (!dialog) fail("Could not construct chooser dialog");
@@ -167,7 +236,10 @@ static void check_dialog(int action, BOOL multiple, BOOL accept, NSString *direc
     if (action == SAVE) set_name(dialog, [driver->filename UTF8String]);
     NSTimer *timer = start_driver(driver);
     int response = dialog_run(dialog);
+    printf("RETURNED GTK response=%d\n", response);
+    fflush(stdout);
     [timer invalidate];
+    [timer release];
     if (!driver->observed) fail("Chooser returned without presenting an AppKit panel");
     if (response != (accept ? ACCEPT : CANCEL)) fail("Incorrect GTK response returned from native panel");
     if (action == OPEN && !multiple && !accept) {
@@ -178,6 +250,7 @@ static void check_dialog(int action, BOOL multiple, BOOL accept, NSString *direc
         timer = start_driver(driver);
         response = dialog_run(dialog);
         [timer invalidate];
+        [timer release];
         if (!driver->observed || response != CANCEL)
             fail("Re-running a visible chooser did not reopen its native panel");
     }
@@ -193,9 +266,9 @@ static void check_dialog(int action, BOOL multiple, BOOL accept, NSString *direc
     widget_hide(dialog);
     widget_destroy(dialog);
     object_unref(dialog);
+    [driver release];
     printf("PASS dialog action=%d multiple=%d accept=%d\n", action, multiple, accept);
     fflush(stdout);
-    [driver release];
 }
 
 static void find_choose_button(void *widget, void *result)
@@ -213,12 +286,14 @@ static void find_choose_button(void *widget, void *result)
 
 static void check_embedded(NSString *directory)
 {
+    puts("RUN embedded native browse and cancellation");
+    fflush(stdout);
     void *window = window_new(0);
     object_ref_sink(window);
     void *chooser = chooser_widget_new(OPEN);
     container_add(window, chooser);
     widget_show_all(window);
-    NSString *existing = [directory stringByAppendingPathComponent:@"existing.wav"];
+    NSString *existing = [[directory stringByAppendingPathComponent:@"existing.wav"] retain];
     if (!set_filename(chooser, [existing fileSystemRepresentation])) fail("Cannot preselect embedded file");
     void *button = NULL;
     find_choose_button(chooser, &button);
@@ -228,11 +303,13 @@ static void check_embedded(NSString *directory)
     NSTimer *timer = start_driver(driver);
     button_clicked(button);
     [timer invalidate];
+    [timer release];
     if (!driver->observed) fail("Embedded chooser did not open an NSOpenPanel");
     char *chosen = get_filename(chooser);
     if (!chosen || ![[NSString stringWithUTF8String:chosen] isEqualToString:existing])
         fail("Cancellation changed the embedded chooser's previous selection");
     free_data(chosen);
+    [existing release];
     widget_destroy(window);
     object_unref(window);
     [driver release];
@@ -274,15 +351,23 @@ int main(int argc, char **argv)
         LOAD(widget_get_window, "gtk_widget_get_window");
         LOAD(native_view, "gdk_quartz_window_get_nsview");
         LOAD(set_magnify, "gdk_quartz_window_set_magnify_callback");
-        NSString *directory = [NSString stringWithUTF8String:argv[2]];
+        /* gtk_init_check creates a GDK autorelease pool inside this outer
+         * pool; a convenience NSString would be freed at the first run(). */
+        NSString *directory = [[NSString alloc] initWithUTF8String:argv[2]];
+        if (!directory) fail("Temporary directory is not valid UTF-8");
         check_dialog(OPEN, NO, NO, directory);
         check_dialog(OPEN, YES, NO, directory);
         check_dialog(FOLDER, NO, NO, directory);
         check_dialog(CREATE_FOLDER, NO, NO, directory);
         check_dialog(SAVE, NO, NO, directory);
-        check_dialog(SAVE, NO, YES, directory);
         check_embedded(directory);
+        puts("RUN window-scoped magnification callback");
+        fflush(stdout);
         check_scoped_magnification();
+        /* Keep acceptance last: an unsupported automation route must not
+         * prevent the independent embedded and responder checks from running. */
+        check_dialog(SAVE, NO, YES, directory);
+        [directory release];
         puts("PASS all packaged native file panel checks");
     }
     return 0;

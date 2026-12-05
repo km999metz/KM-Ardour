@@ -119,6 +119,31 @@ pass/fail results. A listed test is not evidence that it has passed. These check
 do not establish performance or compatibility with Waves or other third-party
 plugins, hardware audio, user sessions, or every supported macOS release.
 
+### 9.10.46 validation record
+
+The development package was compiled from
+`fd8fc2123bd6d6a21c15c72d893e17f910e279ff`, with ZIP SHA-256
+`d4c680374dcbb449d8838de83b5b72dd5e9baf1d6675dbd12b6cd0db749a5671`.
+The external harness was repaired and rerun against those same, unchanged
+package bytes in [native validation run 47454738658](https://github.com/km999metz/KM-Ardour/actions/runs/47454738658).
+
+On Apple Silicon macOS 26.7.2, package identity and checksum, strict signature
+verification before launch, application launch, dummy-session creation and
+the bundled-plugin history fixture passed. The real native panels opened and
+cancelled in each tested mode, repeated dialog presentation worked, embedded
+browsing preserved its previous selection on cancellation, and the scoped
+magnification callback was delivered and removed successfully.
+
+**The overall native check did not pass.** Save acceptance remains unverified:
+the panel displayed the configured Unicode filename and directory, became the
+active key window, but its remote content view did not accept either queued or
+direct synthetic Return events. The test does not force a modal response or
+mark this case as passed. This does not establish a failure when a person clicks
+Save, but an actual Save operation still needs interactive verification. The
+9.10.46 download is a development build with this outstanding check, not a fully
+validated release. Physical-trackpad use and third-party plugin editors also
+remain interactive checks.
+
 ### Interactive checks
 
 Use a disposable session or a copy of a song:

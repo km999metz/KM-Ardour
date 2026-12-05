@@ -66,6 +66,19 @@ def main():
             try:
                 process.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
+                if name == "native-file-panels":
+                    # A main-thread AppKit call can prevent the driver's own
+                    # timer from firing. Capture that thread before stopping
+                    # this test process; do not synthesize an acceptance result.
+                    try:
+                        sampled = subprocess.run(
+                            ["/usr/bin/sample", str(process.pid), "2", "-file",
+                             str(logs / "native-file-panels.sample.txt")],
+                            env=env, stdin=subprocess.DEVNULL, stdout=output,
+                            stderr=subprocess.STDOUT, timeout=10, check=False)
+                        entry["sample_exit_code"] = sampled.returncode
+                    except (OSError, subprocess.TimeoutExpired) as error:
+                        entry["sample_error"] = str(error)
                 os.killpg(process.pid, signal.SIGKILL)
                 process.wait(timeout=5)
                 entry["timed_out"] = True
@@ -138,7 +151,7 @@ def main():
             fixture = work / "chooser files"
             fixture.mkdir()
             (fixture / "existing.wav").write_bytes(b"Native chooser selection fixture\n")
-            check("native-file-panels", [driver, contents / "lib/libytk.dylib", fixture], 110)
+            check("native-file-panels", [driver, contents / "lib/libytk.dylib", fixture], 65)
             check("codesign-after", ["/usr/bin/codesign", "--verify", "--deep", "--strict", "--verbose=2", app])
             report["passed"] = True
     except Exception as error:
