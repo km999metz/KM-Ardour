@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 enum { OPEN = 0, SAVE = 1, FOLDER = 2, CREATE_FOLDER = 3 };
@@ -54,6 +55,21 @@ static void *symbol(const char *name)
     void *p = dlsym(RTLD_DEFAULT, name);
     if (!p) fail(name);
     return p;
+}
+
+static void log_path_bytes(const char *label, const char *path)
+{
+    if (!path) { printf("PATH %s: (null)\n", label); fflush(stdout); return; }
+    size_t length = strlen(path);
+    printf("PATH %s: bytes=%zu raw=", label, length);
+    for (size_t i = 0; i < length && i < 1024; ++i) {
+        unsigned char c = (unsigned char)path[i];
+        if (c >= 32 && c < 127 && c != '\\') putchar(c);
+        else printf("\\x%02x", c);
+    }
+    if (length > 1024) fputs("...(truncated)", stdout);
+    putchar('\n');
+    fflush(stdout);
 }
 
 typedef struct {
@@ -449,11 +465,35 @@ static void check_dialog(int action, BOOL multiple, BOOL accept, NSString *direc
     if (accept) {
         char *chosen = get_filename(dialog);
         NSString *expected = [directory stringByAppendingPathComponent:driver->filename];
-        if (!chosen || ![[NSString stringWithUTF8String:chosen] isEqualToString:expected])
+        const char *expectedNative = [expected fileSystemRepresentation];
+        log_path_bytes("chosen", chosen);
+        log_path_bytes("expected-filesystem", expectedNative);
+        log_path_bytes("expected-UTF8", [expected UTF8String]);
+        BOOL samePath = chosen && expectedNative && strcmp(chosen, expectedNative) == 0;
+        NSString *chosenPath = chosen ? [[NSFileManager defaultManager]
+            stringWithFileSystemRepresentation:chosen length:strlen(chosen)] : nil;
+        if (!samePath && chosenPath && [chosenPath isAbsolutePath]) {
+            /* Save panels may resolve /var to /private/var or normalize
+             * Unicode. Accept only the same existing directory and the same
+             * canonically equivalent basename; do not fold case or spelling. */
+            NSString *chosenParent = [chosenPath stringByDeletingLastPathComponent];
+            struct stat chosenStat, expectedStat;
+            samePath = stat([chosenParent fileSystemRepresentation], &chosenStat) == 0 &&
+                stat([directory fileSystemRepresentation], &expectedStat) == 0 &&
+                S_ISDIR(chosenStat.st_mode) && S_ISDIR(expectedStat.st_mode) &&
+                chosenStat.st_dev == expectedStat.st_dev && chosenStat.st_ino == expectedStat.st_ino &&
+                [[[chosenPath lastPathComponent] precomposedStringWithCanonicalMapping]
+                    isEqualToString:[[expected lastPathComponent] precomposedStringWithCanonicalMapping]];
+            if (samePath) puts("PATH matched existing parent identity and canonical basename");
+        } else if (samePath) {
+            puts("PATH matched native filesystem bytes");
+        }
+        if (!samePath)
             fail("Native save filename did not round-trip through GtkFileChooser");
-        free_data(chosen);
-        if ([[NSFileManager defaultManager] fileExistsAtPath:expected])
+        if ([[NSFileManager defaultManager] fileExistsAtPath:expected] ||
+            (chosenPath && [[NSFileManager defaultManager] fileExistsAtPath:chosenPath]))
             fail("Chooser unexpectedly wrote a file");
+        free_data(chosen);
     }
     widget_hide(dialog);
     widget_destroy(dialog);
