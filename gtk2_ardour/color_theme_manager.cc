@@ -59,9 +59,9 @@ using namespace ARDOUR_UI_UTILS;
 
 ColorThemeManager::ColorThemeManager ()
 	: reset_button (_("Restore Defaults"))
-	, alias_search_label (_("Search colors:"))
 	, palette_viewport (*palette_scroller.get_hadjustment(), *palette_scroller.get_vadjustment())
 	, palette_group (0)
+	, alias_search_label (_("Search colors:"))
 	, palette_window (0)
 	, color_theme_label (_("Color Theme"))
 {
