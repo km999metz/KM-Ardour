@@ -59,6 +59,8 @@ static void *symbol(const char *name)
     BOOL accept;
     BOOL observed;
     BOOL acted;
+    BOOL prepared;
+    BOOL panelClosed;
     NSString *directory;
     NSString *filename;
     NSDate *deadline;
@@ -118,7 +120,15 @@ static void check_scoped_magnification(void)
 }
 - (void)tick:(NSTimer *)timer
 {
-    if ([deadline timeIntervalSinceNow] <= 0) fail("Native panel did not complete within 12 seconds");
+    if ([deadline timeIntervalSinceNow] <= 0) {
+        if (accept && panelClosed)
+            fail("Save panel closed after Return, but GtkFileChooser did not return a response");
+        if (accept && acted)
+            fail("Save acceptance could not be verified: the panel stayed open after the posted Return event; no modal result was forced");
+        if (accept && observed)
+            fail("Save acceptance automation unavailable: the visible panel did not become the key window");
+        fail("Native panel did not complete within 12 seconds");
+    }
     for (NSWindow *window in [NSApp windows]) {
         if (![window isKindOfClass:[NSSavePanel class]] || ![window isVisible]) continue;
         NSSavePanel *panel = (NSSavePanel *)window;
@@ -132,17 +142,59 @@ static void check_scoped_magnification(void)
             if ([open allowsMultipleSelection] != multiple)
                 fail("Incorrect multi-selection mode");
         }
-        observed = YES;
+        if (!observed) {
+            printf("OBSERVED AppKit panel=%s key=%d active=%d\n",
+                [NSStringFromClass([panel class]) UTF8String], [panel isKeyWindow], [NSApp isActive]);
+            fflush(stdout);
+            observed = YES;
+        }
         if (acted) return;
-        acted = YES;
         if (accept) {
-            [panel setDirectoryURL:[NSURL fileURLWithPath:directory isDirectory:YES]];
-            [panel setNameFieldStringValue:filename];
-            [panel ok:nil];
+            if (!prepared) {
+                /* The GTK API has already supplied the folder and filename.
+                 * Allow a run-loop turn for the remote panel to become key. */
+                prepared = YES;
+                [NSApp activateIgnoringOtherApps:YES];
+                [panel makeKeyAndOrderFront:nil];
+                printf("PREPARED save name=%s directory=%s\n",
+                    [[panel nameFieldStringValue] UTF8String],
+                    [[[panel directoryURL] path] UTF8String]);
+                fflush(stdout);
+                return;
+            }
+            if (![panel isKeyWindow]) return;
+            if (![[panel nameFieldStringValue] isEqualToString:filename])
+                fail("Save panel did not receive the filename configured through GtkFileChooser");
+
+            /* Since macOS 10.15, NSSavePanel.ok: cannot be called directly.
+             * Post Return through the public application event queue so the
+             * visible panel performs its own normal validation and acceptance.
+             * Never stop the modal loop or synthesize a GTK ACCEPT response. */
+            NSTimeInterval now = [[NSProcessInfo processInfo] systemUptime];
+            NSEvent *down = [NSEvent keyEventWithType:NSEventTypeKeyDown
+                location:NSZeroPoint modifierFlags:0 timestamp:now
+                windowNumber:[panel windowNumber] context:nil characters:@"\r"
+                charactersIgnoringModifiers:@"\r" isARepeat:NO keyCode:36];
+            NSEvent *up = [NSEvent keyEventWithType:NSEventTypeKeyUp
+                location:NSZeroPoint modifierFlags:0 timestamp:now
+                windowNumber:[panel windowNumber] context:nil characters:@"\r"
+                charactersIgnoringModifiers:@"\r" isARepeat:NO keyCode:36];
+            if (!down || !up) fail("Could not construct public Return key events");
+            acted = YES;
+            [NSApp postEvent:down atStart:NO];
+            [NSApp postEvent:up atStart:NO];
+            puts("DISPATCHED Return to visible key save panel");
+            fflush(stdout);
         } else {
+            acted = YES;
             [panel cancel:nil];
         }
         return;
+    }
+    if (accept && acted && !panelClosed) {
+        panelClosed = YES;
+        puts("OBSERVED save panel closed; waiting for GTK response");
+        fflush(stdout);
     }
 }
 @end
@@ -179,6 +231,8 @@ static void check_dialog(int action, BOOL multiple, BOOL accept, NSString *direc
     if (action == SAVE) set_name(dialog, [driver->filename UTF8String]);
     NSTimer *timer = start_driver(driver);
     int response = dialog_run(dialog);
+    printf("RETURNED GTK response=%d\n", response);
+    fflush(stdout);
     [timer invalidate];
     [timer release];
     if (!driver->observed) fail("Chooser returned without presenting an AppKit panel");
