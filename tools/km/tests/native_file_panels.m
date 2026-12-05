@@ -1,13 +1,16 @@
 /* Exercise the public chooser API in the exact packaged libytk.
  * The small test driver is compiled on the validation host, outside the app.
- * It never changes or re-signs the production bundle, and requires no
- * Accessibility/Apple Events permission or user input.
+ * It never changes or re-signs the production bundle or requests permission.
+ * Save acceptance requires pre-existing Accessibility/event-posting access;
+ * the other checks need neither that access nor user input.
  */
 #import <Cocoa/Cocoa.h>
+#import <ApplicationServices/ApplicationServices.h>
 #include <dlfcn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 enum { OPEN = 0, SAVE = 1, FOLDER = 2, CREATE_FOLDER = 3 };
 enum { ACCEPT = -3, CANCEL = -6 };
@@ -124,7 +127,7 @@ static void check_scoped_magnification(void)
         if (accept && panelClosed)
             fail("Save panel closed after Return, but GtkFileChooser did not return a response");
         if (accept && acted)
-            fail("Save acceptance could not be verified: the panel stayed open after direct Return delivery; no modal result was forced");
+            fail("Save acceptance could not be verified: the panel stayed open after authorized WindowServer Return delivery; no modal result was forced");
         if (accept && observed)
             fail("Save acceptance automation unavailable: the visible panel did not become the key window");
         fail("Native panel did not complete within 12 seconds");
@@ -166,29 +169,33 @@ static void check_scoped_magnification(void)
             if (![[panel nameFieldStringValue] isEqualToString:filename])
                 fail("Save panel did not receive the filename configured through GtkFileChooser");
 
-            /* Since macOS 10.15, NSSavePanel.ok: cannot be called directly.
-             * Deliver Return through the public NSWindow event method so the
-             * visible panel performs its own normal validation and acceptance.
-             * This avoids application queue/modal routing of a synthetic key.
-             * Never stop the modal loop or synthesize a GTK ACCEPT response. */
-            NSTimeInterval now = [[NSProcessInfo processInfo] systemUptime];
-            NSEvent *down = [NSEvent keyEventWithType:NSEventTypeKeyDown
-                location:NSZeroPoint modifierFlags:0 timestamp:now
-                windowNumber:[panel windowNumber] context:nil characters:@"\r"
-                charactersIgnoringModifiers:@"\r" isARepeat:NO keyCode:36];
-            NSEvent *up = [NSEvent keyEventWithType:NSEventTypeKeyUp
-                location:NSZeroPoint modifierFlags:0 timestamp:now
-                windowNumber:[panel windowNumber] context:nil characters:@"\r"
-                charactersIgnoringModifiers:@"\r" isARepeat:NO keyCode:36];
+            /* Previous runner checks did not accept in-process synthetic NSEvents.
+             * Use WindowServer delivery only with authorization already held
+             * by this driver. These public queries never request permission. */
+            BOOL trusted = AXIsProcessTrusted();
+            BOOL canPost = CGPreflightPostEventAccess();
+            printf("EXISTING authorization: accessibility_trusted=%d event_posting=%d\n", trusted, canPost);
+            fflush(stdout);
+            if (!trusted)
+                fail("Save acceptance unverified: this test process lacks existing Accessibility trust; no permission was requested and no event was posted");
+            if (!canPost)
+                fail("Save acceptance unverified: this test process lacks existing event-posting permission; no permission was requested and no event was posted");
+
+            CGEventRef down = CGEventCreateKeyboardEvent(NULL, (CGKeyCode)36, YES);
+            CGEventRef up = CGEventCreateKeyboardEvent(NULL, (CGKeyCode)36, NO);
             if (!down || !up) fail("Could not construct public Return key events");
+            CGEventSetFlags(down, 0);
+            CGEventSetFlags(up, 0);
             acted = YES;
-            printf("DELIVERING Return directly: key=%d active=%d event_window_matches=%d responder=%s\n",
-                [panel isKeyWindow], [NSApp isActive], [down window] == panel,
+            printf("POSTING authorized Return to test process: pid=%d key=%d active=%d responder=%s\n",
+                getpid(), [panel isKeyWindow], [NSApp isActive],
                 [NSStringFromClass([[panel firstResponder] class]) UTF8String]);
             fflush(stdout);
-            [panel sendEvent:down];
-            [panel sendEvent:up];
-            printf("RETURNED direct Return delivery: panel_visible=%d\n", [panel isVisible]);
+            CGEventPostToPid(getpid(), down);
+            CGEventPostToPid(getpid(), up);
+            CFRelease(down);
+            CFRelease(up);
+            printf("RETURNED authorized Return delivery: panel_visible=%d\n", [panel isVisible]);
             fflush(stdout);
         } else {
             acted = YES;

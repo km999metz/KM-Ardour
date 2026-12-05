@@ -146,7 +146,8 @@ def main():
             env.pop("LV2_PATH", None)
             driver = work / "native-file-panels"
             check("compile-panel-test-driver", ["/usr/bin/xcrun", "clang", "-fno-objc-arc",
-                "-framework", "Cocoa", Path(__file__).with_name("native_file_panels.m").resolve(),
+                "-framework", "Cocoa", "-framework", "ApplicationServices",
+                Path(__file__).with_name("native_file_panels.m").resolve(),
                 "-o", driver])
             fixture = work / "chooser files"
             fixture.mkdir()
