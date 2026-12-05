@@ -61,6 +61,7 @@
 #include "pbd/i18n.h"
 
 #include "ardour/audio_backend.h"
+#include "ardour/km_monitor_fitting.h"
 #include "ardour/audioengine.h"
 #include "ardour/clip_library.h"
 #include "ardour/control_protocol_manager.h"
@@ -171,12 +172,12 @@ class KMHearingProfiles : public OptionEditorComponent, public sigc::trackable
 			}
 			if(n!=8) throw std::runtime_error("Expected eight frequencies");
 			Profile p={root.get<std::string>("profile_name","Imported audiogram"),row(root,"left_db_hl",true),row(root,"right_db_hl",true),row(root,"left_additional_cuts_db",false),row(root,"right_additional_cuts_db",false)};
-			int strength=root.get<int>("relative_balance_strength_percent",25);
-			if(strength<0||strength>100||p.name.empty()||p.name.size()>200||!Glib::ustring(p.name).validate()) throw std::runtime_error("Invalid profile name or strength");
+			
+			if(p.name.empty()||p.name.size()>200||!Glib::ustring(p.name).validate()) throw std::runtime_error("Invalid profile name or strength");
 			int target=-1; for(int i=0;i<3;++i) if(get(i).left.empty()&&get(i).right.empty()) {target=i;break;}
 			if(target<0) {target=slot(); if(!confirm(_("All three slots are occupied. Replace active profile?"))) return;}
 			cfg->set_km_hc_enabled(false);
-			put(target,p); cfg->set_km_hc_slot(target); cfg->set_km_hc_strength(strength); set_state_from_config();
+			put(target,p); cfg->set_km_hc_slot(target); set_state_from_config();
 		} catch(const std::exception& e) {error(std::string(_("Audiogram import failed: "))+e.what());}
 	}
 	void select_profile() {
@@ -324,17 +325,19 @@ public:
 		}
 		profiles.set_active(slot()); Profile p=get(slot()); name.set_text(p.name);
 		std::ostringstream out; out.imbue(std::locale::classic());
-		out<<"Frequency (Hz)     Left / Right (dB HL)     L / R filter cuts (dB)\n";
-		double l[8],r[8],lt[8],rt[8];
+		out<<"Provisional linear NAL-R per-ear targets (dB), capped at 12 dB.\\n";
+		out<<"Frequency     Left / Right (dB HL)     L / R target gain (dB)\\n";
+		double l[8],r[8],lt[8],rt[8],gains[2][8],maximum=0.;
 		const int f[]={250,500,1000,2000,3000,4000,6000,8000};
-		if(read_row(p.left,l,true)&&read_row(p.right,r,true)&&read_row(p.lt,lt,false)&&read_row(p.rt,rt,false)) {
-			for(int i=0;i<8;++i) {
-				double delta=(l[i]==-999.||r[i]==-999.)?0.:l[i]-r[i], strength=std::max(0,std::min(100,int(cfg->get_km_hc_strength())))/100.;
-				double lc=std::round(std::min(6.,std::max(0.,-delta)*.25+lt[i])*strength*2)/2;
-				double rc=std::round(std::min(6.,std::max(0.,delta)*.25+rt[i])*strength*2)/2;
-				out<<f[i]<<"                 "<<(l[i]==-999.?"—":std::to_string(int(l[i])))<<" / "<<(r[i]==-999.?"—":std::to_string(int(r[i])))<<"                 "<<-lc<<" / "<<-rc<<"\n";
-			}
-		} else out<<"No valid audiogram imported.\n";
+		if(read_row(p.left,l,true)&&read_row(p.right,r,true)&&read_row(p.lt,lt,false)&&read_row(p.rt,rt,false)
+		   && km_hc_targets(l,r,lt,rt,gains,maximum)) {
+			for(int i=0;i<8;++i)
+				out<<f[i]<<"                 "<<int(l[i])<<" / "<<int(r[i])
+				   <<"                 "<<std::round(gains[0][i]*10.)/10.<<" / "<<std::round(gains[1][i]*10.)/10.<<"\\n";
+			out<<"The headphone signal is reduced by up to "<<std::ceil(maximum)
+			   <<" dB, not amplified, to preserve digital headroom.\\n";
+			out<<"Missing thresholds are interpolated; this is not a verified headphone fitting.\\n";
+		} else out<<"No valid audiogram imported (500, 1000 and 2000 Hz are required).\\n";
 		values.set_text(out.str()); approved.set_text(std::string(_("Approved external output: "))+cfg->get_km_hc_headphone_devices());
 		updating=false;
 	}
@@ -4986,9 +4989,8 @@ These settings will only take effect after %1 is restarted.\n\
 	/* KM hearing compensation */
 	add_option (_("Hearing Compensation"), new OptionEditorHeading (_("Headphone-only hearing compensation — experimental")));
 	add_option (_("Hearing Compensation"), new BoolOption ("km-hc-enabled", _("Enable hearing compensation"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_enabled), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_enabled)));
-	add_option (_("Hearing Compensation"), new SpinOption<int32_t> ("km-hc-strength", _("Relative balance strength"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_strength), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_strength), 0, 100, 5, 10, "%"));
 	add_option (_("Hearing Compensation"), new KMHearingProfiles(_rc_config));
-	add_option (_("Hearing Compensation"), new OptionEditorHeading (_("Bypassed during recording, export and unapproved playback")));
+	add_option (_("Hearing Compensation"), new OptionEditorHeading (_("Monitor-only independent-ear NAL-R trial; bypassed while recording or exporting. Use comfortable listening volume.")));
 
 	/* SIGNAL FLOW **************************************************************/
 

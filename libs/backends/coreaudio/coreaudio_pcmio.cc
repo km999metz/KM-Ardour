@@ -1190,91 +1190,90 @@ CoreAudioPCM::render_callback (
 void
 CoreAudioPCM::km_hc_apply (uint32_t nframes, double rate, uint64_t known_target, uint64_t external_target, bool allow, KMHearingCompensationState status)
 {
-	const int route = _km_hc_route.load ();
-	if (status == KMHearingCompensationState::Active) {
-		if (_playback_channels != 2) {
-			status = KMHearingCompensationState::NonStereoOutput;
-		} else if (!route) {
-			status = _km_hc_route_status.load ();
-		} else if (!_in_process || !_output_audio_buffer_list || _output_audio_buffer_list->mNumberBuffers != 2 ||
-		           !_output_audio_buffer_list->mBuffers[0].mData || !_output_audio_buffer_list->mBuffers[1].mData || !allow) {
-			status = KMHearingCompensationState::AudioUnavailable;
-		} else if (!known_target) {
-			status = KMHearingCompensationState::ZeroCorrection;
-		} else if (route == 2 && !external_target) {
-			status = KMHearingCompensationState::UnapprovedOutput;
-		}
+	const int route=_km_hc_route.load();
+	if(status==KMHearingCompensationState::Active) {
+		if(_playback_channels!=2) status=KMHearingCompensationState::NonStereoOutput;
+		else if(!route) status=_km_hc_route_status.load();
+		else if(!_in_process||!_output_audio_buffer_list||_output_audio_buffer_list->mNumberBuffers!=2||
+		        !_output_audio_buffer_list->mBuffers[0].mData||!_output_audio_buffer_list->mBuffers[1].mData||!allow)
+			status=KMHearingCompensationState::AudioUnavailable;
+		else if(!known_target) status=KMHearingCompensationState::ZeroCorrection;
+		else if(route==2&&!external_target) status=KMHearingCompensationState::UnapprovedOutput;
 	}
-	if (!allow || !route || !_in_process || _playback_channels != 2 ||
-	    !_output_audio_buffer_list || _output_audio_buffer_list->mNumberBuffers != 2 ||
-	    !_output_audio_buffer_list->mBuffers[0].mData || !_output_audio_buffer_list->mBuffers[1].mData) {
-		_km_hc_current = 0; _km_hc_rate = 0; _km_hc_wet = 0;
-		_km_hc_status.store (status);
+	if(!allow||!route||!_in_process||_playback_channels!=2||
+	   !_output_audio_buffer_list||_output_audio_buffer_list->mNumberBuffers!=2||
+	   !_output_audio_buffer_list->mBuffers[0].mData||!_output_audio_buffer_list->mBuffers[1].mData) {
+		_km_hc_current=0;_km_hc_rate=0;_km_hc_wet=0;
+		_km_hc_status.store(status);
 		return;
 	}
-	const uint64_t target = route == 1 ? known_target : external_target;
-	if (rate <= 0) {
-		_km_hc_status.store (KMHearingCompensationState::AudioUnavailable);
-		return;
-	}
-	if (_km_hc_rate != rate) { _km_hc_current = 0; _km_hc_wet = 0; _km_hc_rate = rate; }
-	// Fade to dry before changing coefficients, then fade in the new bank.
-	if (target != _km_hc_current && _km_hc_wet <= 0.) {
-		_km_hc_current = target;
-		_km_hc_effective = false;
-		const double freq[8] = {250, 500, 1000, 2000, 3000, 4000, 6000, 8000};
-		for (int ch = 0; ch < 2; ++ch) {
-			for (int i = 0; i < 8; ++i) {
-				KMBiquad& f = _km_hc_filters[ch][i];
-				f = KMBiquad ();
-				const double cut = .5 * double ((target >> (4 * (ch * 8 + i))) & 15);
-				if (cut == 0. || freq[i] >= .45 * rate) continue;
-				_km_hc_effective = true;
-				const double a = std::pow (10., -cut / 40.);
-				const double w = 6.283185307179586 * freq[i] / rate;
-				const double alpha = std::sin (w) / (2. * 1.4);
-				const double a0 = 1. + alpha / a;
-				f.b0 = (1. + alpha * a) / a0;
-				f.b1 = -2. * std::cos (w) / a0;
-				f.b2 = (1. - alpha * a) / a0;
-				f.a1 = f.b1;
-				f.a2 = (1. - alpha / a) / a0;
+	const uint64_t target=route==1?known_target:external_target;
+	if(rate<=0) {_km_hc_status.store(KMHearingCompensationState::AudioUnavailable);return;}
+	if(_km_hc_rate!=rate) {_km_hc_current=0;_km_hc_wet=0;_km_hc_rate=rate;}
+	// Compute a pair of matched-phase, windowed linear FIR filters. Each output
+	// gain is <= 0 dB; all input bands are attenuated relative to the maximum
+	// individual-ear NAL-R target. No limiter or output boost is introduced.
+	// Rebuild only after fading completely to dry on a profile change.
+	if(target!=_km_hc_current&&_km_hc_wet<=0.) {
+		_km_hc_current=target;
+		_km_hc_effective=target!=0;
+		const double f[8]={250,500,1000,2000,3000,4000,6000,8000};
+		const double pi=3.14159265358979323846;
+		const int half=KM_TAPS/2;
+		for(int ch=0;ch<2;++ch) {
+			KMFIR& bank=_km_hc_filters[ch];
+			double hmag[KM_FFT/2+1];
+			for(int k=0;k<=KM_FFT/2;++k) {
+				const double hz=k*rate/KM_FFT;
+				int lo=0;
+				while(lo<7 && hz>f[lo+1])++lo;
+				const double cut0=double((target>>(4*(ch*8+lo)))&15);
+				double cut=cut0;
+				if(lo<7 && hz>f[lo]) {
+					const double cut1=double((target>>(4*(ch*8+lo+1)))&15);
+					const double mix=std::log(hz/f[lo])/std::log(f[lo+1]/f[lo]);
+					cut=cut0+(cut1-cut0)*mix;
+				}
+				hmag[k]=std::pow(10.,-cut/20.);
 			}
-		}
-	}
-	if (!_km_hc_current && _km_hc_wet <= 0.) {
-		_km_hc_status.store (status);
-		return;
-	}
-	const double step = 1. / (rate * .03);
-	const double direction = target == _km_hc_current ? step : -step;
-	float* samples[2] = {static_cast<float*> (_output_audio_buffer_list->mBuffers[0].mData), static_cast<float*> (_output_audio_buffer_list->mBuffers[1].mData)};
-	for (uint32_t n = 0; n < nframes; ++n) {
-		_km_hc_wet = std::max (0., std::min (1., _km_hc_wet + direction));
-		for (int ch = 0; ch < 2; ++ch) {
-			const double dry = samples[ch][n];
-			double y = dry;
-			for (int i = 0; i < 8; ++i) {
-				if (((_km_hc_current >> (4 * (ch * 8 + i))) & 15) == 0) continue;
-				KMBiquad& f = _km_hc_filters[ch][i];
-				const double x = y;
-				y = f.b0 * x + f.z1;
-				f.z1 = f.b1 * x - f.a1 * y + f.z2;
-				f.z2 = f.b2 * x - f.a2 * y;
-				if (std::abs (f.z1) < 1e-20) f.z1 = 0.;
-				if (std::abs (f.z2) < 1e-20) f.z2 = 0.;
+			for(int tap=0;tap<KM_TAPS;++tap) {
+				const int m=tap-half;
+				double sum=hmag[0]+(m%2?-hmag[KM_FFT/2]:hmag[KM_FFT/2]);
+				for(int k=1;k<KM_FFT/2;++k)
+					sum+=2.*hmag[k]*std::cos(2.*pi*k*m/KM_FFT);
+				const double window=.5+.5*std::cos(pi*m/half);
+				bank.coefficients[tap]=window*sum/KM_FFT;
+				bank.history[tap]=0.;
 			}
-			const double mixed = dry + _km_hc_wet * (y - dry);
-			samples[ch][n] = std::isfinite (mixed) ? float (std::max (-1., std::min (1., mixed))) : 0.f;
+			bank.pos=0;
 		}
 	}
-	/* Publish what this hardware cycle actually applied, including the short fade. */
-	if (_km_hc_current && _km_hc_effective && _km_hc_wet > 0.) {
-		status = target == _km_hc_current && _km_hc_wet >= 1. ? KMHearingCompensationState::Active : KMHearingCompensationState::Transitioning;
-	} else if (status == KMHearingCompensationState::Active) {
-		status = KMHearingCompensationState::ZeroCorrection;
+	if(!_km_hc_current&&_km_hc_wet<=0.) {_km_hc_status.store(status);return;}
+	const double step=1./(rate*.03);
+	const double direction=target==_km_hc_current?step:-step;
+	float* samples[2]={static_cast<float*>(_output_audio_buffer_list->mBuffers[0].mData),
+	                    static_cast<float*>(_output_audio_buffer_list->mBuffers[1].mData)};
+	for(uint32_t n=0;n<nframes;++n) {
+		_km_hc_wet=std::max(0.,std::min(1.,_km_hc_wet+direction));
+		for(int ch=0;ch<2;++ch) {
+			const double dry=samples[ch][n];
+			double y=0.;
+			KMFIR& bank=_km_hc_filters[ch];
+			bank.history[bank.pos]=dry;
+			int index=bank.pos;
+			for(int t=0;t<KM_TAPS;++t) {
+				y+=bank.coefficients[t]*bank.history[index];
+				if(--index<0) index=KM_TAPS-1;
+			}
+			if(++bank.pos==KM_TAPS)bank.pos=0;
+			const double mixed=dry+_km_hc_wet*(y-dry);
+			samples[ch][n]=std::isfinite(mixed)?float(std::max(-1.,std::min(1.,mixed))):0.f;
+		}
 	}
-	_km_hc_status.store (status);
+	if(_km_hc_current&&_km_hc_effective&&_km_hc_wet>0.)
+		status=target==_km_hc_current&&_km_hc_wet>=1.?KMHearingCompensationState::Active:KMHearingCompensationState::Transitioning;
+	else if(status==KMHearingCompensationState::Active)status=KMHearingCompensationState::ZeroCorrection;
+	_km_hc_status.store(status);
 }
 
 int

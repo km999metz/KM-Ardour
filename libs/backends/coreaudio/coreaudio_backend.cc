@@ -23,6 +23,7 @@
 #include <sstream>
 #include <locale>
 #include "ardour/rc_configuration.h"
+#include "ardour/km_monitor_fitting.h"
 #include "ardour/audioengine.h"
 #include <sys/time.h>
 
@@ -199,16 +200,13 @@ CoreAudioBackend::km_hc_refresh (std::string key)
 		_km_hc_profile_status.store (KMHearingCompensationState::InvalidProfile);
 		return;
 	}
-	const double strength = std::max (0, std::min (100, int (Config->get_km_hc_strength ()))) / 100.;
-	for (int i = 0; i < 8; ++i) {
-		// Unknown frequencies do not generate any automatic correction.
-		const double delta = (l[i] == -999. || r[i] == -999.) ? 0. : l[i] - r[i];
-		const double cuts[2] = { std::max (0., -delta) * .25 + ml[i], std::max (0., delta) * .25 + mr[i] };
-		for (int ch = 0; ch < 2; ++ch) {
-			const uint64_t halfdb = uint64_t (std::round (std::min (6., cuts[ch]) * strength * 2.));
-			packed |= halfdb << (4 * (ch * 8 + i));
-		}
+	double target[2][8], maximum=0.;
+	if (!ARDOUR::km_hc_targets(l,r,ml,mr,target,maximum)) {
+		_km_hc_target.store(0);
+		_km_hc_profile_status.store(KMHearingCompensationState::InvalidProfile);
+		return;
 	}
+	packed=ARDOUR::km_hc_pack_cuts(target,maximum);
 	_km_hc_target.store (packed);
 	std::istringstream devices (Config->get_km_hc_headphone_devices ());
 	std::string name;

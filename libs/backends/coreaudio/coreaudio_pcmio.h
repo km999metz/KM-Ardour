@@ -166,8 +166,12 @@ public:
 	void halted_callback ();
 
 private:
-	struct KMBiquad {
-		double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
+	static constexpr int KM_TAPS=129;
+	static constexpr int KM_FFT=512;
+	struct KMFIR {
+		double coefficients[KM_TAPS] = {};
+		double history[KM_TAPS] = {};
+		int pos = 0;
 	};
 	std::atomic<AudioDeviceID> _km_hc_device {0};
 	std::atomic<int> _km_hc_route {0}; // 0 bypass; 1 headphone data source; 2 approved external
@@ -178,7 +182,7 @@ private:
 	uint64_t _km_hc_current = 0;
 	double _km_hc_rate = 0;
 	double _km_hc_wet = 0;
-	KMBiquad _km_hc_filters[2][8];
+	KMFIR _km_hc_filters[2];
 	float    current_sample_rate_id (AudioDeviceID id, bool input);
 	uint32_t current_buffer_size_id (AudioDeviceID id);
 	int      set_device_sample_rate_id (AudioDeviceID id, float rate, bool input);
