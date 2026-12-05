@@ -283,12 +283,17 @@ class KMHearingProfiles : public OptionEditorComponent, public sigc::trackable
 public:
 	KMHearingProfiles(RCConfiguration* c):cfg(c),import_button(_("Import audiogram...")),rename_button(_("Rename")),delete_button(_("Delete")),refresh_button(_("Refresh outputs")),approve_button(_("Approve headphones")),clear_button(_("Clear approval")) {
 		panel.set_spacing(8);
+		name.set_width_chars(24);
+		approved.set_alignment(0,0.5); approved.set_line_wrap(true);
+		approved.set_size_request(460,-1);
 		Gtk::HBox* bar=manage(new Gtk::HBox()); bar->set_spacing(8);
 		bar->pack_start(profiles,true,true); bar->pack_start(import_button,false,false); bar->pack_start(delete_button,false,false);
 		panel.pack_start(*bar,false,false);
 		Gtk::HBox* naming=manage(new Gtk::HBox()); naming->set_spacing(8);
 		naming->pack_start(name,true,true); naming->pack_start(rename_button,false,false); panel.pack_start(*naming,false,false);
-		values.set_alignment(0,0.5); values.set_selectable(true); panel.pack_start(values,false,false);
+		values.set_alignment(0,0.5); values.set_selectable(true);
+		values.set_line_wrap(true); values.set_size_request(460,-1);
+		panel.pack_start(values,false,false);
 		Gtk::HBox* outputs=manage(new Gtk::HBox()); outputs->set_spacing(8);
 		outputs->pack_start(devices,true,true); outputs->pack_start(refresh_button,false,false); outputs->pack_start(approve_button,false,false);
 		panel.pack_start(*outputs,false,false);
@@ -321,23 +326,23 @@ public:
 		updating=true; profiles.remove_all();
 		for(int i=0;i<3;++i) {
 			Profile p=get(i);
-			profiles.append(p.left.empty()&&p.right.empty()?std::string("Empty slot ")+std::to_string(i+1):p.name);
+			profiles.append(p.left.empty()&&p.right.empty()?std::string("Empty slot ")+std::to_string(i+1):Glib::ustring(p.name).substr(0,32).raw());
 		}
 		profiles.set_active(slot()); Profile p=get(slot()); name.set_text(p.name);
 		std::ostringstream out; out.imbue(std::locale::classic());
-		out<<"Provisional linear NAL-R per-ear targets (dB), capped at 12 dB.\\n";
-		out<<"Frequency     Left / Right (dB HL)     L / R target gain (dB)\\n";
+		out<<"Provisional NAL-R listening EQ (maximum 12 dB)\n";
+		out<<"Hz      L / R thresholds      L / R EQ targets\n";
 		double l[8],r[8],lt[8],rt[8],gains[2][8],maximum=0.;
 		const int f[]={250,500,1000,2000,3000,4000,6000,8000};
 		if(read_row(p.left,l,true)&&read_row(p.right,r,true)&&read_row(p.lt,lt,false)&&read_row(p.rt,rt,false)
 		   && km_hc_targets(l,r,lt,rt,gains,maximum)) {
 			for(int i=0;i<8;++i)
-				out<<f[i]<<"                 "<<int(l[i])<<" / "<<int(r[i])
-				   <<"                 "<<std::round(gains[0][i]*10.)/10.<<" / "<<std::round(gains[1][i]*10.)/10.<<"\\n";
+				out<<f[i]<<" Hz:   "<<int(l[i])<<" / "<<int(r[i])
+				   <<" dB HL      "<<std::round(gains[0][i]*10.)/10.<<" / "<<std::round(gains[1][i]*10.)/10.<<" dB\n";
 			out<<"The headphone signal is reduced by up to "<<std::ceil(maximum)
-			   <<" dB, not amplified, to preserve digital headroom.\\n";
-			out<<"Missing thresholds are interpolated; this is not a verified headphone fitting.\\n";
-		} else out<<"No valid audiogram imported (500, 1000 and 2000 Hz are required).\\n";
+			   <<" dB, not amplified, to preserve digital headroom.\n";
+			out<<"Missing thresholds are interpolated; this is not a verified headphone fitting.\n";
+		} else out<<"No valid audiogram imported (500, 1000 and 2000 Hz are required).\n";
 		values.set_text(out.str()); approved.set_text(std::string(_("Approved external output: "))+cfg->get_km_hc_headphone_devices());
 		updating=false;
 	}
