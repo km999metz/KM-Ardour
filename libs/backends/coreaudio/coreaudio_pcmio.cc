@@ -690,7 +690,7 @@ CoreAudioPCM::pcm_stop ()
 	}
 	_km_hc_listener = false;
 	AudioOutputUnitStop(_auhal);
-	_km_hc_current = 0; _km_hc_rate = 0; _km_hc_wet = 0;
+	_km_hc_current = 0; _km_hc_rate = 0; _km_hc_wet = 0; _km_hc_limiter_gain = 1.;
 	_km_hc_status.store (KMHearingCompensationState::EngineStopped);
 
 	_enable_callback = false;
@@ -1203,17 +1203,17 @@ CoreAudioPCM::km_hc_apply (uint32_t nframes, double rate, uint64_t known_target,
 	if(!allow||!route||!_in_process||_playback_channels!=2||
 	   !_output_audio_buffer_list||_output_audio_buffer_list->mNumberBuffers!=2||
 	   !_output_audio_buffer_list->mBuffers[0].mData||!_output_audio_buffer_list->mBuffers[1].mData) {
-		_km_hc_current=0;_km_hc_rate=0;_km_hc_wet=0;
+		_km_hc_current=0;_km_hc_rate=0;_km_hc_wet=0;_km_hc_limiter_gain=1.;
 		_km_hc_status.store(status);
 		return;
 	}
 	const uint64_t target=route==1?known_target:external_target;
 	if(rate<=0) {_km_hc_status.store(KMHearingCompensationState::AudioUnavailable);return;}
-	if(_km_hc_rate!=rate) {_km_hc_current=0;_km_hc_wet=0;_km_hc_rate=rate;}
-	// Compute a pair of matched-phase, windowed linear FIR filters. Each output
-	// gain is <= 0 dB; all input bands are attenuated relative to the maximum
-	// individual-ear NAL-R target. No limiter or output boost is introduced.
-	// Rebuild only after fading completely to dry on a profile change.
+	if(_km_hc_rate!=rate) {_km_hc_current=0;_km_hc_wet=0;_km_hc_rate=rate;_km_hc_limiter_gain=1.;}
+	// Apply the audiogram's actual per-ear positive gain using a matched-phase,
+	// windowed linear FIR pair. This headphone-only signal is never exported.
+	// Rebuild only after fading completely to dry on a profile change; the
+	// linked peak protector below prevents full-scale digital overload.
 	if(target!=_km_hc_current&&_km_hc_wet<=0.) {
 		_km_hc_current=target;
 		_km_hc_effective=target!=0;
@@ -1227,14 +1227,14 @@ CoreAudioPCM::km_hc_apply (uint32_t nframes, double rate, uint64_t known_target,
 				const double hz=k*rate/KM_FFT;
 				int lo=0;
 				while(lo<7 && hz>f[lo+1])++lo;
-				const double cut0=double((target>>(4*(ch*8+lo)))&15);
-				double cut=cut0;
+				const double gain0=double((target>>(4*(ch*8+lo)))&15);
+				double gain=gain0;
 				if(lo<7 && hz>f[lo]) {
-					const double cut1=double((target>>(4*(ch*8+lo+1)))&15);
+					const double gain1=double((target>>(4*(ch*8+lo+1)))&15);
 					const double mix=std::log(hz/f[lo])/std::log(f[lo+1]/f[lo]);
-					cut=cut0+(cut1-cut0)*mix;
+					gain=gain0+(gain1-gain0)*mix;
 				}
-				hmag[k]=std::pow(10.,-cut/20.);
+				hmag[k]=std::pow(10.,gain/20.);
 			}
 			for(int tap=0;tap<KM_TAPS;++tap) {
 				const int m=tap-half;
@@ -1248,13 +1248,21 @@ CoreAudioPCM::km_hc_apply (uint32_t nframes, double rate, uint64_t known_target,
 			bank.pos=0;
 		}
 	}
-	if(!_km_hc_current&&_km_hc_wet<=0.) {_km_hc_status.store(status);return;}
+	if(!_km_hc_current&&_km_hc_wet<=0.) {_km_hc_limiter_gain=1.;_km_hc_status.store(status);return;}
 	const double step=1./(rate*.03);
 	const double direction=target==_km_hc_current?step:-step;
 	float* samples[2]={static_cast<float*>(_output_audio_buffer_list->mBuffers[0].mData),
 	                    static_cast<float*>(_output_audio_buffer_list->mBuffers[1].mData)};
+	// Fast, linked stereo peak protection: if gain pushes a frame above the
+	// digital ceiling, reduce both channels together, releasing slowly.
+	// Does not prevent excessive acoustic SPL; headphone volume must remain
+	// comfortable. This is an instantaneous sample-peak protector, not a
+	// true-peak lookahead mastering limiter.
+	const double release=1.-std::exp(-1./(rate*.18));
+	const double ceiling=.98;
 	for(uint32_t n=0;n<nframes;++n) {
 		_km_hc_wet=std::max(0.,std::min(1.,_km_hc_wet+direction));
+		double frame[2]={0.,0.};
 		for(int ch=0;ch<2;++ch) {
 			const double dry=samples[ch][n];
 			double y=0.;
@@ -1267,7 +1275,16 @@ CoreAudioPCM::km_hc_apply (uint32_t nframes, double rate, uint64_t known_target,
 			}
 			if(++bank.pos==KM_TAPS)bank.pos=0;
 			const double mixed=dry+_km_hc_wet*(y-dry);
-			samples[ch][n]=std::isfinite(mixed)?float(std::max(-1.,std::min(1.,mixed))):0.f;
+			frame[ch]=std::isfinite(mixed)?mixed:0.;
+		}
+		const double peak=std::max(std::abs(frame[0]),std::abs(frame[1]));
+		const double required=peak>ceiling?ceiling/peak:1.;
+		if(required<_km_hc_limiter_gain) _km_hc_limiter_gain=required;
+		else _km_hc_limiter_gain+=release*(1.-_km_hc_limiter_gain);
+		for(int ch=0;ch<2;++ch) {
+			const double output=frame[ch]*_km_hc_limiter_gain;
+			samples[ch][n]=std::isfinite(output)
+				?float(std::max(-1.,std::min(1.,output))):0.f;
 		}
 	}
 	if(_km_hc_current&&_km_hc_effective&&_km_hc_wet>0.)

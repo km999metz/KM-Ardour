@@ -1,6 +1,7 @@
 /* KM: provisional independent-ear, linear NAL-R monitor target.
  * Real-ear headphone response and hearing comfort are NOT measured here.
  * The 12 dB cap limits trial correction for an unverified old audiogram.
+ * Monitor-only positive gains require output peak management.
  * This code is shared by the UI and hardware output engine. */
 #ifndef KM_MONITOR_FITTING_H
 #define KM_MONITOR_FITTING_H
@@ -44,14 +45,14 @@ inline bool km_hc_targets(double* left,double* right,const double* left_manual,c
   }
   return true;
 }
-inline uint64_t km_hc_pack_cuts(const double target[2][8],double maximum) {
-  if(maximum<=0.) return 0;
+inline uint64_t km_hc_pack_gains(const double target[2][8]) {
   uint64_t packed=0;
   for(int ch=0;ch<2;++ch) for(int i=0;i<8;++i) {
-    // 1 dB integers, 4 bits per band; all gains translated to cuts from
-    // the highest target. This ensures the hardware cannot digitally boost.
-    const unsigned cut=unsigned(std::max(0.,std::min(15.,std::round(maximum-target[ch][i]))));
-    packed|=uint64_t(cut)<<(4*(ch*8+i));
+    // Encode independent-ear NAL-R gains in whole dB, never attenuate all
+    // bands just to create headroom. The hardware output applies a linked
+    // stereo safety limiter if the boosted monitor signal would clip.
+    const unsigned gain=unsigned(std::max(0.,std::min(12.,std::round(target[ch][i]))));
+    packed|=uint64_t(gain)<<(4*(ch*8+i));
   }
   return packed;
 }

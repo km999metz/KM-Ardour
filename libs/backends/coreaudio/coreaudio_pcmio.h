@@ -182,6 +182,7 @@ private:
 	uint64_t _km_hc_current = 0;
 	double _km_hc_rate = 0;
 	double _km_hc_wet = 0;
+	double _km_hc_limiter_gain = 1.;
 	KMFIR _km_hc_filters[2];
 	float    current_sample_rate_id (AudioDeviceID id, bool input);
 	uint32_t current_buffer_size_id (AudioDeviceID id);

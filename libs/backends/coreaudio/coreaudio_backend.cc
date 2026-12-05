@@ -206,7 +206,7 @@ CoreAudioBackend::km_hc_refresh (std::string key)
 		_km_hc_profile_status.store(KMHearingCompensationState::InvalidProfile);
 		return;
 	}
-	packed=ARDOUR::km_hc_pack_cuts(target,maximum);
+	packed=ARDOUR::km_hc_pack_gains(target);
 	_km_hc_target.store (packed);
 	std::istringstream devices (Config->get_km_hc_headphone_devices ());
 	std::string name;

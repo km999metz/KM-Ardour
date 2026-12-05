@@ -243,7 +243,7 @@ class KMHearingProfiles : public OptionEditorComponent, public sigc::trackable
 		case KMHearingCompensationState::InvalidProfile:
 			text = _("Bypassed — the selected audiogram profile is missing or invalid."); break;
 		case KMHearingCompensationState::ZeroCorrection:
-			text = _("Bypassed — no filter correction at this strength and sample rate."); break;
+			text = _("Bypassed — the audiogram requests no correction at this sample rate."); break;
 		case KMHearingCompensationState::UnsupportedRoute:
 			text = _("Bypassed — this output type is not supported."); break;
 		case KMHearingCompensationState::UnrecognizedSource:
@@ -339,8 +339,8 @@ public:
 			for(int i=0;i<8;++i)
 				out<<f[i]<<" Hz:   "<<int(l[i])<<" / "<<int(r[i])
 				   <<" dB HL      "<<std::round(gains[0][i]*10.)/10.<<" / "<<std::round(gains[1][i]*10.)/10.<<" dB\n";
-			out<<"The headphone signal is reduced by up to "<<std::ceil(maximum)
-			   <<" dB, not amplified, to preserve digital headroom.\n";
+			out<<"These frequencies receive up to "<<std::ceil(maximum)
+			   <<" dB of monitoring gain; stereo peak protection limits clipping.\n";
 			out<<"Missing thresholds are interpolated; this is not a verified headphone fitting.\n";
 		} else out<<"No valid audiogram imported (500, 1000 and 2000 Hz are required).\n";
 		values.set_text(out.str()); approved.set_text(std::string(_("Approved external output: "))+cfg->get_km_hc_headphone_devices());
