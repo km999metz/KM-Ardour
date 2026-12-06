@@ -68,11 +68,12 @@ jobs:
           from pathlib import Path
           p=Path(sys.argv[1])
           d=json.loads(p.read_text())
-          d['build_number']=62
+          d['build_number']=63
           d['script_only_update']=True
           d['script_revision']=sys.argv[2]
           d['base_binary_source_revision']=d['source_revision']
-          d['repack_note']="Follow Drums Lua script, macOS metadata, and one guarded ARM64 playhead busy-spin instruction hotfixed."\n          d['playhead_spin_hotfix']="0x227fa0: 60ffff34 -> 1f2003d5"
+          d['repack_note']="Follow Drums Lua script, macOS metadata, and one guarded ARM64 playhead busy-spin instruction hotfixed."
+          d['playhead_spin_hotfix']="0x227fa0: 60ffff34 -> 1f2003d5"
           d['signature_verified']=True
           p.write_text(json.dumps(d,indent=2)+"\n")
           PY
