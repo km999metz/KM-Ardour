@@ -39,15 +39,30 @@ jobs:
         run: |
           set -euo pipefail
           OLD="unpacked/KM-Ardour/KM Ardour 9.10.60.app"
-          APP="unpacked/KM-Ardour/KM Ardour 9.10.62.app"
+          APP="unpacked/KM-Ardour/KM Ardour 9.10.63.app"
           mv "$OLD" "$APP"
           cp share/scripts/KM_Follow_Drums.lua "$APP/Contents/Resources/scripts/KM_Follow_Drums.lua"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 9.10.62" "$APP/Contents/Info.plist"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 9.10.62" "$APP/Contents/Info.plist"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName KM Ardour 9.10.62" "$APP/Contents/Info.plist"
+          # Guard against binary drift: only patch the exact known ARM64 busy-spin
+          # branch from the verified 9.10.60 baseline. No general code rewriting.
+          python3 - "$APP/Contents/MacOS/KMArdour" <<'PY'
+          from pathlib import Path
+          import sys, hashlib
+          path=Path(sys.argv[1])
+          data=bytearray(path.read_bytes())
+          assert len(data)==19280032, "Unexpected KM Ardour executable size"
+          assert hashlib.sha256(data).hexdigest()=="565b48ab9616b93ce7a6128f287805df729504c2f5e786a99d309ba210a0e811", "Unexpected baseline executable"
+          off=0x227fa0
+          assert data[off:off+4]==bytes.fromhex("60ffff34"), "Playhead suspend wait instruction mismatch"
+          data[off:off+4]=bytes.fromhex("1f2003d5")  # arm64 NOP: do not busy-spin on GUI thread
+          path.write_bytes(data)
+          assert path.read_bytes()[off:off+4]==bytes.fromhex("1f2003d5")
+          PY
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 9.10.63" "$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 9.10.63" "$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName KM Ardour 9.10.63" "$APP/Contents/Info.plist"
           # macOS Finder can prioritize localized InfoPlist.strings over Info.plist.
-          printf 'CFBundleName = "KM Ardour 9.10.62";\nCFBundleDisplayName = "KM Ardour 9.10.62";\n' > "$APP/Contents/Resources/InfoPlist.strings"
-          grep -F 'CFBundleDisplayName = "KM Ardour 9.10.62"' "$APP/Contents/Resources/InfoPlist.strings"
+          printf 'CFBundleName = "KM Ardour 9.10.63";\nCFBundleDisplayName = "KM Ardour 9.10.63";\n' > "$APP/Contents/Resources/InfoPlist.strings"
+          grep -F 'CFBundleDisplayName = "KM Ardour 9.10.63"' "$APP/Contents/Resources/InfoPlist.strings"
           python3 - "$APP/Contents/Resources/km-build.json" "$GITHUB_SHA" <<'PY'
           import json,sys
           from pathlib import Path
@@ -57,7 +72,7 @@ jobs:
           d['script_only_update']=True
           d['script_revision']=sys.argv[2]
           d['base_binary_source_revision']=d['source_revision']
-          d['repack_note']="Only the bundled Follow Drums Lua script and app metadata changed; existing ARM64 binaries reused."
+          d['repack_note']="Follow Drums Lua script, macOS metadata, and one guarded ARM64 playhead busy-spin instruction hotfixed."\n          d['playhead_spin_hotfix']="0x227fa0: 60ffff34 -> 1f2003d5"
           d['signature_verified']=True
           p.write_text(json.dumps(d,indent=2)+"\n")
           PY
@@ -65,20 +80,20 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$APP"
           test -f "$APP/Contents/Resources/scripts/KM_Follow_Drums.lua"
           grep -F 'KM: Follow Drums - Beat-by-Beat MIDI' "$APP/Contents/Resources/scripts/KM_Follow_Drums.lua"
-          /usr/libexec/PlistBuddy -c Print:CFBundleShortVersionString "$APP/Contents/Info.plist" | grep -Fx 9.10.62
+          /usr/libexec/PlistBuddy -c Print:CFBundleShortVersionString "$APP/Contents/Info.plist" | grep -Fx 9.10.63
 
       - name: Create direct Mac ZIP
         run: |
           set -euo pipefail
-          ditto -c -k --sequesterRsrc --keepParent unpacked/KM-Ardour dist/KM-Ardour-9.10.62-macOS-arm64.zip
-          (cd dist && shasum -a 256 KM-Ardour-9.10.62-macOS-arm64.zip > KM-Ardour-9.10.62-macOS-arm64.zip.sha256)
+          ditto -c -k --sequesterRsrc --keepParent unpacked/KM-Ardour dist/KM-Ardour-9.10.63-macOS-arm64.zip
+          (cd dist && shasum -a 256 KM-Ardour-9.10.63-macOS-arm64.zip > KM-Ardour-9.10.63-macOS-arm64.zip.sha256)
 
       - name: Upload packaged app
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: KM-Ardour-9.10.62-macOS-arm64
+          name: KM-Ardour-9.10.63-macOS-arm64
           path: |
-            dist/KM-Ardour-9.10.62-macOS-arm64.zip
-            dist/KM-Ardour-9.10.62-macOS-arm64.zip.sha256
+            dist/KM-Ardour-9.10.63-macOS-arm64.zip
+            dist/KM-Ardour-9.10.63-macOS-arm64.zip.sha256
           if-no-files-found: error
           retention-days: 14
