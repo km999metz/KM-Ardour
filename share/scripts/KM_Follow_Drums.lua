@@ -1,12 +1,12 @@
 ardour {
   ["type"] = "EditorAction",
-  name = "KM: Follow Drums - Selective MIDI",
+  name = "KM: Follow Drums - Beat-by-Beat MIDI",
   author = "KM Ardour",
   license = "GPL",
   description = [[
   CAPTURE: Select exactly one Drums audio region and run this action.
   APPLY: Select one or more MIDI regions and run it again.
-  Quantizes only notes inside the selected MIDI regions to the captured drum bars;
+  Quantizes selected MIDI note starts to each detected drum beat (and optional subdivisions);
   other tracks and the session tempo map are not changed. Experimental 4/4.
   Captured timing remains available until Ardour/script action is restarted.
   ]]
@@ -14,7 +14,7 @@ ardour {
 
 function factory ()
   local captured = nil
-  local title = "KM: Follow Drums - Selective MIDI"
+  local title = "KM: Follow Drums - Beat-by-Beat MIDI"
 
   local function notify (msg, kind)
     LuaDialog.Message (title, msg, kind or LuaDialog.MessageType.Info,
@@ -40,17 +40,22 @@ function factory ()
       return
     end
 
-    local raw = {}
+    local raw_beats = {}
+    local raw_bars = {}
     local function collect (features)
-      local list = features:table()[1]
-      if list then
-        for feature in list:iter () do
-          if feature.hasTimestamp then
-            raw[#raw+1] = r:position():samples() +
-              Vamp.RealTime.realTime2Frame(feature.timestamp, sr)
+      local function add (output, target)
+        local list = features:table()[output]
+        if list then
+          for feature in list:iter () do
+            if feature.hasTimestamp then
+              target[#target+1] = r:position():samples() +
+                Vamp.RealTime.realTime2Frame(feature.timestamp, sr)
+            end
           end
         end
       end
+      add (0, raw_beats) -- QM output 0: individual beats
+      add (1, raw_bars)  -- QM output 1: bar downbeats
       return false
     end
     local success, err = pcall (function ()
@@ -64,41 +69,46 @@ function factory ()
       return
     end
 
-    table.sort(raw)
-    local bars = {}
-    for _, t in ipairs(raw) do
-      if t >= 0 and (#bars == 0 or t - bars[#bars] > sr * 0.08) then
-        bars[#bars+1] = t
+    local function dedup (raw)
+      table.sort (raw)
+      local items = {}
+      for _, t in ipairs (raw) do
+        if t >= 0 and (#items == 0 or t - items[#items] > sr * 0.08) then
+          items[#items+1] = t
+        end
       end
+      return items
     end
-    if #bars < 3 then
-      notify ("Not enough drum bars detected. Select a longer Drums region.",
+    local beats = dedup (raw_beats)
+    local bars = dedup (raw_bars)
+    if #beats < 8 then
+      notify ("Detected fewer than eight drum beats. Capture a longer rhythmic section.",
               LuaDialog.MessageType.Warning)
       return
     end
     local bpms = {}
-    for i = 1, #bars - 1 do
-      local bpm = 240 * sr / (bars[i+1] - bars[i])
+    for i = 1, #beats - 1 do
+      local bpm = 60 * sr / (beats[i+1] - beats[i])
       if bpm < 35 or bpm > 250 then
-        notify ("Drum analysis produced unreliable bar spacing. No changes made.",
+        notify (string.format ("Beat %d has unreliable spacing (%.1f BPM). No changes made.", i, bpm),
                 LuaDialog.MessageType.Warning)
         return
       end
       bpms[#bpms+1] = bpm
     end
-    local bpm = middle(bpms)
-    for _, b in ipairs(bpms) do
-      if math.abs(b-bpm)/bpm > 0.28 then
-        notify ("Bar detection is inconsistent. Try a more rhythmic section.",
+    local bpm = middle (bpms)
+    for i, b in ipairs (bpms) do
+      if math.abs (b-bpm)/bpm > 0.35 then
+        notify (string.format ("Beat detection is inconsistent at beat %d. Try another drum section.", i),
                 LuaDialog.MessageType.Warning)
         return
       end
     end
-    captured = { bars = bars, sr = sr, name = r:name(), bpm = bpm, session = Session:path() }
+    captured = { beats = beats, bars = bars, sr = sr, name = r:name(), bpm = bpm, session = Session:path() }
     notify (string.format (
-      "Captured %d drum bars from %s (median %.1f BPM).\n\n" ..
-      "NOW: Select the MIDI clip(s) you want to quantize, then run this SAME action again.\n" ..
-      "No session tempo or audio has been changed.", #bars, r:name(), bpm))
+      "Captured %d individual drum beats (%d bar markers) from %s.\nMedian beat tempo: %.1f BPM.\n\n" ..
+      "Select your MIDI regions, then run this SAME action again.\n" ..
+      "The session tempo and audio are unchanged.", #beats, #bars, r:name(), bpm))
   end
 
   local function apply (regions)
@@ -125,15 +135,16 @@ function factory ()
     if not opts then return end
     local grid = tonumber(opts.grid) or 16
     local strength = (tonumber(opts.strength) or 100)/100
-    local bars = captured.bars
+    local beats = captured.beats
     local times = {}
-    for i=1,#bars-1 do
-      local duration = bars[i+1]-bars[i]
-      for k=0,grid-1 do
-        times[#times+1] = math.floor(bars[i] + k * duration/grid + 0.5)
+    local subdivisions = grid / 4 -- 1/4 = beat, 1/8 = half-beat, 1/16 = quarter-beat
+    for i=1,#beats-1 do
+      local duration = beats[i+1]-beats[i]
+      for k=0,subdivisions-1 do
+        times[#times+1] = math.floor(beats[i] + k * duration/subdivisions + 0.5)
       end
     end
-    times[#times+1] = bars[#bars]
+    times[#times+1] = beats[#beats]
 
     local tm = Temporal.TempoMap.read ()
     local count, moved = 0, 0
@@ -149,7 +160,7 @@ function factory ()
       local source_start = r:start():beats()
       local source_end = source_start + r:length():beats()
       local beat_offset = region_beats - source_start
-      local command = mm:new_note_diff_command("KM Follow Drums Selected MIDI")
+      local command = mm:new_note_diff_command("KM Follow Each Drum Beat")
       local region_moved = 0
 
       for note in ARDOUR.LuaAPI.note_list(mm):iter() do
@@ -157,7 +168,7 @@ function factory ()
         if source_start <= old and old < source_end then
           local abs_beat = old + beat_offset
           local sample = tm:sample_at(Temporal.timepos_t.from_ticks(abs_beat:to_ticks()))
-          if bars[1] <= sample and sample <= bars[#bars] then
+          if beats[1] <= sample and sample <= beats[#beats] then
             local low, high = 1, #times
             while low < high do
               local mid = math.floor((low+high)/2)
