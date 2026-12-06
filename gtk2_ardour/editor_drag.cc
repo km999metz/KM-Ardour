@@ -4034,10 +4034,13 @@ CursorDrag::start_grab (GdkEvent* event, Gdk::Cursor* c)
 			 * request to be serviced.
 			 */
 
+			/* The suspend request is asynchronous.  Never spin on the GUI
+			 * thread waiting for the audio engine: it may be unable to
+			 * service the request (for example when the process callback
+			 * is stalled), and would then freeze the entire editor.
+			 * fake_locate() already checks the acknowledged state.
+			 */
 			s->request_suspend_timecode_transmission ();
-			while (AudioEngine::instance ()->running () && !s->timecode_transmission_suspended ()) {
-				/* twiddle our thumbs */
-			}
 		}
 	}
 
@@ -4105,6 +4108,10 @@ CursorDrag::finished (GdkEvent* event, bool movement_occurred)
 	_cursor.canvas_item ().ungrab ();
 
 	if (!movement_occurred && _stop) {
+		if (editing_context.session ()) {
+			editing_context.session ()->request_resume_timecode_transmission ();
+		}
+		editing_context.playhead_cursor ()->set_sensitive (UIConfiguration::instance ().get_sensitize_playhead ());
 		return;
 	}
 
