@@ -46,7 +46,7 @@ jobs:
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 9.10.61" "$APP/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName KM Ardour 9.10.61" "$APP/Contents/Info.plist"
           # macOS Finder can prioritize localized InfoPlist.strings over Info.plist.
-          printf 'CFBundleName = "KM Ardour 9.10.61";\\nCFBundleDisplayName = "KM Ardour 9.10.61";\\n' > "$APP/Contents/Resources/InfoPlist.strings"
+          printf 'CFBundleName = "KM Ardour 9.10.61";\nCFBundleDisplayName = "KM Ardour 9.10.61";\n' > "$APP/Contents/Resources/InfoPlist.strings"
           grep -F 'CFBundleDisplayName = "KM Ardour 9.10.61"' "$APP/Contents/Resources/InfoPlist.strings"
           python3 - "$APP/Contents/Resources/km-build.json" "$GITHUB_SHA" <<'PY'
           import json,sys
