@@ -39,21 +39,21 @@ jobs:
         run: |
           set -euo pipefail
           OLD="unpacked/KM-Ardour/KM Ardour 9.10.60.app"
-          APP="unpacked/KM-Ardour/KM Ardour 9.10.61.app"
+          APP="unpacked/KM-Ardour/KM Ardour 9.10.62.app"
           mv "$OLD" "$APP"
           cp share/scripts/KM_Follow_Drums.lua "$APP/Contents/Resources/scripts/KM_Follow_Drums.lua"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 9.10.61" "$APP/Contents/Info.plist"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 9.10.61" "$APP/Contents/Info.plist"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName KM Ardour 9.10.61" "$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 9.10.62" "$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 9.10.62" "$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName KM Ardour 9.10.62" "$APP/Contents/Info.plist"
           # macOS Finder can prioritize localized InfoPlist.strings over Info.plist.
-          printf 'CFBundleName = "KM Ardour 9.10.61";\nCFBundleDisplayName = "KM Ardour 9.10.61";\n' > "$APP/Contents/Resources/InfoPlist.strings"
-          grep -F 'CFBundleDisplayName = "KM Ardour 9.10.61"' "$APP/Contents/Resources/InfoPlist.strings"
+          printf 'CFBundleName = "KM Ardour 9.10.62";\nCFBundleDisplayName = "KM Ardour 9.10.62";\n' > "$APP/Contents/Resources/InfoPlist.strings"
+          grep -F 'CFBundleDisplayName = "KM Ardour 9.10.62"' "$APP/Contents/Resources/InfoPlist.strings"
           python3 - "$APP/Contents/Resources/km-build.json" "$GITHUB_SHA" <<'PY'
           import json,sys
           from pathlib import Path
           p=Path(sys.argv[1])
           d=json.loads(p.read_text())
-          d['build_number']=61
+          d['build_number']=62
           d['script_only_update']=True
           d['script_revision']=sys.argv[2]
           d['base_binary_source_revision']=d['source_revision']
@@ -64,21 +64,21 @@ jobs:
           codesign --force --sign - --timestamp=none "$APP"
           codesign --verify --deep --strict --verbose=2 "$APP"
           test -f "$APP/Contents/Resources/scripts/KM_Follow_Drums.lua"
-          grep -F 'KM: Follow Drums - Selective MIDI' "$APP/Contents/Resources/scripts/KM_Follow_Drums.lua"
-          /usr/libexec/PlistBuddy -c Print:CFBundleShortVersionString "$APP/Contents/Info.plist" | grep -Fx 9.10.61
+          grep -F 'KM: Follow Drums - Beat-by-Beat MIDI' "$APP/Contents/Resources/scripts/KM_Follow_Drums.lua"
+          /usr/libexec/PlistBuddy -c Print:CFBundleShortVersionString "$APP/Contents/Info.plist" | grep -Fx 9.10.62
 
       - name: Create direct Mac ZIP
         run: |
           set -euo pipefail
-          ditto -c -k --sequesterRsrc --keepParent unpacked/KM-Ardour dist/KM-Ardour-9.10.61-macOS-arm64.zip
-          (cd dist && shasum -a 256 KM-Ardour-9.10.61-macOS-arm64.zip > KM-Ardour-9.10.61-macOS-arm64.zip.sha256)
+          ditto -c -k --sequesterRsrc --keepParent unpacked/KM-Ardour dist/KM-Ardour-9.10.62-macOS-arm64.zip
+          (cd dist && shasum -a 256 KM-Ardour-9.10.62-macOS-arm64.zip > KM-Ardour-9.10.62-macOS-arm64.zip.sha256)
 
       - name: Upload packaged app
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: KM-Ardour-9.10.61-macOS-arm64
+          name: KM-Ardour-9.10.62-macOS-arm64
           path: |
-            dist/KM-Ardour-9.10.61-macOS-arm64.zip
-            dist/KM-Ardour-9.10.61-macOS-arm64.zip.sha256
+            dist/KM-Ardour-9.10.62-macOS-arm64.zip
+            dist/KM-Ardour-9.10.62-macOS-arm64.zip.sha256
           if-no-files-found: error
           retention-days: 14
