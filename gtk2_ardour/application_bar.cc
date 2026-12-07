@@ -73,6 +73,7 @@
 #include "gui_object.h"
 #include "gui_thread.h"
 #include "keyboard.h"
+#include "level_meter.h"
 #include "keyeditor.h"
 #include "luainstance.h"
 #include "main_clock.h"
@@ -239,6 +240,7 @@ ApplicationBar::on_parent_changed (Gtk::Widget*)
 	_table.attach (*alert_box, TCOL, 0, 2, FILL, SHRINK, hpadding, 0);
 	_table.attach (_solo_alert_button, TCOL, 2, 3, FILL, SHRINK, hpadding, vpadding);
 	++col;
+	const int master_meter_start_col = col;
 
 	_table.attach (_latency_spacer, TCOL, 0, 2 , SHRINK, EXPAND|FILL, 3, 0);
 	++col;
@@ -270,6 +272,14 @@ ApplicationBar::on_parent_changed (Gtk::Widget*)
 	}
 
 	const int clock_start_col = col;
+
+	/* Keep the master output meter in the lower toolbar row, directly
+	 * between Solo and the transport. It does not follow track selection
+	 * or the optional editor-meter preference. */
+	_editor_meter_table.set_no_show_all (true);
+	_table.attach (_editor_meter_table, master_meter_start_col, clock_start_col,
+	               2, 3, FILL, SHRINK, hpadding, vpadding);
+	_editor_meter_table.hide ();
 	_table.attach (_primary_clock, col, col + 2, 0, 1, FILL, SHRINK, hpadding, 0);
 	col += 2;
 
@@ -459,7 +469,7 @@ ApplicationBar::setup_tooltips ()
 	Gtkmm2ext::UI::instance()->set_tip (_feedback_alert_button, _("When lit, there is a ports connection issue, leading to feedback loop or ambiguous alignment.\nThis is caused by connecting an output back to some input (feedback), or by multiple connections from a source to the same output via different paths (ambiguous latency, record alignment)."));
 	Gtkmm2ext::UI::instance()->set_tip (_cue_rec_enable, _("<b>When enabled</b>, triggering Cues will result in Cue Markers added to the timeline"));
 	Gtkmm2ext::UI::instance()->set_tip (_cue_play_enable, _("<b>When enabled</b>, Cue Markers will trigger the associated Cue when passed on the timeline"));
-	Gtkmm2ext::UI::instance()->set_tip (_editor_meter_peak_display, _("Reset All Peak Meters"));
+	Gtkmm2ext::UI::instance()->set_tip (_editor_meter_peak_display, _("Master peak (dBFS). Click to reset peak meters."));
 }
 
 void
@@ -548,23 +558,9 @@ ApplicationBar::repack_transport_hbox ()
 	}
 
 	if (_editor_meter) {
-		if (_editor_meter_table.get_parent()) {
-			_transport_hbox.remove (_editor_meter_table);
-		}
-		if (_meterbox_spacer.get_parent()) {
-			_transport_hbox.remove (_meterbox_spacer);
-			_transport_hbox.remove (_meterbox_spacer2);
-		}
-
-		if (UIConfiguration::instance().get_show_editor_meter()) {
-			_transport_hbox.pack_end (_meterbox_spacer, false, false, 3);
-			_transport_hbox.pack_end (_editor_meter_table, false, false);
-			_transport_hbox.pack_end (_meterbox_spacer2, false, false, 1);
-			_meterbox_spacer2.set_size_request (1, -1);
-			_editor_meter_table.show();
-			_meterbox_spacer.show();
-			_meterbox_spacer2.show();
-		}
+		_editor_meter_table.show ();
+	} else {
+		_editor_meter_table.hide ();
 	}
 
 	bool show_rec = UIConfiguration::instance().get_show_toolbar_recpunch ();
@@ -807,6 +803,7 @@ ApplicationBar::set_session (Session *s)
 		_point_zero_something_second_connection.disconnect();
 		_blink_connection.disconnect ();
 
+		_editor_meter_table.hide ();
 		if (_editor_meter) {
 			_editor_meter_table.remove(*_editor_meter);
 			delete _editor_meter;
@@ -835,9 +832,7 @@ ApplicationBar::set_session (Session *s)
 
 	_solo_alert_button.set_active (_session->soloing () || _session->listening ());
 
-	if (_editor_meter_table.get_parent()) {
-		_transport_hbox.remove (_editor_meter_table);
-	}
+	_editor_meter_table.hide ();
 	if (_editor_meter) {
 		Gtk::Container *parent = _editor_meter->get_parent();
 		if (parent) {
@@ -853,15 +848,15 @@ ApplicationBar::set_session (Session *s)
 	    _session->master_out() &&
 	    _session->master_out()->n_outputs().n(DataType::AUDIO) > 0) {
 
-		_editor_meter = new LevelMeterHBox(_session);
+		_editor_meter = new LevelMeterVBox(_session);
 		_editor_meter->set_meter (_session->master_out()->shared_peak_meter().get());
 		_editor_meter->clear_meters();
-		_editor_meter->setup_meters (30, 10, 6);
+		_editor_meter->setup_meters (PX_SCALE (112), 8, 5);
 		_editor_meter->show();
 
 		_editor_meter_table.set_spacings(3);
-		_editor_meter_table.attach(*_editor_meter,             0,1, 0,1, FILL, EXPAND|FILL, 0, 1);
-		_editor_meter_table.attach(_editor_meter_peak_display, 0,1, 1,2, FILL, SHRINK, 0, 0);
+		_editor_meter_table.attach (*_editor_meter,             0,1, 0,1, SHRINK, SHRINK, 0, 0);
+		_editor_meter_table.attach (_editor_meter_peak_display, 1,2, 0,1, SHRINK, SHRINK, 0, 0);
 
 		_editor_meter->show();
 		_editor_meter_peak_display.show();
@@ -872,7 +867,10 @@ ApplicationBar::set_session (Session *s)
 
 		_editor_meter_peak_display.set_name ("meterbridge peakindicator");
 		_editor_meter_peak_display.set_can_focus (false);
-		_editor_meter_peak_display.set_size_request (-1, std::max (5.f, std::min (12.f, rintf (8.f * UIConfiguration::instance().get_ui_scale()))) );
+		_editor_meter_peak_display.set_elements (ArdourButton::Element (ArdourButton::Body | ArdourButton::Text));
+		_editor_meter_peak_display.set_layout_font (UIConfiguration::instance().get_SmallerFont());
+		_editor_meter_peak_display.set_sizing_text ("+99.9 dBFS");
+		_editor_meter_peak_display.set_text ("-inf dBFS");
 		_editor_meter_peak_display.set_corner_radius (1.0);
 
 		_clear_editor_meter = true;
@@ -1108,17 +1106,25 @@ ApplicationBar::every_point_zero_something_seconds ()
 {
 	// august 2007: actual update frequency: 25Hz (40ms), not 100Hz
 
-	if (_editor_meter && UIConfiguration::instance().get_show_editor_meter() && _editor_meter_peak_display.get_mapped ()) {
+	if (_editor_meter && _editor_meter_peak_display.get_mapped ()) {
 
 		if (_clear_editor_meter) {
 			_editor_meter->clear_meters();
 			_editor_meter_peak_display.set_active_state (Gtkmm2ext::Off);
+			_editor_meter_peak_display.set_text ("-inf dBFS");
 			_clear_editor_meter = false;
 			_editor_meter_peaked = false;
 		}
 
 		if (!UIConfiguration::instance().get_no_strobe()) {
 			const float mpeak = _editor_meter->update_meters();
+			char peak_text[32];
+			if (mpeak > -200.f) {
+				g_snprintf (peak_text, sizeof (peak_text), "%+.1f dBFS", mpeak);
+			} else {
+				g_snprintf (peak_text, sizeof (peak_text), "-inf dBFS");
+			}
+			_editor_meter_peak_display.set_text (peak_text);
 			const bool peaking = mpeak > UIConfiguration::instance().get_meter_peak();
 
 			if (!_editor_meter_peaked && peaking) {

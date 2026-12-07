@@ -44,7 +44,7 @@
 
 class BasicUI;
 class TimeInfoBox;
-class LevelMeterHBox;
+class LevelMeterVBox;
 
 namespace ARDOUR {
 	class Route;
@@ -153,9 +153,7 @@ private:
 	TimeInfoBox*                  _time_info_box;
 	Gtk::Table                    _editor_meter_table;
 	ArdourWidgets::ArdourButton   _editor_meter_peak_display;
-	LevelMeterHBox *              _editor_meter;
-	ArdourWidgets::ArdourVSpacer  _meterbox_spacer;
-	Gtk::HBox                     _meterbox_spacer2;
+	LevelMeterVBox *              _editor_meter;
 	ArdourWidgets::ArdourVSpacer  _scripts_spacer;
 	ArdourWidgets::ArdourButton   _action_script_call_btn[MAX_LUA_ACTION_BUTTONS];
 
