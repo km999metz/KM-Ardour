@@ -39,7 +39,7 @@ jobs:
       - name: Check out the source and version tags
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          fetch-depth: 64
+          fetch-depth: 128 # retain complete KM history for version count and tag ancestry
           persist-credentials: false
 
       - name: Fetch and verify the upstream release tag
@@ -119,6 +119,11 @@ jobs:
           key: km-official-arm64-clt132-v1-${{ hashFiles('tools/km/compile-official-arm64.sh', 'tools/km/build-official-stack.py', 'tools/km/official-stack-sources.json', 'tools/km/apple-clt13.json') }}-${{ github.sha }}-${{ github.run_attempt }}
           restore-keys: |
             km-official-arm64-clt132-v1-${{ hashFiles('tools/km/compile-official-arm64.sh', 'tools/km/build-official-stack.py', 'tools/km/official-stack-sources.json', 'tools/km/apple-clt13.json') }}-
+
+      - name: Check stereo center calibration math and bounded noise
+        run: |
+          xcrun clang++ -std=c++11 -I libs/ardour tools/km/tests/monitor_calibration_check.cc -o /tmp/km-monitor-calibration-check
+          /tmp/km-monitor-calibration-check
 
       - name: Compile KM Ardour against the official stack
         run: bash tools/km/compile-official-arm64.sh

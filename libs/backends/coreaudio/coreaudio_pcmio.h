@@ -39,6 +39,7 @@
 #include <string>
 
 #include "ardour/km_hearing_compensation.h"
+#include "ardour/km_monitor_fitting.h"
 
 #define AUHAL_OUTPUT_ELEMENT 0
 #define AUHAL_INPUT_ELEMENT 1
@@ -145,10 +146,13 @@ public:
 	// must be called from process_callback;
 	int      get_capture_channel (uint32_t chn, float *input, uint32_t n_samples);
 	int      set_playback_channel (uint32_t chn, const float *input, uint32_t n_samples);
-	void km_hc_apply (uint32_t, double, uint64_t, uint64_t, bool, KMHearingCompensationState);
+	void km_hc_apply (uint32_t, double, uint64_t, uint64_t, bool, KMHearingCompensationState, bool);
+	bool km_hc_play_trial (unsigned, uint64_t, double);
+	void km_hc_cancel_trial ();
+	int km_hc_trial_state () const { return _km_hc_trial_state.load (); }
 	void km_hc_update_route (AudioDeviceID);
 	KMHearingCompensationState km_hc_status () const { return _km_hc_status.load (); }
-	void km_hc_report_status (KMHearingCompensationState state) { _km_hc_status.store (state); }
+	void km_hc_report_status (KMHearingCompensationState state) { _km_hc_status.store (state); km_hc_cancel_trial (); }
 	uint32_t n_samples() const { return _cur_samples_per_period; };
 
 	// really private
@@ -183,7 +187,22 @@ private:
 	double _km_hc_rate = 0;
 	double _km_hc_wet = 0;
 	double _km_hc_limiter_gain = 1.;
+
 	KMFIR _km_hc_filters[2];
+	// GUI publishes one bounded trial; only the audio callback owns noise state.
+	std::atomic<int> _km_hc_trial_state {0};
+	std::atomic<unsigned> _km_hc_trial_band {0};
+	std::atomic<uint32_t> _km_hc_trial_serial {0};
+	uint32_t _km_hc_trial_seen=0;
+	uint32_t _km_hc_trial_pos=0;
+	uint32_t _km_hc_trial_length=0;
+	double _km_hc_trial_rate=0.;
+	std::atomic<double> _km_hc_trial_coefficients[2][KM_TAPS] {};
+	std::atomic<double> _km_hc_trial_configured_rate {0.};
+	KMFIR _km_hc_trial_filters[2];
+	static void km_hc_design_fir (double, uint64_t, int, double*);
+	ARDOUR::KMCalibrationNoise _km_hc_trial_noise[8];
+	bool km_hc_render_trial (uint32_t, double, bool);
 	float    current_sample_rate_id (AudioDeviceID id, bool input);
 	uint32_t current_buffer_size_id (AudioDeviceID id);
 	int      set_device_sample_rate_id (AudioDeviceID id, float rate, bool input);

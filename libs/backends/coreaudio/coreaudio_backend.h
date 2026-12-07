@@ -165,6 +165,9 @@ class CoreAudioBackend : public AudioBackend, public PortEngineSharedImpl {
 	std::string name () const;
 	bool is_realtime () const;
 	KMHearingCompensationStatus km_hc_status () const override;
+	bool km_hc_play_calibration (const std::string&, unsigned, uint64_t) override;
+	int km_hc_calibration_state () const override;
+	void km_hc_cancel_calibration () override;
 
 	bool use_separate_input_and_output_devices () const { return true; }
 	std::vector<DeviceStatus> enumerate_devices () const;

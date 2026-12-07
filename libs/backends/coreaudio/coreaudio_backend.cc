@@ -176,6 +176,7 @@ CoreAudioBackend::km_hc_refresh (std::string key)
 {
 	if (key.compare (0, 6, "km-hc-") != 0) return;
 	std::lock_guard<std::mutex> lock (_km_hc_config_mutex);
+	if (_pcmio) _pcmio->km_hc_cancel_trial ();
 	_km_hc_external_target.store (0);
 	uint64_t packed = 0;
 	if (!Config || !Config->get_km_hc_enabled ()) {
@@ -207,6 +208,11 @@ CoreAudioBackend::km_hc_refresh (std::string key)
 		return;
 	}
 	packed=ARDOUR::km_hc_pack_gains(target);
+	if (!_km_hc_active_output.empty() && Config->get_km_hc_headphone_devices()==_km_hc_active_output) {
+		uint64_t calibrated=0;
+		const std::string k=ARDOUR::km_hc_calibration_key(Config->get_km_hc_slot(),_km_hc_active_output,left,right,lt,rt);
+		if (ARDOUR::km_hc_get_calibration(Config->get_km_hc_calibration_data(),k,calibrated)) packed=calibrated;
+	}
 	_km_hc_target.store (packed);
 	std::istringstream devices (Config->get_km_hc_headphone_devices ());
 	std::string name;
@@ -224,6 +230,30 @@ CoreAudioBackend::km_hc_status () const
 {
 	std::lock_guard<std::mutex> lock (_km_hc_config_mutex);
 	return {_pcmio ? _pcmio->km_hc_status () : KMHearingCompensationState::AudioUnavailable, _km_hc_active_output};
+}
+
+bool
+CoreAudioBackend::km_hc_play_calibration (const std::string& output, unsigned band, uint64_t gains)
+{
+	std::lock_guard<std::mutex> lock (_km_hc_config_mutex);
+	if (!_pcmio || !Config || !Config->get_km_hc_enabled() || output.empty() ||
+	    output!=_km_hc_active_output || output!=Config->get_km_hc_headphone_devices() ||
+	    !ARDOUR::km_hc_valid_packed(gains) || band>8) return false;
+	return _pcmio->km_hc_play_trial(band,gains,_samplerate);
+}
+
+int
+CoreAudioBackend::km_hc_calibration_state () const
+{
+	std::lock_guard<std::mutex> lock (_km_hc_config_mutex);
+	return _pcmio?_pcmio->km_hc_trial_state():-1;
+}
+
+void
+CoreAudioBackend::km_hc_cancel_calibration ()
+{
+	std::lock_guard<std::mutex> lock (_km_hc_config_mutex);
+	if (_pcmio) _pcmio->km_hc_cancel_trial();
 }
 
 /* AUDIOBACKEND API */
@@ -1553,7 +1583,7 @@ CoreAudioBackend::process_callback (const uint32_t n_samples, const uint64_t hos
 	if (hc_status == KMHearingCompensationState::Active) {
 		hc_status = _measure_latency ? KMHearingCompensationState::LatencyMeasurement : ARDOUR::km_hc_playback_status ();
 	}
-	_pcmio->km_hc_apply (n_samples, _samplerate, _km_hc_target.load (), _km_hc_external_target.load (), engine.km_hc_playback_allowed () && !_measure_latency, hc_status);
+	_pcmio->km_hc_apply (n_samples, _samplerate, _km_hc_target.load (), _km_hc_external_target.load (), engine.km_hc_playback_allowed () && !_measure_latency, hc_status, engine.km_hc_calibration_allowed () && !_measure_latency);
 
 	_processed_samples += n_samples;
 

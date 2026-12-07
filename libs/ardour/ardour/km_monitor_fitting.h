@@ -8,6 +8,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <locale>
+#include <sstream>
+#include <string>
 namespace ARDOUR {
 static constexpr double km_hc_freq[8] = {250,500,1000,2000,3000,4000,6000,8000};
 static constexpr double km_hc_nal_c[8] = {-17,-8,1,-1,-2,-2,-2,-2};
@@ -56,5 +59,104 @@ inline uint64_t km_hc_pack_gains(const double target[2][8]) {
   }
   return packed;
 }
+/* KM stereo-center calibration: the audiogram is a starting prior, not a
+ * suprathreshold loudness or localization measurement. The actual DSP
+ * quantizes gains to integer dB; calibrate on that same grid. */
+inline int km_hc_gain(uint64_t p,unsigned ch,unsigned i) {
+  return int((p>>(4*(ch*8+i)))&15);
+}
+inline uint64_t km_hc_set_gain(uint64_t p,unsigned ch,unsigned i,int gain) {
+  const unsigned shift=4*(ch*8+i);
+  return (p&~(uint64_t(15)<<shift))|(uint64_t(std::max(0,std::min(12,gain)))<<shift);
+}
+inline uint64_t km_hc_center_band(uint64_t prior,unsigned i,int delta) {
+  delta=std::max(-12,std::min(12,delta));
+  const double mean=.5*(km_hc_gain(prior,0,i)+km_hc_gain(prior,1,i));
+  const int right=std::max(std::max(0,-delta),std::min(std::min(12,12-delta),int(std::round(mean-.5*delta))));
+  return km_hc_set_gain(km_hc_set_gain(prior,0,i,right+delta),1,i,right);
+}
+/* Adaptive forced-direction bracketing with a repeated center response.
+ * Left means delta is too positive; right means too negative.
+ * A bounded, adjacent crossing chooses the smaller absolute correction.
+ * One-sided or inconsistent responses fail closed instead of extrapolating. */
+struct KMCentreSearch {
+  int lower=-13,upper=13,current=0,centers=0,answer=0,steps=0;
+  explicit KMCentreSearch(int start):current(std::max(-12,std::min(12,start))) {}
+  enum Result { More, Done, Failed };
+  Result respond(int side) {
+    if(++steps>16 || side<-1 || side>1) return Failed;
+    if(side==0) {
+      if(++centers==2) {answer=current;return Done;}
+      return More;
+    }
+    centers=0;
+    if(side<0) upper=std::min(upper,current);
+    else lower=std::max(lower,current);
+    if(lower>=upper) return Failed;
+    if(upper-lower==1) {
+      if(lower==-13 || upper==13) return Failed;
+      answer=std::abs(lower)<=std::abs(upper)?lower:upper;
+      return Done;
+    }
+    current=lower+(upper-lower)/2;
+    return More;
+  }
+};
+/* Store a local calibration for a particular slot, exact input rows and
+ * explicit headphone device name. A reimport with different thresholds
+ * cannot accidentally inherit an old calibration. No session or telemetry. */
+inline std::string km_hc_calibration_key(int slot,const std::string& device,
+    const std::string& l,const std::string& r,const std::string& lt,const std::string& rt) {
+  const std::string raw=std::to_string(slot)+"\n"+device+"\n"+l+"\n"+r+"\n"+lt+"\n"+rt;
+  static const char hex[]="0123456789abcdef";
+  std::string key; key.reserve(raw.size()*2);
+  for(unsigned char c:raw) {key+=hex[c>>4];key+=hex[c&15];}
+  return key;
+}
+inline bool km_hc_valid_packed(uint64_t p) {
+  for(unsigned ch=0;ch<2;++ch) for(unsigned i=0;i<8;++i)
+    if(km_hc_gain(p,ch,i)>12) return false;
+  return true;
+}
+inline bool km_hc_get_calibration(const std::string& data,const std::string& key,uint64_t& packed) {
+  if(key.empty()) return false;
+  std::istringstream in(data); std::string item;
+  const std::string prefix=key+"=";
+  while(std::getline(in,item,';')) {
+    if(item.compare(0,prefix.size(),prefix)!=0) continue;
+    std::istringstream n(item.substr(prefix.size())); n.imbue(std::locale::classic());
+    uint64_t v=0; char extra;
+    if(!(n>>v)||(n>>extra)||!km_hc_valid_packed(v)) return false;
+    packed=v;return true;
+  }
+  return false;
+}
+inline std::string km_hc_store_calibration(const std::string& data,const std::string& key,bool save,uint64_t packed) {
+  std::istringstream in(data); std::string item,out;
+  const std::string prefix=key+"=";
+  while(std::getline(in,item,';')) if(!item.empty()&&item.compare(0,prefix.size(),prefix)!=0) out+=item+";";
+  if(save&&km_hc_valid_packed(packed)) out+=prefix+std::to_string(packed)+";";
+  return out;
+}
+/* One-third-octave-ish common-noise test generator. Identical source for
+ * both ears, matched timing, bounded output. Digital level is not SPL. */
+struct KMCalibrationNoise {
+  double b=0.,a1=0.,a2=0.,x1=0.,x2=0.,y1=0.,y2=0.,scale=1.;
+  uint32_t rng=1;
+  void configure(double rate,double hz,uint32_t seed) {
+    const double w=6.28318530717958647692*hz/rate;
+    const double alpha=std::sin(w)/(2.*4.318);
+    b=alpha/(1.+alpha); a1=-2.*std::cos(w)/(1.+alpha); a2=(1.-alpha)/(1.+alpha);
+    x1=x2=y1=y2=0.; rng=seed?seed:1;
+    scale=std::sqrt(rate/(3.14159265358979323846*hz)*4.318);
+  }
+  double next() {
+    rng^=rng<<13;rng^=rng>>17;rng^=rng<<5;
+    const double x=double(rng)/2147483648.-1.;
+    const double y=b*(x-x2)-a1*y1-a2*y2;
+    x2=x1;x1=x;y2=y1;y1=y;
+    return std::max(-1.,std::min(1.,y*scale*.5));
+  }
+};
 }
 #endif

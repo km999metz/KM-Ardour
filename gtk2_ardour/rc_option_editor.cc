@@ -71,6 +71,7 @@
 #include "ardour/plugin_manager.h"
 #include "ardour/profile.h"
 #include "ardour/rc_configuration.h"
+#include "ardour/session.h"
 #include "ardour/transport_master_manager.h"
 
 #include "control_protocol/control_protocol.h"
@@ -116,9 +117,9 @@ class KMHearingProfiles : public OptionEditorComponent, public sigc::trackable
 	Gtk::ComboBoxText profiles, devices;
 	Gtk::Entry name;
 	Gtk::Label values, approved, processing_status;
-	Gtk::Button import_button, rename_button, delete_button, refresh_button, approve_button, clear_button;
+	Gtk::Button import_button, rename_button, delete_button, refresh_button, approve_button, clear_button, calibrate_button, reset_calibration_button;
 	sigc::connection status_connection, status_map_connection, status_unmap_connection;
-	std::string last_status;
+	std::string last_status, calibration_output;
 	bool updating = false;
 	Profile get(int slot) const {
 		switch(slot) {
@@ -218,6 +219,121 @@ class KMHearingProfiles : public OptionEditorComponent, public sigc::trackable
 		}
 		std::string extra; return !(in>>extra);
 	}
+
+	bool get_targets(const Profile& p,uint64_t& packed) const {
+		double l[8],r[8],lt[8],rt[8],gains[2][8],maximum=0.;
+		if(!read_row(p.left,l,true)||!read_row(p.right,r,true)||!read_row(p.lt,lt,false)||
+		   !read_row(p.rt,rt,false)||!km_hc_targets(l,r,lt,rt,gains,maximum)) return false;
+		packed=km_hc_pack_gains(gains);return true;
+	}
+	std::string calibration_key(const Profile& p,const std::string& output) const {
+		return km_hc_calibration_key(slot(),output,p.left,p.right,p.lt,p.rt);
+	}
+	void reset_calibration() {
+		if(calibration_output.empty()||calibration_output!=cfg->get_km_hc_headphone_devices()) return;
+		const std::string key=calibration_key(get(slot()),calibration_output);
+		uint64_t saved=0;
+		if(!km_hc_get_calibration(cfg->get_km_hc_calibration_data(),key,saved)) return;
+		if(!confirm(_("Remove the measured stereo calibration for this headphone output and audiogram?"))) return;
+		cfg->set_km_hc_calibration_data(km_hc_store_calibration(cfg->get_km_hc_calibration_data(),key,false,0));
+		if(cfg->save_state()!=0) error(_("Could not save preferences."));
+		set_state_from_config();
+	}
+	void calibrate() {
+		auto engine=AudioEngine::instance();
+		std::shared_ptr<AudioBackend> backend;
+		if(engine) backend=engine->current_backend();
+		if(!engine||!engine->running()||!backend||!cfg->get_km_hc_enabled()||!engine->session()||!engine->session()->transport_stopped()||engine->session()->exporting()||engine->session()->actively_recording()) {
+			error(_("Open a session, enable hearing compensation, and stop playback before calibrating."));return;
+		}
+		const auto status=backend->km_hc_status();
+		const std::string output=status.output;
+		if(output.empty()||output!=cfg->get_km_hc_headphone_devices()||
+		   (status.state!=KMHearingCompensationState::Active&&status.state!=KMHearingCompensationState::Transitioning&&status.state!=KMHearingCompensationState::ZeroCorrection)) {
+			error(_("Select and explicitly approve the active headphone output before calibrating."));return;
+		}
+		const Profile p=get(slot());
+		const int selected=slot();
+		const std::string key=calibration_key(p,output);
+		uint64_t prior=0;
+		if(!get_targets(p,prior)) {error(_("Import a valid audiogram before calibrating."));return;}
+		uint64_t candidate=prior;
+		km_hc_get_calibration(cfg->get_km_hc_calibration_data(),key,candidate);
+		Gtk::Dialog d(_("Stereo center calibration"),true);
+		Gtk::Label instructions,question;
+		instructions.set_alignment(0,0.5);instructions.set_line_wrap(true);instructions.set_size_request(500,-1);
+		instructions.set_text(_("Wear the approved headphones. Disable headphone spatial audio and personalized EQ. Keep your normal comfortable listening volume; never increase it to make a faint test audible. Each test lasts about one second. Choose where the sound appears, not which ear is louder. Cancel if a sound is inaudible or uncomfortable. No changes are saved until all bands and the final check are accepted."));
+		question.set_alignment(0,0.5);question.set_line_wrap(true);question.set_size_request(500,-1);
+		d.get_vbox()->set_spacing(12);
+		d.get_vbox()->pack_start(instructions,false,false,8);
+		d.get_vbox()->pack_start(question,false,false,8);
+		d.add_button(Gtk::Stock::CANCEL,Gtk::RESPONSE_CANCEL);
+		d.add_button(_("Play / replay test"),1);
+		d.add_button(_("Left"),2);
+		d.add_button(_("Centered"),3);
+		d.add_button(_("Right"),4);
+		d.set_default_response(1);d.show_all();
+		auto valid_context=[&]() {
+			return engine->running()&&engine->current_backend()==backend&&engine->session()&&engine->session()->transport_stopped()&&!engine->session()->exporting()&&!engine->session()->actively_recording()&&
+			       cfg->get_km_hc_enabled()&&slot()==selected&&cfg->get_km_hc_headphone_devices()==output&&
+			       backend->km_hc_status().output==output&&calibration_key(get(slot()),output)==key;
+		};
+		auto listen=[&](unsigned band,uint64_t gains,const std::string& prompt)->int {
+			bool played=false;
+			question.set_text(prompt);
+			for(;;) {
+				const int response=d.run();
+				if(response<0||!valid_context()) return -2;
+				if(response==1) {
+					if(backend->km_hc_calibration_state()==1) {question.set_text(prompt+"\n"+_("Wait for the test to finish."));continue;}
+					if(!backend->km_hc_play_calibration(output,band,gains)) return -2;
+					played=true;question.set_text(prompt+"\n"+_("Listen, then choose Left, Centered or Right."));
+					continue;
+				}
+				if(response>=2&&response<=4) {
+					if(!played||backend->km_hc_calibration_state()!=2) {
+						question.set_text(prompt+"\n"+_("Play a complete test before answering."));continue;
+					}
+					return response-3;
+				}
+			}
+		};
+		for(unsigned i=0;i<8;++i) {
+			KMCentreSearch search(km_hc_gain(candidate,0,i)-km_hc_gain(candidate,1,i));
+			for(;;) {
+				uint64_t base=candidate;
+				for(unsigned ch=0;ch<2;++ch) base=km_hc_set_gain(base,ch,i,km_hc_gain(prior,ch,i));
+				const uint64_t trial=km_hc_center_band(base,i,search.current);
+				std::ostringstream prompt;
+				prompt<<_("Frequency band ")<<(i+1)<<"/8 — "<<km_hc_freq[i]<<" Hz. "<<_("Where is the sound located?");
+				const int side=listen(i,trial,prompt.str());
+				if(side<-1||side>1||!valid_context()) {backend->km_hc_cancel_calibration();return;}
+				const auto result=search.respond(side);
+				if(result==KMCentreSearch::Failed) {
+					backend->km_hc_cancel_calibration();d.hide();
+					error(_("A reliable center could not be found within the bounded correction. No calibration was saved."));return;
+				}
+				if(result==KMCentreSearch::Done) {
+					const uint64_t band_result=km_hc_center_band(prior,i,search.answer);
+					for(unsigned ch=0;ch<2;++ch) candidate=km_hc_set_gain(candidate,ch,i,km_hc_gain(band_result,ch,i));
+					break;
+				}
+			}
+		}
+		// The final combined noise uses the exact candidate monitor FIR.
+		// A separate mono-vocal check still matters for real music.
+		const int broadband=listen(8,candidate,_("Final broadband check — is the combined sound centered?"));
+		backend->km_hc_cancel_calibration();d.hide();
+		if(broadband!=0||!valid_context()) {
+			if(broadband>=-1&&broadband<=1) error(_("The broadband check did not confirm center. No calibration was saved."));
+			return;
+		}
+		cfg->set_km_hc_calibration_data(km_hc_store_calibration(cfg->get_km_hc_calibration_data(),key,true,candidate));
+		if(cfg->save_state()!=0) error(_("Could not save preferences."));
+		set_state_from_config();
+		Gtk::MessageDialog complete(_("Stereo calibration saved. Check a truly mono, centered vocal with compensation on and off. This is an experimental listening calibration, not a clinical headphone fitting."),false,Gtk::MESSAGE_INFO,Gtk::BUTTONS_OK,true);
+		complete.run();
+	}
 	bool refresh_status () {
 		KMHearingCompensationStatus status = {KMHearingCompensationState::EngineStopped, std::string ()};
 		AudioEngine* engine = AudioEngine::instance ();
@@ -268,6 +384,7 @@ class KMHearingProfiles : public OptionEditorComponent, public sigc::trackable
 			text = _("Bypassed — audio processing is unavailable for the current hardware cycle."); break;
 		}
 		if (!status.output.empty ()) text += "\n" + std::string (_("Playback output: ")) + status.output;
+		if (calibration_output!=status.output) {calibration_output=status.output;set_state_from_config();}
 		if (text != last_status) {
 			processing_status.set_text (text);
 			last_status = text;
@@ -281,7 +398,7 @@ class KMHearingProfiles : public OptionEditorComponent, public sigc::trackable
 	}
 	void stop_status_updates () { status_connection.disconnect (); }
 public:
-	KMHearingProfiles(RCConfiguration* c):cfg(c),import_button(_("Import audiogram...")),rename_button(_("Rename")),delete_button(_("Delete")),refresh_button(_("Refresh outputs")),approve_button(_("Approve headphones")),clear_button(_("Clear approval")) {
+	KMHearingProfiles(RCConfiguration* c):cfg(c),import_button(_("Import audiogram...")),rename_button(_("Rename")),delete_button(_("Delete")),refresh_button(_("Refresh outputs")),approve_button(_("Approve headphones")),clear_button(_("Clear approval")),calibrate_button(_("Calibrate stereo center...")),reset_calibration_button(_("Reset stereo calibration")) {
 		panel.set_spacing(8);
 		name.set_width_chars(24);
 		approved.set_alignment(0,0.5); approved.set_line_wrap(true);
@@ -302,6 +419,9 @@ public:
 		processing_status.set_line_wrap (true);
 		processing_status.set_selectable (true);
 		panel.pack_start (processing_status, false, false);
+		panel.pack_start(calibrate_button,false,false);panel.pack_start(reset_calibration_button,false,false);
+		calibrate_button.signal_clicked().connect(sigc::mem_fun(*this,&KMHearingProfiles::calibrate));
+		reset_calibration_button.signal_clicked().connect(sigc::mem_fun(*this,&KMHearingProfiles::reset_calibration));
 		status_map_connection = panel.signal_map ().connect (sigc::mem_fun (*this, &KMHearingProfiles::start_status_updates));
 		status_unmap_connection = panel.signal_unmap ().connect (sigc::mem_fun (*this, &KMHearingProfiles::stop_status_updates));
 		profiles.signal_changed().connect(sigc::mem_fun(*this,&KMHearingProfiles::select_profile));
@@ -336,11 +456,19 @@ public:
 		const int f[]={250,500,1000,2000,3000,4000,6000,8000};
 		if(read_row(p.left,l,true)&&read_row(p.right,r,true)&&read_row(p.lt,lt,false)&&read_row(p.rt,rt,false)
 		   && km_hc_targets(l,r,lt,rt,gains,maximum)) {
+			uint64_t packed=km_hc_pack_gains(gains);
+			const bool measured=!calibration_output.empty()&&calibration_output==cfg->get_km_hc_headphone_devices()&&
+			    km_hc_get_calibration(cfg->get_km_hc_calibration_data(),calibration_key(p,calibration_output),packed);
+			maximum=0.;
+			for(unsigned ch=0;ch<2;++ch) for(unsigned i=0;i<8;++i) {
+				gains[ch][i]=km_hc_gain(packed,ch,i); maximum=std::max(maximum,gains[ch][i]);
+			}
 			for(int i=0;i<8;++i)
 				out<<f[i]<<" Hz:   "<<int(l[i])<<" / "<<int(r[i])
 				   <<" dB HL      "<<std::round(gains[0][i]*10.)/10.<<" / "<<std::round(gains[1][i]*10.)/10.<<" dB\n";
 			out<<"These frequencies receive up to "<<std::ceil(maximum)
 			   <<" dB of monitoring gain; stereo peak protection limits clipping.\n";
+			out<<(measured?"Measured stereo-center calibration for this output.\n":"No measured stereo calibration for this output; audiogram starting targets.\n");
 			out<<"Missing thresholds are interpolated; this is not a verified headphone fitting.\n";
 		} else out<<"No valid audiogram imported (500, 1000 and 2000 Hz are required).\n";
 		values.set_text(out.str()); approved.set_text(std::string(_("Approved external output: "))+cfg->get_km_hc_headphone_devices());
@@ -4995,7 +5123,7 @@ These settings will only take effect after %1 is restarted.\n\
 	add_option (_("Hearing Compensation"), new OptionEditorHeading (_("Headphone-only hearing compensation — experimental")));
 	add_option (_("Hearing Compensation"), new BoolOption ("km-hc-enabled", _("Enable hearing compensation"), sigc::mem_fun (*_rc_config, &RCConfiguration::get_km_hc_enabled), sigc::mem_fun (*_rc_config, &RCConfiguration::set_km_hc_enabled)));
 	add_option (_("Hearing Compensation"), new KMHearingProfiles(_rc_config));
-	add_option (_("Hearing Compensation"), new OptionEditorHeading (_("Monitor-only independent-ear NAL-R trial; bypassed while recording or exporting. Use comfortable listening volume.")));
+	add_option (_("Hearing Compensation"), new OptionEditorHeading (_("Monitor-only NAL-R with optional measured stereo centralization; bypassed while recording or exporting. Use comfortable listening volume.")));
 
 	/* SIGNAL FLOW **************************************************************/
 

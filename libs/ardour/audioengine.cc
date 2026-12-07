@@ -243,6 +243,7 @@ int
 AudioEngine::process_callback (pframes_t nframes)
 {
 	_km_hc_playback_allowed.store (false);
+	_km_hc_calibration_allowed.store (false);
 	km_hc_process_status.store (KMHearingCompensationState::AudioUnavailable);
 	TimerRAII tr (dsp_stats[ProcessCallback]);
 	PBD::Mutex::Lock tm (_process_lock, PBD::Mutex::TryLock);
@@ -279,6 +280,7 @@ AudioEngine::process_callback (pframes_t nframes)
 	}
 
 	_km_hc_playback_allowed.store (_session && !_session->exporting () && !_session->actively_recording ());
+	_km_hc_calibration_allowed.store (_km_hc_playback_allowed.load () && _session->transport_stopped ());
 	km_hc_process_status.store (!_session ? KMHearingCompensationState::NoSession
 	                           : _session->exporting () ? KMHearingCompensationState::Exporting
 	                           : _session->actively_recording () ? KMHearingCompensationState::Recording

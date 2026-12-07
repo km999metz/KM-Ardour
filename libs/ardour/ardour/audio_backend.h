@@ -99,6 +99,12 @@ public:
 		return {KMHearingCompensationState::UnsupportedBackend, std::string ()};
 	}
 
+	/* Transient headphone-only calibration; never part of an engine/session
+	 * buffer. State: 0 idle, 1 requested/playing, 2 completed, -1 interrupted. */
+	virtual bool km_hc_play_calibration (const std::string&, unsigned, uint64_t) { return false; }
+	virtual int km_hc_calibration_state () const { return -1; }
+	virtual void km_hc_cancel_calibration () {}
+
 	enum ErrorCode {
 		NoError                    = 0,
 		BackendInitializationError = -64,

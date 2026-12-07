@@ -174,7 +174,7 @@ CoreAudioPCM::km_hc_update_route (AudioDeviceID id)
 	}
 	if (id == _km_hc_device.load ()) {
 		_km_hc_route_status.store (route ? KMHearingCompensationState::WaitingForAudio : status);
-		_km_hc_route.store (route);
+		if (_km_hc_route.exchange (route)!=route) km_hc_cancel_trial ();
 	}
 }
 
@@ -679,6 +679,7 @@ CoreAudioPCM::sample_rate_callback ()
 void
 CoreAudioPCM::pcm_stop ()
 {
+	km_hc_cancel_trial ();
 	_km_hc_status.store (KMHearingCompensationState::EngineStopped);
 	if (!_auhal) return;
 
@@ -1187,8 +1188,127 @@ CoreAudioPCM::render_callback (
 	return noErr;
 }
 
+
+
+/* The test and actual monitoring use precisely the same FIR design.
+ * Compute trial coefficients on the GUI/control thread, not per trial in
+ * the audio callback. Atomic publication permits cancellation without a
+ * lock on the physical output thread. */
 void
-CoreAudioPCM::km_hc_apply (uint32_t nframes, double rate, uint64_t known_target, uint64_t external_target, bool allow, KMHearingCompensationState status)
+CoreAudioPCM::km_hc_design_fir (double rate,uint64_t target,int ch,double* coefficients)
+{
+	const double pi=3.14159265358979323846;
+	const int half=KM_TAPS/2;
+	double hmag[KM_FFT/2+1];
+	for(int k=0;k<=KM_FFT/2;++k) {
+		const double hz=k*rate/KM_FFT;
+		int lo=0;
+		while(lo<7 && hz>ARDOUR::km_hc_freq[lo+1])++lo;
+		const double gain0=ARDOUR::km_hc_gain(target,ch,lo);
+		double gain=gain0;
+		if(lo<7 && hz>ARDOUR::km_hc_freq[lo]) {
+			const double gain1=ARDOUR::km_hc_gain(target,ch,lo+1);
+			const double mix=std::log(hz/ARDOUR::km_hc_freq[lo])/std::log(ARDOUR::km_hc_freq[lo+1]/ARDOUR::km_hc_freq[lo]);
+			gain=gain0+(gain1-gain0)*mix;
+		}
+		hmag[k]=std::pow(10.,gain/20.);
+	}
+	for(int tap=0;tap<KM_TAPS;++tap) {
+		const int m=tap-half;
+		double sum=hmag[0]+(m%2?-hmag[KM_FFT/2]:hmag[KM_FFT/2]);
+		for(int k=1;k<KM_FFT/2;++k) sum+=2.*hmag[k]*std::cos(2.*pi*k*m/KM_FFT);
+		coefficients[tap]=(.5+.5*std::cos(pi*m/half))*sum/KM_FFT;
+	}
+}
+
+bool
+CoreAudioPCM::km_hc_play_trial (unsigned band, uint64_t gains,double rate)
+{
+	if (band>8 || !_km_hc_route.load() || !ARDOUR::km_hc_valid_packed(gains) ||
+	    !std::isfinite(rate)||rate<18000.||rate>384000.||_km_hc_trial_state.load()==1) return false;
+	double coefficients[KM_TAPS];
+	for(int ch=0;ch<2;++ch) {
+		km_hc_design_fir(rate,gains,ch,coefficients);
+		for(int t=0;t<KM_TAPS;++t) _km_hc_trial_coefficients[ch][t].store(coefficients[t]);
+	}
+	_km_hc_trial_configured_rate.store(rate);
+	_km_hc_trial_band.store(band);
+	_km_hc_trial_serial.fetch_add(1);
+	_km_hc_trial_state.store(1);
+	return true;
+}
+
+void
+CoreAudioPCM::km_hc_cancel_trial ()
+{
+	int playing=1;
+	_km_hc_trial_state.compare_exchange_strong(playing,-1);
+}
+
+bool
+CoreAudioPCM::km_hc_render_trial (uint32_t nframes,double rate,bool allowed)
+{
+	if (_km_hc_trial_state.load()!=1) return false;
+	if (!allowed || !std::isfinite(rate) || rate<18000. || rate>384000. || _km_hc_trial_configured_rate.load()!=rate) {
+		km_hc_cancel_trial(); return false;
+	}
+	const unsigned band=_km_hc_trial_band.load();
+	const uint32_t serial=_km_hc_trial_serial.load();
+	if (band>8 || (band<8 && ARDOUR::km_hc_freq[band]>=.45*rate) ||
+	    (band==8 && ARDOUR::km_hc_freq[7]>=.45*rate)) {km_hc_cancel_trial();return false;}
+	if (_km_hc_trial_seen!=serial) {
+		_km_hc_trial_rate=rate; _km_hc_trial_pos=0;
+		_km_hc_trial_length=uint32_t(rate*1.25);
+		for(unsigned i=0;i<8;++i) if(band==8||band==i)
+			_km_hc_trial_noise[i].configure(rate,ARDOUR::km_hc_freq[i],0x9e3779b9U*(i+1U)+serial);
+		for(int ch=0;ch<2;++ch) {
+			KMFIR& bank=_km_hc_trial_filters[ch];
+			for(int t=0;t<KM_TAPS;++t) {
+				bank.coefficients[t]=_km_hc_trial_coefficients[ch][t].load();
+				bank.history[t]=0.;
+			}
+			bank.pos=0;
+		}
+		if(_km_hc_trial_serial.load()!=serial||_km_hc_trial_state.load()!=1) return false;
+		_km_hc_trial_seen=serial;
+	}
+	if (_km_hc_trial_rate!=rate) {km_hc_cancel_trial();return false;}
+	float* samples[2]={static_cast<float*>(_output_audio_buffer_list->mBuffers[0].mData),
+	                  static_cast<float*>(_output_audio_buffer_list->mBuffers[1].mData)};
+	const double ramp=rate*.06;
+	for(uint32_t n=0;n<nframes;++n) {
+		double frame[2]={0.,0.};
+		if(_km_hc_trial_pos<_km_hc_trial_length && _km_hc_trial_state.load()==1 && _km_hc_trial_serial.load()==serial) {
+			const double env=std::max(0.,std::min(1.,std::min(_km_hc_trial_pos/ramp,(_km_hc_trial_length-1-_km_hc_trial_pos)/ramp)));
+			double mono=0.;
+			for(unsigned i=0;i<8;++i) if(band==8||band==i) mono+=_km_hc_trial_noise[i].next();
+			mono*=.025*(band==8?0.3535533905932738:1.);
+			for(unsigned ch=0;ch<2;++ch) {
+				KMFIR& bank=_km_hc_trial_filters[ch];
+				bank.history[bank.pos]=mono;
+				int index=bank.pos; double y=0.;
+				for(int t=0;t<KM_TAPS;++t) {
+					y+=bank.coefficients[t]*bank.history[index];
+					if(--index<0) index=KM_TAPS-1;
+				}
+				if(++bank.pos==KM_TAPS) bank.pos=0;
+				frame[ch]=std::isfinite(y)?y*env:0.;
+			}
+			++_km_hc_trial_pos;
+		}
+		// Linked peak limit preserves the interaural difference.
+		const double peak=std::max(std::abs(frame[0]),std::abs(frame[1]));
+		const double scale=peak>.1?.1/peak:1.;
+		for(unsigned ch=0;ch<2;++ch) samples[ch][n]=float(frame[ch]*scale);
+	}
+	if(_km_hc_trial_pos>=_km_hc_trial_length && _km_hc_trial_serial.load()==serial) {
+		int playing=1; _km_hc_trial_state.compare_exchange_strong(playing,2);
+	}
+	return true;
+}
+
+void
+CoreAudioPCM::km_hc_apply (uint32_t nframes, double rate, uint64_t known_target, uint64_t external_target, bool allow, KMHearingCompensationState status, bool calibration_allowed)
 {
 	const int route=_km_hc_route.load();
 	if(status==KMHearingCompensationState::Active) {
@@ -1203,9 +1323,16 @@ CoreAudioPCM::km_hc_apply (uint32_t nframes, double rate, uint64_t known_target,
 	if(!allow||!route||!_in_process||_playback_channels!=2||
 	   !_output_audio_buffer_list||_output_audio_buffer_list->mNumberBuffers!=2||
 	   !_output_audio_buffer_list->mBuffers[0].mData||!_output_audio_buffer_list->mBuffers[1].mData) {
+		km_hc_cancel_trial();
 		_km_hc_current=0;_km_hc_rate=0;_km_hc_wet=0;_km_hc_limiter_gain=1.;
 		_km_hc_status.store(status);
 		return;
+	}
+	if (km_hc_render_trial(nframes,rate,calibration_allowed && (route==1||route==2))) {
+		// The finite test is written only to approved hardware buffers with
+		// the identical candidate FIR. Do not run normal compensation twice.
+		_km_hc_current=0; _km_hc_wet=0.; _km_hc_limiter_gain=1.;
+		_km_hc_status.store(status); return;
 	}
 	const uint64_t target=route==1?known_target:external_target;
 	if(rate<=0) {_km_hc_status.store(KMHearingCompensationState::AudioUnavailable);return;}
@@ -1217,34 +1344,10 @@ CoreAudioPCM::km_hc_apply (uint32_t nframes, double rate, uint64_t known_target,
 	if(target!=_km_hc_current&&_km_hc_wet<=0.) {
 		_km_hc_current=target;
 		_km_hc_effective=target!=0;
-		const double f[8]={250,500,1000,2000,3000,4000,6000,8000};
-		const double pi=3.14159265358979323846;
-		const int half=KM_TAPS/2;
 		for(int ch=0;ch<2;++ch) {
 			KMFIR& bank=_km_hc_filters[ch];
-			double hmag[KM_FFT/2+1];
-			for(int k=0;k<=KM_FFT/2;++k) {
-				const double hz=k*rate/KM_FFT;
-				int lo=0;
-				while(lo<7 && hz>f[lo+1])++lo;
-				const double gain0=double((target>>(4*(ch*8+lo)))&15);
-				double gain=gain0;
-				if(lo<7 && hz>f[lo]) {
-					const double gain1=double((target>>(4*(ch*8+lo+1)))&15);
-					const double mix=std::log(hz/f[lo])/std::log(f[lo+1]/f[lo]);
-					gain=gain0+(gain1-gain0)*mix;
-				}
-				hmag[k]=std::pow(10.,gain/20.);
-			}
-			for(int tap=0;tap<KM_TAPS;++tap) {
-				const int m=tap-half;
-				double sum=hmag[0]+(m%2?-hmag[KM_FFT/2]:hmag[KM_FFT/2]);
-				for(int k=1;k<KM_FFT/2;++k)
-					sum+=2.*hmag[k]*std::cos(2.*pi*k*m/KM_FFT);
-				const double window=.5+.5*std::cos(pi*m/half);
-				bank.coefficients[tap]=window*sum/KM_FFT;
-				bank.history[tap]=0.;
-			}
+			km_hc_design_fir(rate,target,ch,bank.coefficients);
+			std::fill(bank.history,bank.history+KM_TAPS,0.);
 			bank.pos=0;
 		}
 	}

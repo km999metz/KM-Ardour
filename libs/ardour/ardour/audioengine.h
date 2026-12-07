@@ -200,6 +200,7 @@ class LIBARDOUR_API AudioEngine : public PortManager, public SessionHandlePtr
 	/* The backend will cause these at the appropriate time(s) */
 	int  process_callback (pframes_t nframes);
 	bool km_hc_playback_allowed () const { return _km_hc_playback_allowed.load (); }
+	bool km_hc_calibration_allowed () const { return _km_hc_calibration_allowed.load (); }
 	int  buffer_size_change (pframes_t nframes);
 	int  sample_rate_change (pframes_t nframes);
 	void freewheel_callback (bool);
@@ -258,6 +259,7 @@ class LIBARDOUR_API AudioEngine : public PortManager, public SessionHandlePtr
 
   private:
 	std::atomic<bool> _km_hc_playback_allowed {false};
+	std::atomic<bool> _km_hc_calibration_allowed {false};
 	AudioEngine ();
 
 	static AudioEngine*       _instance;

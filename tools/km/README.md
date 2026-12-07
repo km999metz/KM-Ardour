@@ -353,3 +353,32 @@ positions, and compare grid/downbeats on a real Suno stem before release.
 Keep the official-stack compiler, dependency manifest and packaging recipe
 unchanged. The feature branch adds only itself and `share/scripts/**` to
 the build workflow's push triggers for isolated validation.
+
+## Experimental stereo-center headphone calibration
+
+Preferences > Hearing Compensation > Calibrate stereo center starts a local
+adaptive center-localization check with the imported audiogram as a prior.
+Stop transport, explicitly approve the actual headphone output, disable any
+spatial or personalized headphone DSP and use a comfortable normal volume.
+Eight common narrow-band noise bursts are presented at candidate left/right
+gains, with an adaptive bracket on the same whole-dB grid as the monitor FIR.
+A repeated centered response or adjacent crossing determines the band result;
+an unbounded result or failed broadband center check leaves the old settings
+unchanged. The common gain is kept as close to the NAL-R prior as permitted by
+0–12 dB per-ear limits. Results are keyed to exact audiogram rows and the
+approved output name in local preferences; identical hardware device names
+cannot distinguish physically different analog headphones. Reset restores
+the audiogram-only result for that profile/output.
+
+Calibration sounds are finite, explicitly triggered, peak-bounded to -20
+dBFS and confined to the approved two-channel physical output. The transport
+must be stopped; recording, export, engine interruption and route changes
+cancel tests. Digital amplitude is not acoustic SPL. All trial bursts and the final broadband check use the same FIR design as
+normal monitoring. Follow with a manual mono-vocal verification. This is a single-level experimental monitoring calibration, not
+a clinically validated fitting. No audiogram or results are transmitted.
+
+The helper test checks bracketing, limits, exact device/profile keying and
+noise bounds. Native acceptance requires physical headphones: cancel without
+saving, run all bands, switch headphones, reopen preferences, verify a centered
+mono voice and confirm recording/export are unchanged. A runner cannot verify
+perceived localization or actual headphone sound pressure.
