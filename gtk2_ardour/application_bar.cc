@@ -851,7 +851,7 @@ ApplicationBar::set_session (Session *s)
 		_editor_meter = new LevelMeterVBox(_session);
 		_editor_meter->set_meter (_session->master_out()->shared_peak_meter().get());
 		_editor_meter->clear_meters();
-		_editor_meter->setup_meters (PX_SCALE (112), 8, 5);
+		_editor_meter->setup_meters (static_cast<int> (std::max (112.f, rintf (112.f * UIConfiguration::instance().get_ui_scale()))), 8, 5);
 		_editor_meter->show();
 
 		_editor_meter_table.set_spacings(3);
