@@ -235,7 +235,9 @@ class KMHearingProfiles : public OptionEditorComponent, public sigc::trackable
 		uint64_t saved=0;
 		if(!km_hc_get_calibration(cfg->get_km_hc_calibration_data(),key,saved)) return;
 		if(!confirm(_("Remove the measured stereo calibration for this headphone output and audiogram?"))) return;
-		cfg->set_km_hc_calibration_data(km_hc_store_calibration(cfg->get_km_hc_calibration_data(),key,false,0));
+		std::string data=km_hc_store_calibration(cfg->get_km_hc_calibration_data(),key,false,0);
+		data=km_hc_store_calibration(data,key+"-unverified",false,0);
+		cfg->set_km_hc_calibration_data(data);
 		if(cfg->save_state()!=0) error(_("Could not save preferences."));
 		set_state_from_config();
 	}
@@ -262,7 +264,7 @@ class KMHearingProfiles : public OptionEditorComponent, public sigc::trackable
 		Gtk::Dialog d(_("Stereo center calibration"),true);
 		Gtk::Label instructions,question;
 		instructions.set_alignment(0,0.5);instructions.set_line_wrap(true);instructions.set_size_request(500,-1);
-		instructions.set_text(_("Wear your approved headphones, bypass VSX and other headphone effects, and keep a comfortable listening volume. Each sound lasts about three seconds. Use the clearly panned references if you are unsure. Play the TEST and report where it seems to come from. Left or Right shifts the next test in the opposite direction; listen again. Centered normally needs two confirmations. Skip a band you cannot judge without changing its starting correction. Never turn up the volume to hear a faint test. Cancel if uncomfortable. Nothing is saved until the final broadband check is centered."));
+		instructions.set_text(_("Wear your approved headphones, bypass VSX and other headphone effects, and keep a comfortable listening volume. Each sound lasts about three seconds. Use the clearly panned references if you are unsure. Play the TEST and report where it seems to come from. Left or Right shifts the next test in the opposite direction; listen again. A single confident Centered answer advances to the next band. Skip a band you cannot judge without changing its starting correction. Never turn up the volume to hear a faint test. Cancel if uncomfortable. At the final broadband check, you can adjust the overall balance or explicitly save the completed band results without broadband confirmation."));
 		question.set_alignment(0,0.5);question.set_line_wrap(true);question.set_size_request(500,-1);
 		d.get_vbox()->set_spacing(12);
 		d.get_vbox()->pack_start(instructions,false,false,8);
@@ -278,6 +280,7 @@ class KMHearingProfiles : public OptionEditorComponent, public sigc::trackable
 		right_reference.signal_clicked().connect(sigc::bind(sigc::mem_fun(d,&Gtk::Dialog::response),6));
 		d.add_button(Gtk::Stock::CANCEL,Gtk::RESPONSE_CANCEL);
 		d.add_button(_("Skip band"),7);
+		d.add_button(_("Save band results"),8);
 		d.add_button(_("Sounds left"),2);
 		d.add_button(_("Centered"),3);
 		d.add_button(_("Sounds right"),4);
@@ -290,10 +293,15 @@ class KMHearingProfiles : public OptionEditorComponent, public sigc::trackable
 		auto listen=[&](unsigned band,uint64_t gains,const std::string& prompt)->int {
 			bool played=false;
 			d.set_response_sensitive(7,band<8);
+			d.set_response_sensitive(8,band==8);
 			question.set_text(prompt+"\n"+_("Play the test when ready."));
 			for(;;) {
 				const int response=d.run();
 				if(response<0||!valid_context()) return -2;
+				if(response==8&&band==8) {
+					backend->km_hc_cancel_calibration();
+					return 3; // explicitly request the band-only result
+				}
 				if(response==7&&band<8) {
 					backend->km_hc_cancel_calibration();
 					return 2; // explicitly keep this band unchanged
@@ -338,29 +346,65 @@ class KMHearingProfiles : public OptionEditorComponent, public sigc::trackable
 					for(unsigned ch=0;ch<2;++ch) candidate=km_hc_set_gain(candidate,ch,i,km_hc_gain(band_result,ch,i));
 					break;
 				}
-				feedback=side==0?_("Center confirmed once. Play again to confirm."):side<0?_("Adjusted toward the right. Play again."):_("Adjusted toward the left. Play again.");
+				feedback=side<0?_("Adjusted toward the right. Play again."):_("Adjusted toward the left. Play again.");
 			}
 		}
 		if(skipped==8) {
 			backend->km_hc_cancel_calibration();d.hide();
 			error(_("No frequency bands were calibrated. Nothing was saved."));return;
 		}
-		// The final combined noise uses the exact candidate monitor FIR.
-		std::ostringstream final_prompt;
-		final_prompt<<_("Final broadband check — is the combined sound centered?");
-		if(skipped) final_prompt<<"\n"<<skipped<<_(" band(s) kept at their starting correction.");
-		const int broadband=listen(8,candidate,final_prompt.str());
-		backend->km_hc_cancel_calibration();d.hide();
-		if(broadband!=0||!valid_context()) {
-			if(broadband>=-1&&broadband<=1) error(_("The broadband check did not confirm center. No calibration was saved."));
-			return;
+		// Adjust the overall interaural difference on the same bounded gain
+		// grid used for monitoring. Preserve the measured bands as a separate
+		// candidate if the listener cannot confirm a broadband center.
+		const uint64_t bands=candidate;
+		uint64_t broadband_trial=bands;
+		int shift=0;
+		bool broadband_confirmed=false;
+		std::string feedback;
+		for(;;) {
+			std::ostringstream final_prompt;
+			final_prompt<<_("Final broadband check — where does the combined sound appear?");
+			if(skipped) final_prompt<<"\n"<<skipped<<_(" band(s) kept at their starting correction before overall adjustment.");
+			final_prompt<<"\n"<<_("Overall balance adjustment: ")<<shift<<" dB (L-R). "<<feedback;
+			const int side=listen(8,broadband_trial,final_prompt.str());
+			if(!valid_context()||side< -1||side==2||side>3) {backend->km_hc_cancel_calibration();return;}
+			if(side==0) {
+				candidate=broadband_trial;
+				broadband_confirmed=true;
+				break;
+			}
+			if(side==3) {
+				d.hide();
+				const bool save=confirm(_("Save the completed frequency-band settings without the overall balance adjustment? The broadband center will be marked unverified. You can recalibrate or reset later."));
+				if(!valid_context()) return;
+				if(save) {candidate=bands;break;}
+				d.show_all();continue;
+			}
+			const int next=shift+(side>0?1:-1);
+			uint64_t adjusted=0;
+			if(!km_hc_broadband_shift(bands,next,adjusted)) {
+				feedback=_("Safe adjustment limit reached. Replay, choose the opposite direction, or click Save band results to keep the frequency calibration.");
+				continue;
+			}
+			shift=next;
+			broadband_trial=adjusted;
+			feedback=side>0?_("Adjusted toward the left. Play again."):_("Adjusted toward the right. Play again.");
 		}
-		cfg->set_km_hc_calibration_data(km_hc_store_calibration(cfg->get_km_hc_calibration_data(),key,true,candidate));
-		if(cfg->save_state()!=0) error(_("Could not save preferences."));
+		backend->km_hc_cancel_calibration();d.hide();
+		if(!valid_context()) return;
+		const std::string old_data=cfg->get_km_hc_calibration_data();
+		std::string data=km_hc_store_calibration(old_data,key,true,candidate);
+		data=km_hc_store_calibration(data,key+"-unverified",!broadband_confirmed,0);
+		cfg->set_km_hc_calibration_data(data);
+		if(cfg->save_state()!=0) {
+			cfg->set_km_hc_calibration_data(old_data);
+			error(_("Could not save preferences. The previous correction was restored."));return;
+		}
 		set_state_from_config();
 		std::ostringstream saved_message;
-		saved_message<<_("Stereo calibration saved. Check a truly mono, centered vocal with compensation on and off. This is an experimental listening calibration, not a clinical headphone fitting.");
-		if(skipped) saved_message<<"\n"<<skipped<<_(" band(s) were kept at their starting correction, not measured.");
+		saved_message<<(broadband_confirmed?_("Stereo calibration saved with broadband center confirmed."):_("Frequency-band calibration saved. Overall broadband center is unverified."));
+		saved_message<<"\n"<<_("Check a truly mono, centered vocal with compensation on and off. This is an experimental listening calibration, not a clinical headphone fitting.");
+		if(skipped) saved_message<<"\n"<<skipped<<_(" band(s) were not individually measured.");
 		Gtk::MessageDialog complete(saved_message.str(),false,Gtk::MESSAGE_INFO,Gtk::BUTTONS_OK,true);
 		complete.run();
 	}
@@ -498,7 +542,9 @@ public:
 				   <<" dB HL      "<<std::round(gains[0][i]*10.)/10.<<" / "<<std::round(gains[1][i]*10.)/10.<<" dB\n";
 			out<<"These frequencies receive up to "<<std::ceil(maximum)
 			   <<" dB of monitoring gain; stereo peak protection limits clipping.\n";
-			out<<(measured?"Saved stereo-center calibration for this output (may include unchanged bands).\n":"No measured stereo calibration for this output; audiogram starting targets.\n");
+			uint64_t marker=0;
+			const bool unverified=measured&&km_hc_get_calibration(cfg->get_km_hc_calibration_data(),calibration_key(p,calibration_output)+"-unverified",marker);
+			out<<(measured?(unverified?"Saved band calibration: broadband center unverified.\n":"Saved stereo-center calibration for this output (may include unchanged bands).\n"):"No measured stereo calibration for this output; audiogram starting targets.\n");
 			out<<"Missing thresholds are interpolated; this is not a verified headphone fitting.\n";
 		} else out<<"No valid audiogram imported (500, 1000 and 2000 Hz are required).\n";
 		values.set_text(out.str()); approved.set_text(std::string(_("Approved external output: "))+cfg->get_km_hc_headphone_devices());

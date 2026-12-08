@@ -75,21 +75,34 @@ inline uint64_t km_hc_center_band(uint64_t prior,unsigned i,int delta) {
   const int right=std::max(std::max(0,-delta),std::min(std::min(12,12-delta),int(std::round(mean-.5*delta))));
   return km_hc_set_gain(km_hc_set_gain(prior,0,i,right+delta),1,i,right);
 }
-/* Adaptive forced-direction bracketing with a repeated center response.
+/* Add a small uniform interaural difference to the measured bands without
+ * exceeding the original per-ear gain cap or distorting their relative
+ * interaural differences through independent clipping. */
+static constexpr int km_hc_broadband_limit=4;
+inline bool km_hc_broadband_shift(uint64_t bands,int shift,uint64_t& result) {
+  if(shift < -km_hc_broadband_limit || shift > km_hc_broadband_limit) return false;
+  for(unsigned i=0;i<8;++i) {
+    const int delta=km_hc_gain(bands,0,i)-km_hc_gain(bands,1,i)+shift;
+    if(delta < -12 || delta > 12) return false;
+  }
+  result=bands;
+  for(unsigned i=0;i<8;++i) {
+    const int delta=km_hc_gain(bands,0,i)-km_hc_gain(bands,1,i)+shift;
+    result=km_hc_center_band(result,i,delta);
+  }
+  return true;
+}
+/* Adaptive forced-direction bracketing with a single center confirmation.
  * Left means delta is too positive; right means too negative.
  * A bounded, adjacent crossing chooses the smaller absolute correction.
  * One-sided or inconsistent responses fail closed instead of extrapolating. */
 struct KMCentreSearch {
-  int lower=-13,upper=13,current=0,centers=0,answer=0,steps=0;
+  int lower=-13,upper=13,current=0,answer=0,steps=0;
   explicit KMCentreSearch(int start):current(std::max(-12,std::min(12,start))) {}
   enum Result { More, Done, Failed };
   Result respond(int side) {
     if(++steps>16 || side<-1 || side>1) return Failed;
-    if(side==0) {
-      if(++centers==2) {answer=current;return Done;}
-      return More;
-    }
-    centers=0;
+    if(side==0) {answer=current;return Done;}
     if(side<0) upper=std::min(upper,current);
     else lower=std::max(lower,current);
     if(lower>=upper) return Failed;

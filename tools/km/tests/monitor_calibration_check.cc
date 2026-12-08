@@ -18,6 +18,26 @@ int main() {
     while(r==KMCentreSearch::More) r=s.respond(s.current==ideal?0:s.current>ideal?-1:1);
     assert(r==KMCentreSearch::Done && s.answer==ideal);
   }
+  KMCentreSearch one_center(2);
+  assert(one_center.respond(0)==KMCentreSearch::Done && one_center.answer==2);
+  uint64_t balanced=0;
+  for(unsigned i=0;i<8;++i) {
+    balanced=km_hc_set_gain(balanced,0,i,3+int(i%3));
+    balanced=km_hc_set_gain(balanced,1,i,4+int(i%2));
+  }
+  for(int shift=-4;shift<=4;++shift) {
+    uint64_t trial=0;
+    assert(km_hc_broadband_shift(balanced,shift,trial));
+    assert(km_hc_valid_packed(trial));
+    for(unsigned i=0;i<8;++i)
+      assert(km_hc_gain(trial,0,i)-km_hc_gain(trial,1,i)==km_hc_gain(balanced,0,i)-km_hc_gain(balanced,1,i)+shift);
+    if(shift==0) assert(trial==balanced);
+  }
+  uint64_t trial=123;
+  assert(!km_hc_broadband_shift(balanced,5,trial) && trial==123);
+  uint64_t saturated=km_hc_set_gain(0,0,0,12);
+  assert(!km_hc_broadband_shift(saturated,1,trial) && trial==123);
+  assert(km_hc_broadband_shift(saturated,-1,trial) && km_hc_valid_packed(trial));
   KMCentreSearch one_sided(0);
   KMCentreSearch::Result result=KMCentreSearch::More;
   while(result==KMCentreSearch::More) result=one_sided.respond(-1);
@@ -47,6 +67,11 @@ int main() {
   assert(km_hc_get_calibration(data,a,found)&&found==prior);
   assert(km_hc_get_calibration(data,b,found)&&found==0);
   assert(!km_hc_get_calibration(data,c,found));
+  data=km_hc_store_calibration(data,a+"-unverified",true,0);
+  assert(km_hc_get_calibration(data,a,found)&&found==prior);
+  assert(km_hc_get_calibration(data,a+"-unverified",found)&&found==0);
+  data=km_hc_store_calibration(data,a+"-unverified",false,0);
+  assert(!km_hc_get_calibration(data,a+"-unverified",found));
   data=km_hc_store_calibration(data,a,false,0);
   assert(!km_hc_get_calibration(data,a,found)&&km_hc_get_calibration(data,b,found));
   for(double rate:{44100.,48000.,96000.}) for(double hz:km_hc_freq) {
