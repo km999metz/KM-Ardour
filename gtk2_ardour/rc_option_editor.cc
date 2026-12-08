@@ -262,17 +262,26 @@ class KMHearingProfiles : public OptionEditorComponent, public sigc::trackable
 		Gtk::Dialog d(_("Stereo center calibration"),true);
 		Gtk::Label instructions,question;
 		instructions.set_alignment(0,0.5);instructions.set_line_wrap(true);instructions.set_size_request(500,-1);
-		instructions.set_text(_("Wear the approved headphones. Disable headphone spatial audio and personalized EQ. Keep your normal comfortable listening volume; never increase it to make a faint test audible. Each test lasts about one second. Choose where the sound appears, not which ear is louder. Cancel if a sound is inaudible or uncomfortable. No changes are saved until all bands and the final check are accepted."));
+		instructions.set_text(_("Wear your approved headphones, bypass VSX and other headphone effects, and keep a comfortable listening volume. Each sound lasts about three seconds. Use the clearly panned references if you are unsure. Play the TEST and report where it seems to come from. Left or Right shifts the next test in the opposite direction; listen again. Centered normally needs two confirmations. Skip a band you cannot judge without changing its starting correction. Never turn up the volume to hear a faint test. Cancel if uncomfortable. Nothing is saved until the final broadband check is centered."));
 		question.set_alignment(0,0.5);question.set_line_wrap(true);question.set_size_request(500,-1);
 		d.get_vbox()->set_spacing(12);
 		d.get_vbox()->pack_start(instructions,false,false,8);
 		d.get_vbox()->pack_start(question,false,false,8);
+		Gtk::HBox playback(false,8);
+		Gtk::Button left_reference(_("Play left reference")), play_test(_("Play / replay TEST")), right_reference(_("Play right reference"));
+		playback.pack_start(left_reference,true,true);
+		playback.pack_start(play_test,true,true);
+		playback.pack_start(right_reference,true,true);
+		d.get_vbox()->pack_start(playback,false,false,8);
+		left_reference.signal_clicked().connect(sigc::bind(sigc::mem_fun(d,&Gtk::Dialog::response),5));
+		play_test.signal_clicked().connect(sigc::bind(sigc::mem_fun(d,&Gtk::Dialog::response),1));
+		right_reference.signal_clicked().connect(sigc::bind(sigc::mem_fun(d,&Gtk::Dialog::response),6));
 		d.add_button(Gtk::Stock::CANCEL,Gtk::RESPONSE_CANCEL);
-		d.add_button(_("Play / replay test"),1);
-		d.add_button(_("Left"),2);
+		d.add_button(_("Skip band"),7);
+		d.add_button(_("Sounds left"),2);
 		d.add_button(_("Centered"),3);
-		d.add_button(_("Right"),4);
-		d.set_default_response(1);d.show_all();
+		d.add_button(_("Sounds right"),4);
+		d.show_all();
 		auto valid_context=[&]() {
 			return engine->running()&&engine->current_backend()==backend&&engine->session()&&engine->session()->transport_stopped()&&!engine->session()->exporting()&&!engine->session()->actively_recording()&&
 			       cfg->get_km_hc_enabled()&&slot()==selected&&cfg->get_km_hc_headphone_devices()==output&&
@@ -280,49 +289,67 @@ class KMHearingProfiles : public OptionEditorComponent, public sigc::trackable
 		};
 		auto listen=[&](unsigned band,uint64_t gains,const std::string& prompt)->int {
 			bool played=false;
-			question.set_text(prompt);
+			d.set_response_sensitive(7,band<8);
+			question.set_text(prompt+"\n"+_("Play the test when ready."));
 			for(;;) {
 				const int response=d.run();
 				if(response<0||!valid_context()) return -2;
-				if(response==1) {
-					if(backend->km_hc_calibration_state()==1) {question.set_text(prompt+"\n"+_("Wait for the test to finish."));continue;}
-					if(!backend->km_hc_play_calibration(output,band,gains)) return -2;
-					played=true;question.set_text(prompt+"\n"+_("Listen, then choose Left, Centered or Right."));
+				if(response==7&&band<8) {
+					backend->km_hc_cancel_calibration();
+					return 2; // explicitly keep this band unchanged
+				}
+				if(response==1||response==5||response==6) {
+					if(backend->km_hc_calibration_state()==1) {question.set_text(prompt+"\n"+_("Wait for the sound to finish."));continue;}
+					const int reference=response==5?-1:response==6?1:0;
+					if(!backend->km_hc_play_calibration(output,km_hc_trial_code(band,reference),gains)) return -2;
+					played=reference==0;
+					question.set_text(prompt+"\n"+(played?_("Listen to the TEST. When it ends, choose Sounds left, Centered or Sounds right."):_( "Reference only. Play the TEST before answering.")));
 					continue;
 				}
 				if(response>=2&&response<=4) {
 					if(!played||backend->km_hc_calibration_state()!=2) {
-						question.set_text(prompt+"\n"+_("Play a complete test before answering."));continue;
+						question.set_text(prompt+"\n"+_("Play the complete TEST before answering."));continue;
 					}
 					return response-3;
 				}
 			}
 		};
+		unsigned skipped=0;
 		for(unsigned i=0;i<8;++i) {
 			KMCentreSearch search(km_hc_gain(candidate,0,i)-km_hc_gain(candidate,1,i));
+			std::string feedback;
 			for(;;) {
 				uint64_t base=candidate;
 				for(unsigned ch=0;ch<2;++ch) base=km_hc_set_gain(base,ch,i,km_hc_gain(prior,ch,i));
 				const uint64_t trial=km_hc_center_band(base,i,search.current);
 				std::ostringstream prompt;
-				prompt<<_("Frequency band ")<<(i+1)<<"/8 — "<<km_hc_freq[i]<<" Hz. "<<_("Where is the sound located?");
+				prompt<<_("Frequency band ")<<(i+1)<<"/8 — "<<km_hc_freq[i]<<" Hz. "<<_("Attempt ")<<(search.steps+1)<<". "<<feedback;
 				const int side=listen(i,trial,prompt.str());
-				if(side<-1||side>1||!valid_context()) {backend->km_hc_cancel_calibration();return;}
+				if(!valid_context()||side<-1||side>2) {backend->km_hc_cancel_calibration();return;}
+				if(side==2) {++skipped;break;}
 				const auto result=search.respond(side);
 				if(result==KMCentreSearch::Failed) {
 					backend->km_hc_cancel_calibration();d.hide();
-					error(_("A reliable center could not be found within the bounded correction. No calibration was saved."));return;
+					if(!confirm(_("The sound could not be centered within the safe correction range. Keep this band unchanged and continue?"))||!valid_context()) return;
+					++skipped;d.show_all();break;
 				}
 				if(result==KMCentreSearch::Done) {
 					const uint64_t band_result=km_hc_center_band(prior,i,search.answer);
 					for(unsigned ch=0;ch<2;++ch) candidate=km_hc_set_gain(candidate,ch,i,km_hc_gain(band_result,ch,i));
 					break;
 				}
+				feedback=side==0?_("Center confirmed once. Play again to confirm."):side<0?_("Adjusted toward the right. Play again."):_("Adjusted toward the left. Play again.");
 			}
 		}
+		if(skipped==8) {
+			backend->km_hc_cancel_calibration();d.hide();
+			error(_("No frequency bands were calibrated. Nothing was saved."));return;
+		}
 		// The final combined noise uses the exact candidate monitor FIR.
-		// A separate mono-vocal check still matters for real music.
-		const int broadband=listen(8,candidate,_("Final broadband check — is the combined sound centered?"));
+		std::ostringstream final_prompt;
+		final_prompt<<_("Final broadband check — is the combined sound centered?");
+		if(skipped) final_prompt<<"\n"<<skipped<<_(" band(s) kept at their starting correction.");
+		const int broadband=listen(8,candidate,final_prompt.str());
 		backend->km_hc_cancel_calibration();d.hide();
 		if(broadband!=0||!valid_context()) {
 			if(broadband>=-1&&broadband<=1) error(_("The broadband check did not confirm center. No calibration was saved."));
@@ -331,7 +358,10 @@ class KMHearingProfiles : public OptionEditorComponent, public sigc::trackable
 		cfg->set_km_hc_calibration_data(km_hc_store_calibration(cfg->get_km_hc_calibration_data(),key,true,candidate));
 		if(cfg->save_state()!=0) error(_("Could not save preferences."));
 		set_state_from_config();
-		Gtk::MessageDialog complete(_("Stereo calibration saved. Check a truly mono, centered vocal with compensation on and off. This is an experimental listening calibration, not a clinical headphone fitting."),false,Gtk::MESSAGE_INFO,Gtk::BUTTONS_OK,true);
+		std::ostringstream saved_message;
+		saved_message<<_("Stereo calibration saved. Check a truly mono, centered vocal with compensation on and off. This is an experimental listening calibration, not a clinical headphone fitting.");
+		if(skipped) saved_message<<"\n"<<skipped<<_(" band(s) were kept at their starting correction, not measured.");
+		Gtk::MessageDialog complete(saved_message.str(),false,Gtk::MESSAGE_INFO,Gtk::BUTTONS_OK,true);
 		complete.run();
 	}
 	bool refresh_status () {
@@ -468,7 +498,7 @@ public:
 				   <<" dB HL      "<<std::round(gains[0][i]*10.)/10.<<" / "<<std::round(gains[1][i]*10.)/10.<<" dB\n";
 			out<<"These frequencies receive up to "<<std::ceil(maximum)
 			   <<" dB of monitoring gain; stereo peak protection limits clipping.\n";
-			out<<(measured?"Measured stereo-center calibration for this output.\n":"No measured stereo calibration for this output; audiogram starting targets.\n");
+			out<<(measured?"Saved stereo-center calibration for this output (may include unchanged bands).\n":"No measured stereo calibration for this output; audiogram starting targets.\n");
 			out<<"Missing thresholds are interpolated; this is not a verified headphone fitting.\n";
 		} else out<<"No valid audiogram imported (500, 1000 and 2000 Hz are required).\n";
 		values.set_text(out.str()); approved.set_text(std::string(_("Approved external output: "))+cfg->get_km_hc_headphone_devices());

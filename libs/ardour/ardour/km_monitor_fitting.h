@@ -138,6 +138,19 @@ inline std::string km_hc_store_calibration(const std::string& data,const std::st
   if(save&&km_hc_valid_packed(packed)) out+=prefix+std::to_string(packed)+";";
   return out;
 }
+/* A calibration request carries an ordinary band (0..8) or a separate
+ * strongly panned reference for that same band. Only ordinary trials are
+ * eligible for a response; reference attenuation never changes saved gains. */
+inline unsigned km_hc_trial_code(unsigned band,int reference) {
+  return band+(reference<0?9u:reference>0?18u:0u);
+}
+inline bool km_hc_valid_trial(unsigned code) {return code<27;}
+inline unsigned km_hc_trial_band(unsigned code) {return code%9;}
+inline int km_hc_trial_reference(unsigned code) {return code<9?0:code<18?-1:1;}
+inline double km_hc_trial_scale(int reference,unsigned channel) {
+  return ((reference<0&&channel==1)||(reference>0&&channel==0))?0.063095734448:1.;
+}
+static constexpr double km_hc_trial_seconds=3.0;
 /* One-third-octave-ish common-noise test generator. Identical source for
  * both ears, matched timing, bounded output. Digital level is not SPL. */
 struct KMCalibrationNoise {

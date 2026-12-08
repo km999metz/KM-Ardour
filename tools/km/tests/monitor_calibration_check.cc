@@ -22,6 +22,22 @@ int main() {
   KMCentreSearch::Result result=KMCentreSearch::More;
   while(result==KMCentreSearch::More) result=one_sided.respond(-1);
   assert(result==KMCentreSearch::Failed);
+  KMCentreSearch all_right(0);
+  result=KMCentreSearch::More;
+  while(result==KMCentreSearch::More) result=all_right.respond(1);
+  assert(result==KMCentreSearch::Failed && all_right.steps<=16);
+  for(unsigned band=0;band<9;++band) for(int side=-1;side<=1;++side) {
+    unsigned code=km_hc_trial_code(band,side);
+    assert(km_hc_valid_trial(code));
+    assert(km_hc_trial_band(code)==band && km_hc_trial_reference(code)==side);
+    for(unsigned ch=0;ch<2;++ch) {
+      double scale=km_hc_trial_scale(side,ch);
+      assert(scale>0. && scale<=1.);
+      assert((side==0||(side<0&&ch==0)||(side>0&&ch==1))?scale==1.:scale<0.1);
+    }
+  }
+  assert(!km_hc_valid_trial(27));
+  assert(km_hc_trial_seconds==3.);
   const auto a=km_hc_calibration_key(0,"headphones A","1","2","0","0");
   const auto b=km_hc_calibration_key(0,"headphones B","1","2","0","0");
   const auto c=km_hc_calibration_key(0,"headphones A","3","2","0","0");

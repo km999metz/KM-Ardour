@@ -1224,7 +1224,7 @@ CoreAudioPCM::km_hc_design_fir (double rate,uint64_t target,int ch,double* coeff
 bool
 CoreAudioPCM::km_hc_play_trial (unsigned band, uint64_t gains,double rate)
 {
-	if (band>8 || !_km_hc_route.load() || !ARDOUR::km_hc_valid_packed(gains) ||
+	if (!ARDOUR::km_hc_valid_trial(band) || !_km_hc_route.load() || !ARDOUR::km_hc_valid_packed(gains) ||
 	    !std::isfinite(rate)||rate<18000.||rate>384000.||_km_hc_trial_state.load()==1) return false;
 	double coefficients[KM_TAPS];
 	for(int ch=0;ch<2;++ch) {
@@ -1252,13 +1252,16 @@ CoreAudioPCM::km_hc_render_trial (uint32_t nframes,double rate,bool allowed)
 	if (!allowed || !std::isfinite(rate) || rate<18000. || rate>384000. || _km_hc_trial_configured_rate.load()!=rate) {
 		km_hc_cancel_trial(); return false;
 	}
-	const unsigned band=_km_hc_trial_band.load();
+	const unsigned code=_km_hc_trial_band.load();
+	if (!ARDOUR::km_hc_valid_trial(code)) {km_hc_cancel_trial();return false;}
+	const unsigned band=ARDOUR::km_hc_trial_band(code);
+	const int reference=ARDOUR::km_hc_trial_reference(code);
 	const uint32_t serial=_km_hc_trial_serial.load();
-	if (band>8 || (band<8 && ARDOUR::km_hc_freq[band]>=.45*rate) ||
+	if ((band<8 && ARDOUR::km_hc_freq[band]>=.45*rate) ||
 	    (band==8 && ARDOUR::km_hc_freq[7]>=.45*rate)) {km_hc_cancel_trial();return false;}
 	if (_km_hc_trial_seen!=serial) {
 		_km_hc_trial_rate=rate; _km_hc_trial_pos=0;
-		_km_hc_trial_length=uint32_t(rate*1.25);
+		_km_hc_trial_length=uint32_t(rate*ARDOUR::km_hc_trial_seconds);
 		for(unsigned i=0;i<8;++i) if(band==8||band==i)
 			_km_hc_trial_noise[i].configure(rate,ARDOUR::km_hc_freq[i],0x9e3779b9U*(i+1U)+serial);
 		for(int ch=0;ch<2;++ch) {
@@ -1292,7 +1295,7 @@ CoreAudioPCM::km_hc_render_trial (uint32_t nframes,double rate,bool allowed)
 					if(--index<0) index=KM_TAPS-1;
 				}
 				if(++bank.pos==KM_TAPS) bank.pos=0;
-				frame[ch]=std::isfinite(y)?y*env:0.;
+				frame[ch]=std::isfinite(y)?y*env*ARDOUR::km_hc_trial_scale(reference,ch):0.;
 			}
 			++_km_hc_trial_pos;
 		}

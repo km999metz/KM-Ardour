@@ -238,7 +238,7 @@ CoreAudioBackend::km_hc_play_calibration (const std::string& output, unsigned ba
 	std::lock_guard<std::mutex> lock (_km_hc_config_mutex);
 	if (!_pcmio || !Config || !Config->get_km_hc_enabled() || output.empty() ||
 	    output!=_km_hc_active_output || output!=Config->get_km_hc_headphone_devices() ||
-	    !ARDOUR::km_hc_valid_packed(gains) || band>8) return false;
+	    !ARDOUR::km_hc_valid_packed(gains) || !ARDOUR::km_hc_valid_trial(band)) return false;
 	return _pcmio->km_hc_play_trial(band,gains,_samplerate);
 }
 
