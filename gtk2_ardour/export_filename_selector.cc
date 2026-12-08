@@ -19,6 +19,7 @@
  * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
  */
 
+#include <glibmm/markup.h>
 #include <ytkmm/filechooserdialog.h>
 #include <ytkmm/messagedialog.h>
 #include <ytkmm/stock.h>
@@ -28,6 +29,7 @@
 #include "gtkmm2ext/utils.h"
 
 #include "export_filename_selector.h"
+#include "ardour/session.h"
 
 #include "pbd/i18n.h"
 
@@ -35,7 +37,7 @@ using namespace ARDOUR;
 
 ExportFilenameSelector::ExportFilenameSelector ()
 	: include_label ("", Gtk::ALIGN_START)
-	, label_label (_("Label:"), Gtk::ALIGN_START)
+	, label_label (_("Filename:"), Gtk::ALIGN_START)
 	, timespan_checkbox (_("Timespan Name"))
 	, revision_checkbox (_("Revision:"))
 	, path_label (_("Folder:"), Gtk::ALIGN_START)
@@ -44,7 +46,7 @@ ExportFilenameSelector::ExportFilenameSelector ()
 	, example_filename_label ("", Gtk::ALIGN_START)
 	, _require_timespan (false)
 {
-	include_label.set_markup (_("Build filename(s) from these components:"));
+
 
 	session_snap_name.append (_("No Name"));
 	session_snap_name.append (_("Session Name"));
@@ -52,18 +54,11 @@ ExportFilenameSelector::ExportFilenameSelector ()
 	session_snap_name.set_active (0);
 
 	pack_start (path_hbox, false, false, 12);
-	pack_start (include_label, false, false, 6);
 	pack_start (include_hbox, false, false, 0);
 	pack_start (example_filename_label, false, false, 12);
 
-	include_hbox.pack_start (session_snap_name, false, false, 3);
 	include_hbox.pack_start (label_label, false, false, 3);
-	include_hbox.pack_start (label_entry, false, false, 3);
-	include_hbox.pack_start (revision_checkbox, false, false, 3);
-	include_hbox.pack_start (revision_spinbutton, false, false, 3);
-	include_hbox.pack_start (timespan_checkbox, false, false, 3);
-	include_hbox.pack_start (date_format_combo, false, false, 3);
-	include_hbox.pack_start (time_format_combo, false, false, 3);
+	include_hbox.pack_start (label_entry, true, true, 3);
 
 	label_entry.set_activates_default ();
 
@@ -128,34 +123,19 @@ ExportFilenameSelector::load_state ()
 		return;
 	}
 
-	label_entry.set_text (filename->include_label ? filename->get_label () : "");
-	if (filename->include_session) {
-		if (filename->use_session_snapshot_name) {
-			session_snap_name.set_active (2);
-		} else {
-			session_snap_name.set_active (1);
-		}
-	} else {
-		session_snap_name.set_active (0);
-	}
-	timespan_checkbox.set_active (filename->include_timespan);
-	revision_checkbox.set_active (filename->include_revision);
-	revision_spinbutton.set_value (filename->get_revision ());
+	const std::string name = filename->include_label && !filename->get_label ().empty ()
+		? filename->get_label () : _session->snap_name ();
+	filename->include_session = false;
+	filename->use_session_snapshot_name = false;
+	filename->include_revision = false;
+	filename->include_timespan = _require_timespan;
+	filename->set_date_format (ExportFilename::D_None);
+	filename->set_time_format (ExportFilename::T_None);
+	filename->set_label (name);
+	filename->include_label = true;
+	label_entry.set_text (name);
 	path_entry.set_text (filename->get_folder ());
 
-	Gtk::TreeModel::Children::iterator it;
-
-	for (it = date_format_list->children ().begin (); it != date_format_list->children ().end (); ++it) {
-		if (it->get_value (date_format_cols.format) == filename->get_date_format ()) {
-			date_format_combo.set_active (it);
-		}
-	}
-
-	for (it = time_format_list->children ().begin (); it != time_format_list->children ().end (); ++it) {
-		if (it->get_value (time_format_cols.format) == filename->get_time_format ()) {
-			time_format_combo.set_active (it);
-		}
-	}
 }
 
 void
@@ -229,7 +209,7 @@ ExportFilenameSelector::set_example_filename (std::string filename)
 	if (filename == "") {
 		example_filename_label.set_markup (_("<small><i>Sorry, no example filename can be shown at the moment</i></small>"));
 	} else {
-		example_filename_label.set_markup (string_compose (_("<i>Current (approximate) filename</i>: \"%1\""), filename));
+		example_filename_label.set_markup (string_compose (_("<i>Current (approximate) filename</i>: \"%1\""), Glib::Markup::escape_text (filename)));
 	}
 }
 
@@ -240,9 +220,9 @@ ExportFilenameSelector::update_label ()
 		return;
 	}
 
-	filename->set_label (label_entry.get_text ());
-
-	filename->include_label = !label_entry.get_text ().empty ();
+	const std::string name = label_entry.get_text ();
+	filename->set_label (name.empty () ? _session->snap_name () : name);
+	filename->include_label = true;
 	CriticalSelectionChanged ();
 }
 
@@ -309,19 +289,8 @@ ExportFilenameSelector::require_timespan (bool r)
 void
 ExportFilenameSelector::update_timespan_sensitivity ()
 {
-	bool implicit = _require_timespan;
-
-	if (!implicit && !filename->include_session && !filename->include_label && !filename->include_revision && !filename->include_channel_config && !filename->include_channel && !filename->include_date && !filename->include_format_name) {
-		implicit = true;
-	}
-
-	// remember prev state, force enable if implicit active.
-	if (implicit && !timespan_checkbox.get_inconsistent ()) {
-		timespan_checkbox.set_inconsistent (true);
-		filename->include_timespan = true;
-	} else if (!implicit && timespan_checkbox.get_inconsistent ()) {
-		filename->include_timespan = timespan_checkbox.get_active ();
-		timespan_checkbox.set_inconsistent (false);
+	if (filename) {
+		filename->include_timespan = _require_timespan;
 	}
 }
 

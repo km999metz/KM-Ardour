@@ -382,3 +382,15 @@ noise bounds. Native acceptance requires physical headphones: cancel without
 saving, run all bands, switch headphones, reopen preferences, verify a centered
 mono voice and confirm recording/export are unchanged. A runner cannot verify
 perceived localization or actual headphone sound pressure.
+
+## Simplified export filename and track menu
+
+The export dialog uses one editable filename (base name, without extension),
+initially populated from the snapshot or a previously saved custom label.
+The selected format supplies the extension; the existing export engine retains
+necessary disambiguation for multiple ranges, channels and formats. Empty input
+falls back to the snapshot name. Track context menus say Delete instead of
+Remove, with the existing confirmation and deletion action unchanged.
+Manual checks: export a single WAV under a custom name, reopen the dialog,
+check empty input, export multiple ranges and split channels, and verify the
+track deletion confirmation. Native UI behavior has not yet been validated.
