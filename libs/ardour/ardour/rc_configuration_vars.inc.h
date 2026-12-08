@@ -131,6 +131,8 @@ CONFIG_VARIABLE (std::string, km_hc_calibration_data, "km-hc-calibration-data", 
 CONFIG_VARIABLE (std::string, km_hc_headphone_devices, "km-hc-headphone-devices", "")
 CONFIG_VARIABLE (int32_t, km_hc_slot, "km-hc-slot", 0)
 CONFIG_VARIABLE (int32_t, km_hc_strength, "km-hc-strength", 50)
+CONFIG_VARIABLE (int32_t, km_hc_left_strength, "km-hc-left-strength", 100)
+CONFIG_VARIABLE (int32_t, km_hc_right_strength, "km-hc-right-strength", 100)
 CONFIG_VARIABLE (std::string, km_hc_name1, "km-hc-name1", "Profile 1")
 CONFIG_VARIABLE (std::string, km_hc_left1, "km-hc-left1", "")
 CONFIG_VARIABLE (std::string, km_hc_right1, "km-hc-right1", "")

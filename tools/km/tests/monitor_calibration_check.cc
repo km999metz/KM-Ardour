@@ -6,6 +6,17 @@ int main() {
   uint64_t prior=0;
   prior=km_hc_set_gain(prior,0,5,9);
   prior=km_hc_set_gain(prior,1,5,0);
+  uint64_t strength_base=0;
+  for(unsigned ch=0;ch<2;++ch) for(unsigned i=0;i<8;++i)
+    strength_base=km_hc_set_gain(strength_base,ch,i,int(i)+4);
+  assert(km_hc_scale_strength(strength_base,100,100)==strength_base);
+  assert(km_hc_scale_strength(strength_base,0,0)==0);
+  assert(km_hc_scale_strength(strength_base,150,-10)==km_hc_scale_strength(strength_base,100,0));
+  const uint64_t half=km_hc_scale_strength(strength_base,50,100);
+  for(unsigned i=0;i<8;++i) {
+    assert(km_hc_gain(half,0,i)==int(std::round(km_hc_gain(strength_base,0,i)*.5)));
+    assert(km_hc_gain(half,1,i)==km_hc_gain(strength_base,1,i));
+  }
   for(int d=-12;d<=12;++d) {
     uint64_t p=km_hc_center_band(prior,5,d);
     assert(km_hc_valid_packed(p));

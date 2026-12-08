@@ -213,6 +213,7 @@ CoreAudioBackend::km_hc_refresh (std::string key)
 		const std::string k=ARDOUR::km_hc_calibration_key(Config->get_km_hc_slot(),_km_hc_active_output,left,right,lt,rt);
 		if (ARDOUR::km_hc_get_calibration(Config->get_km_hc_calibration_data(),k,calibrated)) packed=calibrated;
 	}
+	packed=ARDOUR::km_hc_scale_strength(packed,Config->get_km_hc_left_strength(),Config->get_km_hc_right_strength());
 	_km_hc_target.store (packed);
 	std::istringstream devices (Config->get_km_hc_headphone_devices ());
 	std::string name;

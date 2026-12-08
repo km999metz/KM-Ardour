@@ -69,6 +69,14 @@ inline uint64_t km_hc_set_gain(uint64_t p,unsigned ch,unsigned i,int gain) {
   const unsigned shift=4*(ch*8+i);
   return (p&~(uint64_t(15)<<shift))|(uint64_t(std::max(0,std::min(12,gain)))<<shift);
 }
+/* Independent reduction of EQ gain in dB, not channel volume. */
+inline uint64_t km_hc_scale_strength(uint64_t packed,int left,int right) {
+  const int strengths[2]={std::max(0,std::min(100,left)),std::max(0,std::min(100,right))};
+  uint64_t scaled=0;
+  for(unsigned ch=0;ch<2;++ch) for(unsigned i=0;i<8;++i)
+    scaled=km_hc_set_gain(scaled,ch,i,int(std::round(km_hc_gain(packed,ch,i)*strengths[ch]/100.)));
+  return scaled;
+}
 inline uint64_t km_hc_center_band(uint64_t prior,unsigned i,int delta) {
   delta=std::max(-12,std::min(12,delta));
   const double mean=.5*(km_hc_gain(prior,0,i)+km_hc_gain(prior,1,i));

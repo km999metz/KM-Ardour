@@ -117,6 +117,8 @@ class KMHearingProfiles : public OptionEditorComponent, public sigc::trackable
 	Gtk::ComboBoxText profiles, devices;
 	Gtk::Entry name;
 	Gtk::Label values, approved, processing_status;
+	Gtk::HScale left_strength, right_strength;
+	Gtk::Button reset_strength;
 	Gtk::Button import_button, rename_button, delete_button, refresh_button, approve_button, clear_button, calibrate_button, reset_calibration_button;
 	sigc::connection status_connection, status_map_connection, status_unmap_connection;
 	std::string last_status, calibration_output;
@@ -229,6 +231,21 @@ class KMHearingProfiles : public OptionEditorComponent, public sigc::trackable
 	std::string calibration_key(const Profile& p,const std::string& output) const {
 		return km_hc_calibration_key(slot(),output,p.left,p.right,p.lt,p.rt);
 	}
+	void strength_changed() {
+		if(updating) return;
+		updating=true;
+		cfg->set_km_hc_left_strength(int(std::round(left_strength.get_value())));
+		cfg->set_km_hc_right_strength(int(std::round(right_strength.get_value())));
+		updating=false;
+		set_state_from_config();
+	}
+	void reset_strengths() {
+		updating=true;
+		cfg->set_km_hc_left_strength(100);
+		cfg->set_km_hc_right_strength(100);
+		updating=false;
+		set_state_from_config();
+	}
 	void reset_calibration() {
 		if(calibration_output.empty()||calibration_output!=cfg->get_km_hc_headphone_devices()) return;
 		const std::string key=calibration_key(get(slot()),calibration_output);
@@ -253,6 +270,10 @@ class KMHearingProfiles : public OptionEditorComponent, public sigc::trackable
 		if(output.empty()||output!=cfg->get_km_hc_headphone_devices()||
 		   (status.state!=KMHearingCompensationState::Active&&status.state!=KMHearingCompensationState::Transitioning&&status.state!=KMHearingCompensationState::ZeroCorrection)) {
 			error(_("Select and explicitly approve the active headphone output before calibrating."));return;
+		}
+		if(cfg->get_km_hc_left_strength()!=100||cfg->get_km_hc_right_strength()!=100) {
+			if(!confirm(_("The optional frequency test calibrates full EQ correction. Reset both strengths to 100% before starting?"))) return;
+			reset_strengths();
 		}
 		const Profile p=get(slot());
 		const int selected=slot();
@@ -472,7 +493,7 @@ class KMHearingProfiles : public OptionEditorComponent, public sigc::trackable
 	}
 	void stop_status_updates () { status_connection.disconnect (); }
 public:
-	KMHearingProfiles(RCConfiguration* c):cfg(c),import_button(_("Import audiogram...")),rename_button(_("Rename")),delete_button(_("Delete")),refresh_button(_("Refresh outputs")),approve_button(_("Approve headphones")),clear_button(_("Clear approval")),calibrate_button(_("Calibrate stereo center...")),reset_calibration_button(_("Reset stereo calibration")) {
+	KMHearingProfiles(RCConfiguration* c):cfg(c),reset_strength(_("Reset both to 100%")),import_button(_("Import audiogram...")),rename_button(_("Rename")),delete_button(_("Delete")),refresh_button(_("Refresh outputs")),approve_button(_("Approve headphones")),clear_button(_("Clear approval")),calibrate_button(_("Calibrate stereo center...")),reset_calibration_button(_("Reset stereo calibration")) {
 		panel.set_spacing(8);
 		name.set_width_chars(24);
 		approved.set_alignment(0,0.5); approved.set_line_wrap(true);
@@ -484,6 +505,28 @@ public:
 		naming->pack_start(name,true,true); naming->pack_start(rename_button,false,false); panel.pack_start(*naming,false,false);
 		values.set_alignment(0,0.5); values.set_selectable(true);
 		values.set_line_wrap(true); values.set_size_request(460,-1);
+		Gtk::Label* strength_help=manage(new Gtk::Label(_("Correction strength — adjust while listening. 0% = no EQ correction; 100% = full saved EQ. Does not change channel volume.")));
+		strength_help->set_alignment(0,0.5);strength_help->set_line_wrap(true);strength_help->set_size_request(460,-1);
+		panel.pack_start(*strength_help,false,false);
+		Gtk::HScale* scales[]={&left_strength,&right_strength};
+		const char* labels[]={_("Left ear correction (%)"),_("Right ear correction (%)")};
+		for(unsigned ch=0;ch<2;++ch) {
+			Gtk::HBox* row=manage(new Gtk::HBox(false,8));
+			Gtk::Label* label=manage(new Gtk::Label(labels[ch]));
+			label->set_alignment(0,0.5);
+			scales[ch]->set_range(0.,100.);
+			scales[ch]->set_increments(1.,10.);
+			scales[ch]->set_digits(0);
+			scales[ch]->set_value_pos(Gtk::POS_RIGHT);
+			scales[ch]->set_draw_value(true);
+			row->pack_start(*label,false,false);
+			row->pack_start(*scales[ch],true,true);
+			panel.pack_start(*row,false,false);
+		}
+		panel.pack_start(reset_strength,false,false);
+		left_strength.signal_value_changed().connect(sigc::mem_fun(*this,&KMHearingProfiles::strength_changed));
+		right_strength.signal_value_changed().connect(sigc::mem_fun(*this,&KMHearingProfiles::strength_changed));
+		reset_strength.signal_clicked().connect(sigc::mem_fun(*this,&KMHearingProfiles::reset_strengths));
 		panel.pack_start(values,false,false);
 		Gtk::HBox* outputs=manage(new Gtk::HBox()); outputs->set_spacing(8);
 		outputs->pack_start(devices,true,true); outputs->pack_start(refresh_button,false,false); outputs->pack_start(approve_button,false,false);
@@ -517,7 +560,10 @@ public:
 	void parameter_changed(const std::string& p) {if(p.compare(0,6,"km-hc-")==0&&!updating) set_state_from_config();}
 	void set_state_from_config() {
 		if(updating) return;
-		updating=true; profiles.remove_all();
+		updating=true;
+		left_strength.set_value(std::max(0,std::min(100,int(cfg->get_km_hc_left_strength()))));
+		right_strength.set_value(std::max(0,std::min(100,int(cfg->get_km_hc_right_strength()))));
+		profiles.remove_all();
 		for(int i=0;i<3;++i) {
 			Profile p=get(i);
 			profiles.append(p.left.empty()&&p.right.empty()?std::string("Empty slot ")+std::to_string(i+1):Glib::ustring(p.name).substr(0,32).raw());
@@ -525,7 +571,7 @@ public:
 		profiles.set_active(slot()); Profile p=get(slot()); name.set_text(p.name);
 		std::ostringstream out; out.imbue(std::locale::classic());
 		out<<"Provisional NAL-R listening EQ (maximum 12 dB)\n";
-		out<<"Hz      L / R thresholds      L / R EQ targets\n";
+		out<<"Hz      L / R thresholds      L / R applied EQ\n";
 		double l[8],r[8],lt[8],rt[8],gains[2][8],maximum=0.;
 		const int f[]={250,500,1000,2000,3000,4000,6000,8000};
 		if(read_row(p.left,l,true)&&read_row(p.right,r,true)&&read_row(p.lt,lt,false)&&read_row(p.rt,rt,false)
@@ -533,6 +579,7 @@ public:
 			uint64_t packed=km_hc_pack_gains(gains);
 			const bool measured=!calibration_output.empty()&&calibration_output==cfg->get_km_hc_headphone_devices()&&
 			    km_hc_get_calibration(cfg->get_km_hc_calibration_data(),calibration_key(p,calibration_output),packed);
+			packed=km_hc_scale_strength(packed,cfg->get_km_hc_left_strength(),cfg->get_km_hc_right_strength());
 			maximum=0.;
 			for(unsigned ch=0;ch<2;++ch) for(unsigned i=0;i<8;++i) {
 				gains[ch][i]=km_hc_gain(packed,ch,i); maximum=std::max(maximum,gains[ch][i]);
