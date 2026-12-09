@@ -1561,9 +1561,8 @@ void
 Editor::scroll_tracks_down ()
 {
 	double vert_value = vertical_adjustment.get_value() + vertical_adjustment.get_page_size();
-	if (vert_value > vertical_adjustment.get_upper() - _visible_canvas_height) {
-		vert_value = vertical_adjustment.get_upper() - _visible_canvas_height;
-	}
+	const double max_scroll = std::max (0.0, vertical_adjustment.get_upper () - vertical_adjustment.get_page_size ());
+	vert_value = std::min (vert_value, max_scroll);
 
 	vertical_adjustment.set_value (vert_value);
 }
@@ -1578,10 +1577,8 @@ void
 Editor::scroll_tracks_down_line ()
 {
 	double vert_value = vertical_adjustment.get_value() + 60;
-
-	if (vert_value > vertical_adjustment.get_upper() - _visible_canvas_height) {
-		vert_value = vertical_adjustment.get_upper() - _visible_canvas_height;
-	}
+	const double max_scroll = std::max (0.0, vertical_adjustment.get_upper () - vertical_adjustment.get_page_size ());
+	vert_value = std::min (vert_value, max_scroll);
 
 	vertical_adjustment.set_value (vert_value);
 }
@@ -1595,7 +1592,7 @@ Editor::scroll_tracks_up_line ()
 void
 Editor::select_topmost_track ()
 {
-	const double top_of_trackviews = vertical_adjustment.get_value();
+	const double top_of_trackviews = vertical_adjustment.get_value () + _pinned_master_height;
 	for (TrackViewList::iterator t = track_views.begin(); t != track_views.end(); ++t) {
 		if ((*t)->hidden()) {
 			continue;
@@ -1612,7 +1609,9 @@ bool
 Editor::scroll_down_one_track (bool skip_child_views)
 {
 	TrackViewList::reverse_iterator next = track_views.rend();
-	const double top_of_trackviews = vertical_adjustment.get_value();
+	/* The frozen row is outside the scrolling viewport. Without this
+	 * offset every downward step from zero targets the same first row. */
+	const double top_of_trackviews = vertical_adjustment.get_value () + _pinned_master_height;
 
 	for (TrackViewList::reverse_iterator t = track_views.rbegin(); t != track_views.rend(); ++t) {
 		if ((*t)->hidden()) {
@@ -1683,7 +1682,16 @@ bool
 Editor::scroll_up_one_track (bool skip_child_views)
 {
 	TrackViewList::iterator prev = track_views.end();
-	double top_of_trackviews = vertical_adjustment.get_value ();
+	const double top_of_trackviews = vertical_adjustment.get_value () + _pinned_master_height;
+	auto scroll_to_top = [this] (TimeAxisView const& view) {
+		if (_pinned_master_height > 0 && !track_views.empty () && &view == track_views.front ()) {
+			/* A step above the first scrolling row reaches the beginning.
+			 * Merely selecting the already-visible Master still does not scroll. */
+			vertical_adjustment.set_value (0);
+		} else {
+			ensure_time_axis_view_is_visible (view, true);
+		}
+	};
 
 	for (TrackViewList::iterator t = track_views.begin(); t != track_views.end(); ++t) {
 
@@ -1725,14 +1733,14 @@ Editor::scroll_up_one_track (bool skip_child_views)
 						/* first (top-most) automation lane is at the top.
 						 * jump directly to this track's top
 						 */
-						ensure_time_axis_view_is_visible (**t, true);
+						scroll_to_top (**t);
 						return true;
 					}
 					else if (pkid != kids.end()) {
 						/* some other automation lane is at the top.
 						 * move up to prev automation lane.
 						 */
-						ensure_time_axis_view_is_visible (**pkid, true);
+						scroll_to_top (**pkid);
 						return true;
 					}
 					assert(0); // not reached
@@ -1760,9 +1768,9 @@ Editor::scroll_up_one_track (bool skip_child_views)
 			}
 		}
 		if (pkid != kids.rend()) {
-			ensure_time_axis_view_is_visible (**pkid, true);
+			scroll_to_top (**pkid);
 		} else  {
-			ensure_time_axis_view_is_visible (**prev, true);
+			scroll_to_top (**prev);
 		}
 		return true;
 	}

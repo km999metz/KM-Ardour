@@ -125,6 +125,10 @@ jobs:
           xcrun clang++ -std=c++11 -I libs/ardour tools/km/tests/monitor_calibration_check.cc -o /tmp/km-monitor-calibration-check
           /tmp/km-monitor-calibration-check
 
+      - name: Check frozen Master vertical scrolling
+        run: |
+          "$KM_PYTHON3" tools/km/tests/editor_scroll_check.py --cxx 'xcrun clang++'
+
       - name: Compile KM Ardour against the official stack
         run: bash tools/km/compile-official-arm64.sh
 

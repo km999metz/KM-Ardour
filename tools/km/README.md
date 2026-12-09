@@ -394,3 +394,39 @@ Remove, with the existing confirmation and deletion action unchanged.
 Manual checks: export a single WAV under a custom name, reopen the dialog,
 check empty input, export multiple ranges and split channels, and verify the
 track deletion confirmation. Native UI behavior has not yet been validated.
+
+## Optional first-track freezing and scrolling correction
+
+Right-click the first Master track's header and check **Freeze First Track**
+to hold that row in place. Uncheck the same item to let it scroll normally.
+The choice appears only on the first Master row. Freezing is off by default;
+the new `freeze-first-track` preference intentionally does not inherit the
+automatically enabled `pin-master-track` preference introduced in 9.10.77.
+After an explicit choice, the new preference is saved normally.
+
+The frozen row is excluded from the logical top used by vertical track-step
+scrolling. This corrects the 9.10.77 loop where every downward gesture selected
+the first scrolling row but left the scroll position at zero. Upward stepping
+also reaches zero from a partly visible first row, while merely selecting the
+visible Master leaves the remaining tracks in place. Page and line scrolling
+use the actual scrollable page bounds, and the GTK controls layout owns those
+bounds when the window or frozen row changes size. Master automation lanes
+continue to scroll. The opaque Master backdrop intercepts clicks that would
+otherwise reach hidden regions beneath it.
+
+`python3 tools/km/tests/editor_scroll_check.py` compiles and exercises the
+actual production scrolling methods using adjustment and track-geometry
+fixtures. It covers frozen and unfrozen rows, unequal heights, repeated
+down/up movement, partial rows, automation lanes, hidden rows and scroll
+limits. Running it with `--revision cedc5e2682d163797814262322d738f2e8f46a01`
+reproduces the old failure on the first downward step. The official-stack
+workflow runs this regression check with the selected Apple compiler before
+building the application; the production toolchain and package recipe are
+unchanged.
+
+These checks do not synthesize a physical Mac trackpad or validate GTK drawing.
+Interactive acceptance: with freezing off and on, scroll both directions over
+track headers and the timeline, toggle while already scrolled, resize the
+window, expand Master automation, and confirm covered regions cannot be
+selected through the frozen row. The native package smoke test remains a
+separate launch/session check, not validation of these interface interactions.

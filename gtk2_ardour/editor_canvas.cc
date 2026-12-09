@@ -146,7 +146,9 @@ Editor::initialize_canvas ()
 	_pinned_master_backdrop->set_fill (true);
 	_pinned_master_backdrop->set_fill_color (UIConfiguration::instance ().color ("arrange base") | 0xff);
 	_pinned_master_backdrop->set_outline (false);
-	_pinned_master_backdrop->set_ignore_events (true);
+	/* Pick the opaque backdrop, never a region hidden beneath it. Unhandled
+	 * scroll events still reach the canvas widget's normal scroll handler. */
+	_pinned_master_backdrop->set_ignore_events (false);
 	_pinned_master_backdrop->hide ();
 	_pinned_master_separator = new ArdourCanvas::Line (_trackview_group);
 	_pinned_master_separator->set_outline_width (1.0);
@@ -340,14 +342,9 @@ Editor::track_canvas_viewport_size_allocated ()
 	// SHOWTRACKS
 
 	if (height_changed) {
-
-		const double page = std::max (1.0, _visible_canvas_height - hv_scroll_group->position ().y - _pinned_master_height);
-		vertical_adjustment.set_page_size (page);
-		const double max_scroll = std::max (0.0, vertical_adjustment.get_upper () - page);
-		if (vertical_adjustment.get_value () > max_scroll) {
-			vertical_adjustment.set_value (max_scroll);
-		}
-
+		/* controls_layout owns this shared adjustment. Its allocation sets
+		 * the scrollable page size after resizing or freezing/unfreezing;
+		 * the full canvas height includes the rulers and fixed Master row. */
 		set_visible_track_count (_visible_track_count);
 	}
 

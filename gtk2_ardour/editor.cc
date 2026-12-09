@@ -5145,7 +5145,7 @@ Editor::redisplay_track_views ()
 
 	/* Reserve only the real Master row; automation child lanes still scroll. */
 	_pinned_master_height = 0;
-	if (UIConfiguration::instance ().get_pin_master_track () && !track_views.empty ()) {
+	if (UIConfiguration::instance ().get_freeze_first_track () && !track_views.empty ()) {
 		RouteTimeAxisView* master = dynamic_cast<RouteTimeAxisView*> (track_views.front ());
 		if (master && master->is_master () && master->marked_for_display ()) {
 			_pinned_master_height = master->current_height ();
@@ -5722,7 +5722,7 @@ Editor::ui_parameter_changed (string parameter)
 		maybe_enable_cross_cursor ();
 	} else if (parameter == "show-region-gain") {
 		set_gain_envelope_visibility ();
-	} else if (parameter == "pin-master-track") {
+	} else if (parameter == "freeze-first-track") {
 		queue_redisplay_track_views ();
 	}
 }

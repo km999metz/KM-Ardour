@@ -697,12 +697,13 @@ RouteTimeAxisView::build_display_menu ()
 
 	MenuList& items = display_menu->items();
 
-	if (_route->is_master ()) {
-		items.push_back (CheckMenuElem (_("Pin Master Track")));
-		Gtk::CheckMenuItem* pin = dynamic_cast<Gtk::CheckMenuItem*> (&items.back ());
-		pin->set_active (UIConfiguration::instance ().get_pin_master_track ());
-		pin->signal_toggled ().connect ([pin] () {
-			UIConfiguration::instance ().set_pin_master_track (pin->get_active ());
+	TrackViewList const& views = _editor.get_track_views ();
+	if (_route->is_master () && !views.empty () && views.front () == this) {
+		items.push_back (CheckMenuElem (_("Freeze First Track")));
+		Gtk::CheckMenuItem* freeze = dynamic_cast<Gtk::CheckMenuItem*> (&items.back ());
+		freeze->set_active (UIConfiguration::instance ().get_freeze_first_track ());
+		freeze->signal_toggled ().connect ([freeze] () {
+			UIConfiguration::instance ().set_freeze_first_track (freeze->get_active ());
 		});
 		items.push_back (SeparatorElem ());
 	}
