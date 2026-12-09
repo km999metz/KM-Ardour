@@ -75,6 +75,24 @@ jobs:
           grep -F 'Apple clang version 13.0.0 (clang-1300.0.29.30)' km-build-logs/compiler-version.txt
           test "$(cat km-build-logs/sdk-version.txt)" = 12.1
 
+      - name: Scope build caches to the verified toolchain and Mac host
+        run: |
+          "$KM_PYTHON3" - <<'PY'
+          import json, os, runpy
+          from pathlib import Path
+          adapter = runpy.run_path('tools/km/build-official-stack.py', run_name='km_cache_identity')
+          _, toolchain = adapter['toolchain_environment']()
+          fingerprint = adapter['digest'](toolchain)
+          Path('km-build-logs/cache-toolchain.json').write_text(json.dumps(toolchain, indent=2) + '\n')
+          with open(os.environ['GITHUB_ENV'], 'a') as output:
+              output.write('KM_TOOLCHAIN_CACHE_ID=' + fingerprint + '\n')
+          print('Verified build cache environment: ' + fingerprint)
+          PY
+
+      - name: Check frozen Master vertical scrolling
+        run: |
+          "$KM_PYTHON3" tools/km/tests/editor_scroll_check.py --cxx 'xcrun clang++'
+
       - name: Retrieve the pinned official dependency recipe
         run: |
           git init "$RUNNER_TEMP/km-official-build-tools"
@@ -104,9 +122,9 @@ jobs:
             /tmp/km-official-stack
             !/tmp/km-official-stack/gtk/src
             !/tmp/km-official-stack/gtk/src/**
-          key: km-official-stack-3cbf14d-clt132-v1-${{ github.sha }}-${{ github.run_attempt }}
+          key: km-official-stack-3cbf14d-clt132-v2-${{ env.KM_TOOLCHAIN_CACHE_ID }}-${{ github.sha }}-${{ github.run_attempt }}
           restore-keys: |
-            km-official-stack-3cbf14d-clt132-v1-
+            km-official-stack-3cbf14d-clt132-v2-${{ env.KM_TOOLCHAIN_CACHE_ID }}-
 
       - name: Build Ardour's official ARM dependency recipe
         run: |
@@ -116,18 +134,14 @@ jobs:
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: build
-          key: km-official-arm64-clt132-v1-${{ hashFiles('tools/km/compile-official-arm64.sh', 'tools/km/build-official-stack.py', 'tools/km/official-stack-sources.json', 'tools/km/apple-clt13.json') }}-${{ github.sha }}-${{ github.run_attempt }}
+          key: km-official-arm64-clt132-v2-${{ env.KM_TOOLCHAIN_CACHE_ID }}-${{ hashFiles('tools/km/compile-official-arm64.sh', 'tools/km/build-official-stack.py', 'tools/km/official-stack-sources.json', 'tools/km/apple-clt13.json') }}-${{ github.sha }}-${{ github.run_attempt }}
           restore-keys: |
-            km-official-arm64-clt132-v1-${{ hashFiles('tools/km/compile-official-arm64.sh', 'tools/km/build-official-stack.py', 'tools/km/official-stack-sources.json', 'tools/km/apple-clt13.json') }}-
+            km-official-arm64-clt132-v2-${{ env.KM_TOOLCHAIN_CACHE_ID }}-${{ hashFiles('tools/km/compile-official-arm64.sh', 'tools/km/build-official-stack.py', 'tools/km/official-stack-sources.json', 'tools/km/apple-clt13.json') }}-
 
       - name: Check stereo center calibration math and bounded noise
         run: |
           xcrun clang++ -std=c++11 -I libs/ardour tools/km/tests/monitor_calibration_check.cc -o /tmp/km-monitor-calibration-check
           /tmp/km-monitor-calibration-check
-
-      - name: Check frozen Master vertical scrolling
-        run: |
-          "$KM_PYTHON3" tools/km/tests/editor_scroll_check.py --cxx 'xcrun clang++'
 
       - name: Compile KM Ardour against the official stack
         run: bash tools/km/compile-official-arm64.sh
@@ -180,7 +194,7 @@ jobs:
             /tmp/km-official-stack
             !/tmp/km-official-stack/gtk/src
             !/tmp/km-official-stack/gtk/src/**
-          key: km-official-stack-3cbf14d-clt132-v1-${{ github.sha }}-${{ github.run_attempt }}
+          key: km-official-stack-3cbf14d-clt132-v2-${{ env.KM_TOOLCHAIN_CACHE_ID }}-${{ github.sha }}-${{ github.run_attempt }}
 
       - name: Save partial Ardour compilation
         if: always()
@@ -188,7 +202,7 @@ jobs:
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: build
-          key: km-official-arm64-clt132-v1-${{ hashFiles('tools/km/compile-official-arm64.sh', 'tools/km/build-official-stack.py', 'tools/km/official-stack-sources.json', 'tools/km/apple-clt13.json') }}-${{ github.sha }}-${{ github.run_attempt }}
+          key: km-official-arm64-clt132-v2-${{ env.KM_TOOLCHAIN_CACHE_ID }}-${{ hashFiles('tools/km/compile-official-arm64.sh', 'tools/km/build-official-stack.py', 'tools/km/official-stack-sources.json', 'tools/km/apple-clt13.json') }}-${{ github.sha }}-${{ github.run_attempt }}
 
       - name: Resolve package version
         id: package-version

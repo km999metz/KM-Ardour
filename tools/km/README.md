@@ -430,3 +430,17 @@ track headers and the timeline, toggle while already scrolled, resize the
 window, expand Master automation, and confirm covered regions cannot be
 selected through the frozen row. The native package smoke test remains a
 separate launch/session check, not validation of these interface interactions.
+
+### Build cache separation after a hosted Mac update
+
+The first 9.10.78 build attempt (run 48424695185) restored the 9.10.77
+dependency cache built on macOS 15.7.9 / 24G830 onto a macOS 15.8.3 / 24H241
+host. The existing strict toolchain identity check rejected that cache before
+compilation. Dependency-stage and incremental-object cache keys now include
+the full verified toolchain fingerprint already used by the build adapter,
+including the Mac host identity. There is no fallback to the old incompatible
+cache namespace. A new host therefore rebuilds from the verified source
+archives and then saves its own compatible cache. Source-download and Apple
+toolchain-download caches remain reusable because their checksums are pinned.
+The compiler, SDK, dependency versions, build flags, cache validation guard
+and package verification are unchanged.
