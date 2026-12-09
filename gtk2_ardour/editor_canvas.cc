@@ -141,6 +141,19 @@ Editor::initialize_canvas ()
 	_trackview_group = new ArdourCanvas::Container (hv_scroll_group);
 	CANVAS_DEBUG_NAME (_trackview_group, "Canvas TrackViews");
 
+	/* Cover any track scrolling beneath the Master and draw a divider. */
+	_pinned_master_backdrop = new ArdourCanvas::Rectangle (_trackview_group);
+	_pinned_master_backdrop->set_fill (true);
+	_pinned_master_backdrop->set_fill_color (UIConfiguration::instance ().color ("arrange base") | 0xff);
+	_pinned_master_backdrop->set_outline (false);
+	_pinned_master_backdrop->set_ignore_events (true);
+	_pinned_master_backdrop->hide ();
+	_pinned_master_separator = new ArdourCanvas::Line (_trackview_group);
+	_pinned_master_separator->set_outline_width (1.0);
+	_pinned_master_separator->set_outline_color (UIConfiguration::instance ().color ("track separator"));
+	_pinned_master_separator->set_ignore_events (true);
+	_pinned_master_separator->hide ();
+
 	// used as rubberband rect
 	rubberband_rect = new ArdourCanvas::Rectangle (hv_scroll_group, ArdourCanvas::Rect (0.0, 0.0, 0.0, 0.0));
 	rubberband_rect->hide();
@@ -328,13 +341,11 @@ Editor::track_canvas_viewport_size_allocated ()
 
 	if (height_changed) {
 
-		vertical_adjustment.set_page_size (_visible_canvas_height);
-		if ((vertical_adjustment.get_value() + _visible_canvas_height) >= vertical_adjustment.get_upper()) {
-			/*
-			   We're increasing the size of the canvas while the bottom is visible.
-			   We scroll down to keep in step with the controls layout.
-			*/
-			vertical_adjustment.set_value (_full_canvas_height - _visible_canvas_height);
+		const double page = std::max (1.0, _visible_canvas_height - hv_scroll_group->position ().y - _pinned_master_height);
+		vertical_adjustment.set_page_size (page);
+		const double max_scroll = std::max (0.0, vertical_adjustment.get_upper () - page);
+		if (vertical_adjustment.get_value () > max_scroll) {
+			vertical_adjustment.set_value (max_scroll);
 		}
 
 		set_visible_track_count (_visible_track_count);
@@ -422,7 +433,7 @@ Editor::reset_controls_layout_width ()
 	gint w;
 
 	req = edit_controls_vbox.size_request ();
-	w = req.width;
+	w = std::max (req.width, _pinned_master_controls.size_request ().width);
 
 	/* the controls layout has no horizontal scrolling, its visible
 	   width is always equal to the total width of its contents.
@@ -451,7 +462,7 @@ Editor::reset_controls_layout_height (int32_t h)
 	 * for the controls layout. The size request is set elsewhere.
 	 */
 
-	controls_layout.property_height() = h;
+	controls_layout.property_height() = std::max (0, h - _pinned_master_height);
 
 	_group_tabs->set_extent (h);
 	controls_layout.queue_draw ();
@@ -1037,8 +1048,11 @@ Editor::ensure_time_axis_view_is_visible (TimeAxisView const & track, bool at_to
 	 * trackview group.
 	 */
 
-	double const current_view_min_y = vertical_adjustment.get_value();
-	double const current_view_max_y = current_view_min_y + vertical_adjustment.get_page_size();
+	if (_pinned_master_height > 0 && !track_views.empty () && &track == track_views.front ()) {
+		return;
+	}
+	double const current_view_min_y = vertical_adjustment.get_value () + _pinned_master_height;
+	double const current_view_max_y = current_view_min_y + vertical_adjustment.get_page_size ();
 
 	double const track_min_y = track.y_position ();
 	double const track_max_y = track.y_position () + track.effective_height ();
@@ -1068,7 +1082,7 @@ Editor::ensure_time_axis_view_is_visible (TimeAxisView const & track, bool at_to
 		}
 	}
 
-	vertical_adjustment.set_value(new_value);
+	vertical_adjustment.set_value (std::max (0.0, new_value - _pinned_master_height));
 }
 
 /** Called when the main vertical_adjustment has changed */
@@ -1080,8 +1094,41 @@ Editor::tie_vertical_scrolling ()
 		_summary->set_overlays_dirty ();
 		_vsummary->set_overlays_dirty();
 	}
-	_group_tabs->set_offset (vertical_adjustment.get_value ());
+	update_pinned_master_canvas ();
+	_group_tabs->set_offset (vertical_adjustment.get_value () + _pinned_master_height);
 	controls_layout.queue_draw ();
+}
+
+/* Compensate only the master's drawing position for vertical scroll;
+ * the logical track position and all horizontal scrolling are unchanged. */
+void
+Editor::update_pinned_master_canvas ()
+{
+	if (!_pinned_master_backdrop || !_pinned_master_separator) {
+		return;
+	}
+	if (_pinned_master_height <= 0 || track_views.empty () || track_views.front ()->hidden ()) {
+		_pinned_master_backdrop->hide ();
+		_pinned_master_separator->hide ();
+		return;
+	}
+	RouteTimeAxisView* master = dynamic_cast<RouteTimeAxisView*> (track_views.front ());
+	if (!master || !master->is_master ()) {
+		_pinned_master_backdrop->hide ();
+		_pinned_master_separator->hide ();
+		return;
+	}
+
+	const double top = vertical_adjustment.get_value ();
+	const double bottom = top + _pinned_master_height;
+	_pinned_master_backdrop->set (ArdourCanvas::Rect (0, top, ArdourCanvas::COORD_MAX, bottom));
+	_pinned_master_backdrop->raise_to_top ();
+	_pinned_master_backdrop->show ();
+	master->canvas_display ()->set_y_position (top);
+	master->canvas_display ()->raise_to_top ();
+	_pinned_master_separator->set (ArdourCanvas::Duple (0, bottom - 0.5), ArdourCanvas::Duple (ArdourCanvas::COORD_MAX, bottom - 0.5));
+	_pinned_master_separator->raise_to_top ();
+	_pinned_master_separator->show ();
 }
 
 void
@@ -1118,6 +1165,8 @@ Editor::color_handler()
 	range_marker_bar->set_outline_color (UIConfiguration::instance().color ("marker bar separator"));
 
 	ruler_separator->set_outline_color(UIConfiguration::instance().color ("track separator"));
+	_pinned_master_separator->set_outline_color (UIConfiguration::instance ().color ("track separator"));
+	_pinned_master_backdrop->set_fill_color (UIConfiguration::instance ().color ("arrange base") | 0xff);
 
 	range_bar_drag_rect->set_fill_color (UIConfiguration::instance().color ("range drag bar rect"));
 	range_bar_drag_rect->set_outline_color (UIConfiguration::instance().color ("range drag bar rect"));

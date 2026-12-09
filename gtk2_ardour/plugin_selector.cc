@@ -28,6 +28,8 @@
 #endif
 
 #include <cstdio>
+#include <fstream>
+#include "ardour/filesystem_paths.h"
 #include <map>
 
 #include <algorithm>
@@ -72,6 +74,12 @@ using namespace ArdourWidgets;
 using namespace ARDOUR_PLUGIN_UTILS;
 
 static const uint32_t MAX_CREATOR_LEN = 24;
+
+static void remember_last_plugin (const PluginInfoPtr& pi)
+{
+	std::ofstream out (ARDOUR::user_config_directory () + "/km-last-plugin");
+	out << static_cast<int> (pi->type) << '\n' << pi->unique_id << '\n';
+}
 
 PluginSelector::PluginSelector (PluginManager& mgr)
 	: ArdourDialog (_("Plugin Selector"), true, false)
@@ -815,6 +823,9 @@ PluginSelector::run ()
 			}
 			if (interested_object && !plugins.empty()) {
 				finish = !interested_object->use_plugins (plugins);
+				if (finish) {
+					remember_last_plugin (plugins.back()->get_info ());
+				}
 			}
 
 			break;
@@ -961,6 +972,7 @@ PluginSelector::plugin_menu()
 	if (_plugin_menu->get_attach_widget ()) {
 		_plugin_menu->detach ();
 	}
+	build_plugin_menu ();
 	return _plugin_menu;
 }
 
@@ -1002,6 +1014,27 @@ PluginSelector::build_plugin_menu ()
 
 	MenuList& items = _plugin_menu->items();
 	items.clear ();
+
+	int last_type = -1;
+	std::string last_id;
+	std::ifstream in (ARDOUR::user_config_directory () + "/km-last-plugin");
+	if (in >> last_type) {
+		in.ignore ();
+		std::getline (in, last_id);
+	}
+	PluginInfoPtr last;
+	for (PluginInfoList::const_iterator i = all_plugs.begin (); i != all_plugs.end (); ++i) {
+		if (static_cast<int> ((*i)->type) == last_type && (*i)->unique_id == last_id) {
+			last = *i;
+			break;
+		}
+	}
+	if (last) {
+		items.push_back (MenuElem (string_compose (_("Last One Chosen: %1"), last->name), sigc::bind (sigc::mem_fun (*this, &PluginSelector::plugin_chosen_from_menu), last)));
+	} else {
+		items.push_back (MenuElem (_("Last One Chosen")));
+		items.back ().set_sensitive (false);
+	}
 
 	Gtk::Menu* favs = create_favs_menu(all_plugs);
 	items.push_back (MenuElem (_("Favorites"), *manage (favs)));
@@ -1194,7 +1227,9 @@ PluginSelector::plugin_chosen_from_menu (const PluginInfoPtr& pi)
 	if (p && interested_object) {
 		SelectedPlugins plugins;
 		plugins.push_back (p);
-		interested_object->use_plugins (plugins);
+		if (!interested_object->use_plugins (plugins)) {
+			remember_last_plugin (pi);
+		}
 	}
 
 	interested_object = 0;

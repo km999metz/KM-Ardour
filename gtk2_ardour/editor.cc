@@ -251,6 +251,8 @@ Editor::Editor ()
 	, cursor_scroll_group (nullptr)
 	, no_scroll_group (nullptr)
 	, _trackview_group (nullptr)
+	, _pinned_master_backdrop (nullptr)
+	, _pinned_master_separator (nullptr)
 	, _drag_motion_group (nullptr)
 	, _canvas_drop_zone (nullptr)
 	, _canvas_grid_zone (nullptr)
@@ -463,6 +465,15 @@ Editor::Editor ()
 
 	_group_tabs = new EditorGroupTabs (*this);
 	controls_layout.add (edit_controls_vbox);
+	/* Keep the real Master controls outside the vertically scrolling layout. */
+	_track_controls_column.pack_start (_pinned_master_controls, false, false);
+	_track_controls_column.pack_start (controls_layout, true, true);
+	_pinned_master_controls.show ();
+	_track_controls_column.show ();
+	_pinned_group_tabs_spacer.set_no_show_all (true);
+	_group_tabs_column.pack_start (_pinned_group_tabs_spacer, false, false);
+	_group_tabs_column.pack_start (*_group_tabs, true, true);
+	_group_tabs_column.show ();
 
 	if (UIConfiguration::instance().get_render_plus_hints ()) {
 		controls_layout.signal_expose_event ().connect (sigc::bind (sigc::ptr_fun (&ArdourWidgets::ArdourIcon::expose_with_text), &controls_layout, ArdourWidgets::ArdourIcon::ShadedPlusSign, _("Right-click\nor Double-click here\nto add Track, Bus,\n or VCA.")));
@@ -517,8 +528,8 @@ Editor::Editor ()
 	/* labels for the time bars */
 	edit_packer.attach (time_bars_event_box,     1, 3, 0, 1,    FILL,        SHRINK,      5, 0);
 	/* track controls */
-	edit_packer.attach (*_group_tabs,            1, 2, 1, 2,    FILL,        FILL|EXPAND, 0, 0);
-	edit_packer.attach (controls_layout,         2, 3, 1, 2,    FILL,        FILL|EXPAND, 0, 0);
+	edit_packer.attach (_group_tabs_column,      1, 2, 1, 2,    FILL,        FILL|EXPAND, 0, 0);
+	edit_packer.attach (_track_controls_column,  2, 3, 1, 2,    FILL,        FILL|EXPAND, 0, 0);
 	/* canvas */
 	edit_packer.attach (*_track_canvas_viewport, 3, 4, 0, 2,    FILL|EXPAND, FILL|EXPAND, 0, 0);
 	/* vertical summary */
@@ -2477,6 +2488,12 @@ Editor::trackview_by_y_position (double y, bool trackview_relative_offset) const
 		return std::make_pair ((TimeAxisView *) 0, 0);
 	}
 
+	/* Canvas event coordinates include the scroll offset. */
+	const double scroll = vertical_adjustment.get_value ();
+	if (_pinned_master_height > 0 && !track_views.empty () &&
+	    y >= scroll && y < scroll + _pinned_master_height) {
+		return track_views.front ()->covers_y_position (y - scroll);
+	}
 	for (TrackViewList::const_iterator iter = track_views.begin(); iter != track_views.end(); ++iter) {
 
 		std::pair<TimeAxisView*, double> const r = (*iter)->covers_y_position (y);
@@ -5051,6 +5068,9 @@ struct TrackViewStripableSorter
 
     std::shared_ptr<ARDOUR::Stripable> const& a = stav_a->stripable ();
     std::shared_ptr<ARDOUR::Stripable> const& b = stav_b->stripable ();
+    if (a->is_master () != b->is_master ()) {
+      return a->is_master ();
+    }
     return ARDOUR::Stripable::Sorter () (a, b);
   }
 };
@@ -5061,6 +5081,10 @@ Editor::maybe_move_tracks ()
 	for (auto & tv : track_views) {
 
 		if (!tv->marked_for_display () || (tv == track_drag->track)) {
+			continue;
+		}
+		RouteTimeAxisView* route_view = dynamic_cast<RouteTimeAxisView*> (tv);
+		if (route_view && route_view->is_master ()) {
 			continue;
 		}
 
@@ -5119,6 +5143,21 @@ Editor::redisplay_track_views ()
 
 	track_views.sort (TrackViewStripableSorter ());
 
+	/* Reserve only the real Master row; automation child lanes still scroll. */
+	_pinned_master_height = 0;
+	if (UIConfiguration::instance ().get_pin_master_track () && !track_views.empty ()) {
+		RouteTimeAxisView* master = dynamic_cast<RouteTimeAxisView*> (track_views.front ());
+		if (master && master->is_master () && master->marked_for_display ()) {
+			_pinned_master_height = master->current_height ();
+		}
+	}
+	_pinned_group_tabs_spacer.set_size_request (-1, _pinned_master_height);
+	if (_pinned_master_height > 0) {
+		_pinned_group_tabs_spacer.show ();
+	} else {
+		_pinned_group_tabs_spacer.hide ();
+	}
+
 	if (track_drag) { //  && track_drag->spacer) {
 		maybe_move_tracks ();
 	}
@@ -5144,13 +5183,12 @@ Editor::redisplay_track_views ()
 	reset_controls_layout_width ();
 	_full_canvas_height = position;
 
-	if ((vertical_adjustment.get_value() + _visible_canvas_height) > vertical_adjustment.get_upper()) {
-		/*
-		 * We're increasing the size of the canvas while the bottom is visible.
-		 * We scroll down to keep in step with the controls layout.
-		 */
-		vertical_adjustment.set_value (_full_canvas_height - _visible_canvas_height);
+	const double max_scroll = std::max (0.0, vertical_adjustment.get_upper () - vertical_adjustment.get_page_size ());
+	if (vertical_adjustment.get_value () > max_scroll) {
+		vertical_adjustment.set_value (max_scroll);
 	}
+	update_pinned_master_canvas ();
+	_group_tabs->set_offset (vertical_adjustment.get_value () + _pinned_master_height);
 
 	_summary->set_background_dirty();
 	_vsummary->set_background_dirty();
@@ -5684,6 +5722,8 @@ Editor::ui_parameter_changed (string parameter)
 		maybe_enable_cross_cursor ();
 	} else if (parameter == "show-region-gain") {
 		set_gain_envelope_visibility ();
+	} else if (parameter == "pin-master-track") {
+		queue_redisplay_track_views ();
 	}
 }
 
@@ -5745,9 +5785,9 @@ Editor::start_track_drag (TimeAxisView& tav, int y, Gtk::Widget& w, bool can_cha
 {
 	RouteTimeAxisView* rtav = dynamic_cast<RouteTimeAxisView*> (&tav);
 
-	/* We do not allow dragging VCA Masters */
+	/* Neither a VCA Master nor the session Master bus is reorderable. */
 
-	if (!rtav) {
+	if (!rtav || rtav->is_master ()) {
 		return;
 	}
 
@@ -5756,6 +5796,7 @@ Editor::start_track_drag (TimeAxisView& tav, int y, Gtk::Widget& w, bool can_cha
 
 	int xo, yo;
 	w.translate_coordinates (edit_controls_vbox, 0, y, xo, yo);
+	yo += _pinned_master_height;
 
 	if (can_change_cursor) {
 		track_drag->drag_cursor = _cursors->move->gobj();
@@ -5774,6 +5815,7 @@ Editor::mid_track_drag (GdkEventMotion* ev, Gtk::Widget& w)
 {
 	int xo, yo;
 	w.translate_coordinates (edit_controls_vbox, ev->x, ev->y, xo, yo);
+	yo += _pinned_master_height;
 
 	if (track_drag->first_move) {
 

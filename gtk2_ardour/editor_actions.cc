@@ -1264,8 +1264,10 @@ Editor::parameter_changed (std::string p)
 		bool const s = _session ? _session->config.get_show_group_tabs () : true;
 		if (s) {
 			_group_tabs->show ();
+			_group_tabs_column.show ();
 		} else {
 			_group_tabs->hide ();
+			_group_tabs_column.hide ();
 		}
 
 		reset_controls_layout_width ();

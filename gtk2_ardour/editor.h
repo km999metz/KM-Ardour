@@ -367,6 +367,9 @@ public:
 	void goto_visual_state (uint32_t);
 	void save_visual_state (uint32_t);
 
+	int pinned_master_height () const { return _pinned_master_height; }
+	Gtk::VBox& pinned_master_controls () { return _pinned_master_controls; }
+
 	TrackViewList const & get_track_views () const {
 		return track_views;
 	}
@@ -815,6 +818,8 @@ private:
 
 	/* The group containing all trackviews. */
 	ArdourCanvas::Container* _trackview_group;
+	ArdourCanvas::Rectangle* _pinned_master_backdrop;
+	ArdourCanvas::Line* _pinned_master_separator;
 
 	/* The group holding things (mostly regions) while dragging so they
 	 * are on top of everything else
@@ -1029,6 +1034,11 @@ private:
 
 	Gtk::VBox           track_canvas_vbox;
 	Gtk::VBox           edit_controls_vbox;
+	Gtk::VBox           _track_controls_column;
+	Gtk::VBox           _pinned_master_controls;
+	Gtk::VBox           _group_tabs_column;
+	Gtk::EventBox       _pinned_group_tabs_spacer;
+	int                 _pinned_master_height = 0;
 	Gtk::HBox           edit_controls_hbox;
 
 	TriggerClipPicker    _trigger_clip_picker;
@@ -1047,6 +1057,7 @@ private:
 	sigc::connection control_scroll_connection;
 
 	void tie_vertical_scrolling ();
+	void update_pinned_master_canvas ();
 
 	void visual_changer (const VisualChange&);
 

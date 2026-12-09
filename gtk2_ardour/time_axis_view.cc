@@ -317,20 +317,34 @@ TimeAxisView::hide ()
 guint32
 TimeAxisView::show_at (int y, int& nth, VBox *parent)
 {
-	if (control_parent) {
-		control_parent->reorder_child (TOP_LEVEL_WIDGET, nth);
-	} else {
-		control_parent = parent;
-		parent->pack_start (TOP_LEVEL_WIDGET, false, false);
-		parent->reorder_child (TOP_LEVEL_WIDGET, nth);
+	/* Keep the logical track position unchanged while the master header
+	 * lives in a separate fixed VBox. */
+	VBox* row_parent = parent;
+	int row_index = nth;
+	if (Editor* editor = dynamic_cast<Editor*> (&_editor)) {
+		if (editor->pinned_master_height () > 0) {
+			if (nth == 0 && this == editor->get_track_views ().front ()) {
+				row_parent = &editor->pinned_master_controls ();
+			} else {
+				row_index = std::max (0, nth - 1);
+			}
+		}
 	}
+	if (control_parent != row_parent) {
+		if (control_parent) {
+			control_parent->remove (TOP_LEVEL_WIDGET);
+		}
+		control_parent = row_parent;
+		row_parent->pack_start (TOP_LEVEL_WIDGET, false, false);
+	}
+	control_parent->reorder_child (TOP_LEVEL_WIDGET, row_index);
 
 	_order = nth;
 
-	if (_y_position != y) {
-		_canvas_display->set_y_position (y);
-		_y_position = y;
-	}
+	/* Reset the drawing position even when the logical y did not change
+	 * (for example, when switching the pin off). */
+	_canvas_display->set_y_position (y);
+	_y_position = y;
 
 	_canvas_display->raise_to_top ();
 	_canvas_display->show ();

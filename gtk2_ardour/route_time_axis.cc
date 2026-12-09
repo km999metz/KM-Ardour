@@ -697,6 +697,16 @@ RouteTimeAxisView::build_display_menu ()
 
 	MenuList& items = display_menu->items();
 
+	if (_route->is_master ()) {
+		items.push_back (CheckMenuElem (_("Pin Master Track")));
+		Gtk::CheckMenuItem* pin = dynamic_cast<Gtk::CheckMenuItem*> (&items.back ());
+		pin->set_active (UIConfiguration::instance ().get_pin_master_track ());
+		pin->signal_toggled ().connect ([pin] () {
+			UIConfiguration::instance ().set_pin_master_track (pin->get_active ());
+		});
+		items.push_back (SeparatorElem ());
+	}
+
 	/* now fill it with our stuff */
 	if (active) {
 		items.push_back (MenuElem (_("Color..."), sigc::bind (sigc::mem_fun (*this, &RouteUI::choose_color), PublicEditor::instance ().current_toplevel())));
