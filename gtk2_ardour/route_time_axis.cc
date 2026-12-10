@@ -332,6 +332,7 @@ RouteTimeAxisView::set_route (std::shared_ptr<Route> rt)
 	route_group_menu = new RouteGroupMenu (_session, plist);
 
 	gm.get_level_meter().signal_scroll_event().connect (sigc::mem_fun (*this, &RouteTimeAxisView::controls_ebox_scroll), false);
+	route_color_changed ();
 }
 
 RouteTimeAxisView::~RouteTimeAxisView ()
@@ -1126,6 +1127,24 @@ RouteTimeAxisView::route_color_changed ()
 		_view->apply_color (color(), StreamView::RegionColor);
 	}
 	number_label.set_fixed_colors (gdk_color_to_rgba (color()), gdk_color_to_rgba (color()));
+
+	/* KM Ardour: tint the editor track header from the route color.
+	 * Keep the background dark enough for the existing light labels. */
+	if (is_track()) {
+		const Gdk::Color c = color ();
+		Gdk::Color normal;
+		normal.set_rgb (8192 + c.get_red () * 0.30,
+		                8192 + c.get_green () * 0.30,
+		                8192 + c.get_blue () * 0.30);
+		Gdk::Color selected;
+		selected.set_rgb (14000 + c.get_red () * 0.36,
+		                  14000 + c.get_green () * 0.36,
+		                  14000 + c.get_blue () * 0.36);
+		controls_ebox.modify_bg (Gtk::STATE_NORMAL, normal);
+		controls_ebox.modify_bg (Gtk::STATE_ACTIVE, selected);
+		controls_ebox.modify_bg (Gtk::STATE_SELECTED, selected);
+		controls_ebox.modify_bg (Gtk::STATE_PRELIGHT, normal);
+	}
 
 	if (!is_master() && UIConfiguration::instance().get_use_route_color_widely()) {
 		gm.set_fader_fg (gdk_color_to_rgba (route_color_tint ()));
