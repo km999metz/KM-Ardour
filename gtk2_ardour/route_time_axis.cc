@@ -345,6 +345,7 @@ RouteTimeAxisView::set_route (std::shared_ptr<Route> rt)
 	route_group_menu = new RouteGroupMenu (_session, plist);
 
 	gm.get_level_meter().signal_scroll_event().connect (sigc::mem_fun (*this, &RouteTimeAxisView::controls_ebox_scroll), false);
+	update_track_header_color ();
 }
 
 RouteTimeAxisView::~RouteTimeAxisView ()
@@ -1165,12 +1166,44 @@ RouteTimeAxisView::route_color_changed ()
 		_view->apply_color (color(), StreamView::RegionColor);
 	}
 	number_label.set_fixed_colors (gdk_color_to_rgba (color()), gdk_color_to_rgba (color()));
+	update_track_header_color ();
 
 	if (!is_master() && UIConfiguration::instance().get_use_route_color_widely()) {
 		gm.set_fader_fg (gdk_color_to_rgba (route_color_tint ()));
 	} else {
 		gm.unset_fader_fg ();
 	}
+}
+
+void
+RouteTimeAxisView::update_track_header_color ()
+{
+	if (!_route || !is_track ()) {
+		return;
+	}
+
+	/* KM: use the track color on the header, leaving the timeline background
+	 * untouched. Keep the tint dark enough for the existing light labels.
+	 * Track selection changes widget names, not the GTK widget state. */
+	const Gdk::Color c = color ();
+	const unsigned int base = selected () ? 14000 : 8192;
+	const unsigned int scale = selected () ? 36 : 30;
+	Gdk::Color header;
+	header.set_rgb (base + c.get_red () * scale / 100,
+	                base + c.get_green () * scale / 100,
+	                base + c.get_blue () * scale / 100);
+	controls_ebox.modify_bg (Gtk::STATE_NORMAL, header);
+	controls_ebox.modify_bg (Gtk::STATE_ACTIVE, header);
+	controls_ebox.modify_bg (Gtk::STATE_SELECTED, header);
+	controls_ebox.modify_bg (Gtk::STATE_PRELIGHT, header);
+	controls_ebox.modify_bg (Gtk::STATE_INSENSITIVE, header);
+}
+
+void
+RouteTimeAxisView::set_selected (bool yn)
+{
+	StripableTimeAxisView::set_selected (yn);
+	update_track_header_color ();
 }
 
 void
@@ -1582,6 +1615,7 @@ RouteTimeAxisView::color_handler ()
 	}
 
 	reset_meter();
+	update_track_header_color ();
 }
 
 /** Toggle an automation track for a fully-specified Parameter (type,channel,id)

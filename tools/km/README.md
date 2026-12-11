@@ -4,6 +4,35 @@ This is a custom build based on the upstream Ardour **9.10** tag
 (`820eaaa7f53daab5c4e48831018dc4bbd6ff625c`). It uses Ardour's normal
 session format and keeps the upstream license and credits.
 
+## Track header colors
+
+Audio and MIDI track headers now follow their track color, using a darker
+tint so existing light labels remain readable. Changing the track color updates
+its header immediately. Selected track headers use a brighter tint of the same
+color; selection and theme changes refresh the header explicitly because
+Ardour selects tracks by changing widget names rather than GTK widget states.
+Waveform colors and individual clip color overrides retain their existing
+behavior. The timeline and region background painting is unchanged, preserving
+the dark gray background used by the current theme and preferences.
+
+This change is based on the latest 9.10.79 source on
+`km/follow-drums-tempo-map`, including the corrected vertical scrolling and
+optional first-track freezing. Continue UI builds on this branch so they retain
+the newer features and compatible v2 build caches. The older
+`km/macos-official-stack` branch does not contain these later changes.
+
+The separate native package check uses the supported `macos-15` Apple Silicon
+runner pool. The last three attempts on `macos-26` were cancelled before any
+runner or test step was assigned. The production Intel cross-build, pinned
+compiler and SDK, dependency recipe, cache identity checks and package
+verification are unchanged. The native check still runs against the exact
+finished archive without modifying it.
+
+Interactive acceptance: recolor two tracks, select and deselect each, reopen the
+session and change theme; confirm the header follows its track, the selected
+header remains distinguishable, and the gray area behind the waveform stays
+gray. Compilation and package smoke checks do not constitute this visual test.
+
 ## Track FX Bypass
 
 The FX button beside Solo in each audio and MIDI track header temporarily hard-bypasses

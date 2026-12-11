@@ -96,6 +96,7 @@ public:
 	void show_timestretch (Temporal::timepos_t const & start, Temporal::timepos_t const & end, int layers, int layer);
 	void hide_timestretch ();
 	void selection_click (GdkEventButton*);
+	void set_selected (bool) override;
 	void set_selected_points (PointSelection&);
 	void set_selected_regionviews (RegionSelection&);
 	void _get_selectables (Temporal::timepos_t const &, Temporal::timepos_t const &, double top, double bot, std::list<Selectable *>&, bool within);
@@ -242,6 +243,7 @@ protected:
 	void create_mute_automation_child (const Evoral::Parameter &, bool);
 	void setup_processor_menu_and_curves ();
 	void route_color_changed ();
+	void update_track_header_color ();
 	bool can_edit_name() const;
 
 	StreamView*           _view;

@@ -223,7 +223,7 @@ jobs:
 
   native-check:
     needs: compile
-    runs-on: macos-26
+    runs-on: macos-15 # Native ARM pool; recent macos-26 jobs never received a runner.
     timeout-minutes: 10
     steps:
       - name: Check out the matching validation sources
