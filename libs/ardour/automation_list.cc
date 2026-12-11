@@ -51,6 +51,53 @@ using namespace PBD;
 
 PBD::Signal<void(AutomationList *)> AutomationList::AutomationListCreated;
 
+SimpleMementoCommandBinder<AutomationList>::SimpleMementoCommandBinder (AutomationList& object)
+	: _object (&object)
+{
+	rebind (&object);
+}
+
+void
+SimpleMementoCommandBinder<AutomationList>::rebind (AutomationList* object)
+{
+	assert (object && object->id () == _object->id () && object->parameter () == _object->parameter ());
+	_object_death_connection.disconnect ();
+	_object_replaced_connection.disconnect ();
+	_object = object;
+	_object->Destroyed.connect_same_thread (_object_death_connection, std::bind (&SimpleMementoCommandBinder::object_died, this));
+	_object->MementoBindingChanged.connect_same_thread (_object_replaced_connection, std::bind (&SimpleMementoCommandBinder::rebind, this, std::placeholders::_1));
+}
+
+void
+SimpleMementoCommandBinder<AutomationList>::object_died ()
+{
+	drop_references ();
+}
+
+void
+SimpleMementoCommandBinder<AutomationList>::set_state (XMLNode const& node, int version) const
+{
+	_object->set_state (node, version);
+}
+
+XMLNode&
+SimpleMementoCommandBinder<AutomationList>::get_state () const
+{
+	return _object->get_state ();
+}
+
+std::string
+SimpleMementoCommandBinder<AutomationList>::type_name () const
+{
+	return PBD::demangled_name (*_object);
+}
+
+void
+SimpleMementoCommandBinder<AutomationList>::add_state (XMLNode* node)
+{
+	node->set_property ("obj-id", _object->id ().to_s ());
+}
+
 #if 0
 static void dumpit (const AutomationList& al, string prefix = "")
 {

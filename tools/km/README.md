@@ -31,14 +31,17 @@ operation is one history entry. Deletion snapshots route/plugin state and
 connections, retains the original playlist objects and media, and restores the
 original route and processor IDs. Folder restoration includes membership and
 incoming sends. Existing plugin-history commands resolve restored routes by
-their stable IDs. Session loading, history replay and teardown do not create
+their stable IDs. Earlier automation-envelope commands are rebound to the
+restored automation lists by their saved IDs, preserving Undo without moving
+old owner pointers or playback callbacks into the new track. Session loading,
+history replay and teardown do not create
 new creation/deletion entries. Master/monitor/special buses and VCAs are outside
 this history. These new commands are available while the session remains open;
 they are not restored as reusable commands after closing/reopening it.
 
 The existing native integration driver now exercises audio/MIDI/bus creation,
 repeated delete/restore, real audio and MIDI content, gain/plugin state, sends,
-folder routing, previous timeline edits and save/reopen. These checks must run
+folder routing, previous timeline and automation-envelope edits, and save/reopen. These checks must run
 on the native runner before a runtime pass is claimed. UI dragging, physical
 trackpad behavior, and third-party plugin editor/state behavior remain separate
 interactive checks. The pinned production compiler, SDK, dependency recipe,

@@ -8,10 +8,13 @@
 #include <vector>
 
 #include "common.h"
+#include "pbd/memento_command.h"
 #include "pbd/property_list.h"
 #include "ardour/amp.h"
 #include "ardour/audio_track.h"
+#include "ardour/audioengine.h"
 #include "ardour/audioregion.h"
+#include "ardour/automation_list.h"
 #include "ardour/lua_api.h"
 #include "ardour/midi_model.h"
 #include "ardour/midi_region.h"
@@ -384,6 +387,68 @@ Fixture run_checks (Session& session)
 	}
 	session.history ().clear ();
 	std::cout << "PASS stale Route references do not collide with or detach restored ports\n";
+	{
+		// AutomationLine uses an object-bound MementoCommand. Route restoration
+		// must retarget it to the newly constructed list with the same saved ID.
+		auto stale_route = route (session, f.audio);
+		auto original_list = stale_route->gain_control ()->alist ();
+		require (bool (original_list), "gain automation list exists");
+		const PBD::ID original_list_id = original_list->id ();
+		bool route_reconstructed = false;
+		std::unique_ptr<XMLNode> initial_state (&original_list->get_state ());
+		original_list->clear ();
+		original_list->add (timepos_t (samplepos_t (0)), 0.4, false, false);
+		original_list->add (timepos_t (samplepos_t (48000)), 0.4, false, false);
+		stale_route->gain_control ()->set_automation_state (Play);
+		XMLNode* before = &original_list->get_state ();
+		session.begin_reversible_command ("Edit lifecycle gain envelope");
+		original_list->clear ();
+		original_list->add (timepos_t (samplepos_t (0)), 0.25, false, false);
+		original_list->add (timepos_t (samplepos_t (48000)), 0.75, false, false);
+		session.commit_reversible_command (new MementoCommand<AutomationList> (
+			*original_list, before, &original_list->get_state ()));
+		auto check_envelope = [&] (double first, double last) {
+			auto gain = route (session, f.audio)->gain_control ();
+			require (gain->alist ()->id () == original_list_id, "restored gain automation retains its saved ID");
+			if (route_reconstructed) {
+				require (gain->alist () != original_list, "restored gain uses a newly constructed automation list");
+			}
+			require (gain->automation_state () == Play
+				&& close_to (gain->alist ()->eval (timepos_t (samplepos_t (0))), first)
+				&& close_to (gain->alist ()->eval (timepos_t (samplepos_t (48000))), last),
+				"preceding automation undo/redo updates the restored gain envelope");
+			PBD::Mutex::Lock lock (AudioEngine::instance ()->process_lock ());
+			gain->automation_run (0, 1);
+			require (close_to (gain->get_value (), first), "restored gain control applies the current automation value");
+		};
+		check_envelope (0.25, 0.75);
+		delete_routes (session, { f.audio });
+		require (session.undo_depth () == 2, "deletion preserves the prior envelope edit in history");
+		session.undo (1);
+		require (route (session, f.audio).get () != stale_route.get (), "gain envelope belongs to the reconstructed route");
+		route_reconstructed = true;
+		check_envelope (0.25, 0.75);
+		session.undo (1);
+		check_envelope (0.4, 0.4);
+		require (close_to (original_list->eval (timepos_t (samplepos_t (0))), 0.25)
+			&& close_to (original_list->eval (timepos_t (samplepos_t (48000))), 0.75),
+			"historical Undo changes the restored list instead of its detached predecessor");
+		stale_route.reset ();
+		session.redo (1);
+		check_envelope (0.25, 0.75);
+		session.redo (1);
+		require (!session.route_by_id (f.audio), "redo deletion after automation edit");
+		session.undo (1);
+		check_envelope (0.25, 0.75);
+		session.history ().clear ();
+		auto restored_list = route (session, f.audio)->gain_control ()->alist ();
+		require (restored_list->set_state (*initial_state, PBD::Stateful::current_state_version) == 0,
+			"restore original envelope after the focused history check");
+		route (session, f.audio)->gain_control ()->set_value (0.4, PBD::Controllable::NoGroup);
+		settle_controls ();
+	}
+	check_audio (session, f);
+	std::cout << "PASS earlier gain-envelope undo/redo controls the restored track\n";
 	delete_routes (session, { f.folder });
 	require (!route (session, f.audio)->km_folder_parent (), "deleting folder releases its child");
 	check_audio_connection (route (session, f.audio), route (session, f.sink));

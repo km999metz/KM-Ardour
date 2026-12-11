@@ -32,6 +32,7 @@
 #include "evoral/Parameter.h"
 
 #include "pbd/undo.h"
+#include "pbd/memento_command.h"
 #include "pbd/xml++.h"
 #include "pbd/statefuldestructible.h"
 #include "pbd/properties.h"
@@ -99,6 +100,11 @@ public:
 
 	static PBD::Signal<void(AutomationList*)> AutomationListCreated;
 
+	/* Route history reconstructs controls and their lists with the original
+	 * IDs. Rebind existing native mementos without transplanting a list's
+	 * owner, backend or automation-state signal connections. */
+	PBD::Signal<void(AutomationList*)> MementoBindingChanged;
+
 	void start_write_pass (timepos_t const & when);
 	void write_pass_finished (timepos_t const & when, double thinning_factor=0.0);
 
@@ -142,4 +148,26 @@ private:
 };
 
 } // namespace
+
+/* Keep this specialization beside the complete AutomationList declaration,
+ * before any MementoCommand<AutomationList> constructor can be instantiated.
+ * Normal list destruction keeps the usual command lifetime semantics. */
+template <>
+class LIBARDOUR_API SimpleMementoCommandBinder<ARDOUR::AutomationList>
+	: public MementoCommandBinder<ARDOUR::AutomationList>
+{
+public:
+	explicit SimpleMementoCommandBinder (ARDOUR::AutomationList&);
+	void set_state (XMLNode const&, int version) const override;
+	XMLNode& get_state () const override;
+	std::string type_name () const override;
+	void add_state (XMLNode*) override;
+
+private:
+	void rebind (ARDOUR::AutomationList*);
+	void object_died ();
+	ARDOUR::AutomationList* _object;
+	PBD::ScopedConnection _object_death_connection;
+	PBD::ScopedConnection _object_replaced_connection;
+};
 
