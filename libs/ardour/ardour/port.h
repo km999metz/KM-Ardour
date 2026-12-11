@@ -201,6 +201,7 @@ protected:
 	static double _resample_ratio; // = _speed_ratio * _engine_ratio (cached)
 
 private:
+	friend class RouteHistoryCommand;
 	std::string _name;  ///< port short name
 	PortFlags   _flags; ///< flags
 	bool        _last_monitor;

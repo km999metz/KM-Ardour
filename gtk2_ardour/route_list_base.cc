@@ -1212,6 +1212,8 @@ RouteListBase::handle_gui_changes (std::string const& what)
 {
 	if (what == "rta") {
 		queue_idle_update ();
+	} else if (what == "km-folder") {
+		_display.queue_draw ();
 	}
 }
 

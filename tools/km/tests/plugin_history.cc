@@ -22,6 +22,8 @@
 
 using namespace ARDOUR;
 
+void km_route_history_checks (std::string const& directory);
+
 namespace {
 void require (bool condition, std::string const& message)
 {
@@ -266,6 +268,9 @@ int main (int argc, char** argv)
 		require (session != nullptr, "Create dummy session");
 		run_checks (*session);
 		std::cout << "PASS all plugin-history core integration checks\n";
+		SessionUtils::unload_session (session);
+		session = nullptr;
+		km_route_history_checks (std::string (argv[1]) + "-routes");
 	} catch (std::exception const& e) {
 		std::cerr << "FAIL " << e.what () << '\n';
 		result = 1;

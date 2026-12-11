@@ -17,6 +17,7 @@
       <separator/>
 
       <menuitem action='AddTrackBus'/>
+      <menuitem action='new-folder-track'/>
       <menuitem action='addExistingAudioFiles'/>
 
       <separator/>
@@ -499,6 +500,7 @@
 
     <menu action='TrackMenu'>
       <menuitem action='AddTrackBus'/>
+      <menuitem action='new-folder-track'/>
 #ifdef MIXBUS
       <menuitem action='addExistingAudioFiles'/>
       <menu action='MixTools'>

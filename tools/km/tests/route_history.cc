@@ -1,0 +1,430 @@
+/* KM Ardour route lifecycle integration checks. GPL-2.0-or-later. */
+#include <cmath>
+#include <functional>
+#include <iostream>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "common.h"
+#include "pbd/property_list.h"
+#include "ardour/amp.h"
+#include "ardour/audio_track.h"
+#include "ardour/audioregion.h"
+#include "ardour/lua_api.h"
+#include "ardour/midi_model.h"
+#include "ardour/midi_region.h"
+#include "ardour/midi_source.h"
+#include "ardour/midi_track.h"
+#include "ardour/playlist.h"
+#include "ardour/plugin_insert.h"
+#include "ardour/port.h"
+#include "ardour/region_factory.h"
+#include "ardour/send.h"
+#include "ardour/session.h"
+#include "ardour/sndfilesource.h"
+#include "ardour/source_factory.h"
+
+using namespace ARDOUR;
+using Temporal::Beats;
+using Temporal::timecnt_t;
+using Temporal::timepos_t;
+
+namespace {
+
+void require (bool condition, std::string const& message)
+{
+	if (!condition) { throw std::runtime_error ("Route history: " + message); }
+}
+
+bool close_to (double a, double b)
+{
+	return std::abs (a - b) < 0.0001;
+}
+
+void settle_controls ()
+{
+	// Some controls are queued for the real-time thread even while stopped.
+	require (LuaAPI::wait_for_process_callback (2, 1000), "dummy engine applies queued control changes");
+}
+
+struct Fixture {
+	PBD::ID sink, audio, peer, midi, pure_midi, folder;
+	PBD::ID audio_playlist, audio_region, audio_source, midi_region, midi_source;
+	PBD::ID eq, instrument, send;
+	samplepos_t audio_position = 512;
+};
+
+std::shared_ptr<Route> route (Session& session, PBD::ID const& id)
+{
+	auto result = session.route_by_id (id);
+	require (bool (result), "route restored with its original ID " + id.to_s ());
+	return result;
+}
+
+std::shared_ptr<Track> track (Session& session, PBD::ID const& id)
+{
+	auto result = std::dynamic_pointer_cast<Track> (route (session, id));
+	require (bool (result), "restored route is a track");
+	return result;
+}
+
+std::shared_ptr<PluginInsert> insert (Session& session, char const* uri)
+{
+	auto result = std::dynamic_pointer_cast<PluginInsert> (LuaAPI::new_plugin (&session, uri, LV2, ""));
+	require (bool (result), std::string ("load bundled plugin ") + uri);
+	return result;
+}
+
+void connect_audio (std::shared_ptr<Route> from, std::shared_ptr<Route> to)
+{
+	require (from->output ()->disconnect () == 0, "disconnect original audio outputs");
+	for (unsigned c = 0; c < 2; ++c) {
+		require (from->output ()->connect (from->output ()->nth (c), to->input ()->nth (c)->name ()) == 0,
+			"connect stereo audio channel");
+	}
+}
+
+void check_audio_connection (std::shared_ptr<Route> from, std::shared_ptr<Route> to)
+{
+	for (unsigned c = 0; c < 2; ++c) {
+		require (from->output ()->nth (c)->connected_to (to->input ()->nth (c)->name ()),
+			"stereo output connection retained");
+	}
+}
+
+void seed_audio (Session& session, Fixture& f)
+{
+	auto a = track (session, f.audio);
+	auto source = std::dynamic_pointer_cast<SndFileSource> (SourceFactory::createWritable (
+		DataType::AUDIO, session, session.new_audio_source_path ("history-fixture", 1, 0, false), 48000));
+	require (bool (source), "create in-session audio source");
+	std::vector<Sample> samples (2048, 0.125f);
+	require (source->write (samples.data (), samples.size ()) == samplecnt_t (samples.size ()), "write audio fixture");
+	source->flush ();
+	source->flush_header ();
+	source->done_with_peakfile_writes ();
+	PBD::PropertyList properties;
+	properties.add (Properties::name, std::string ("Lifecycle audio region"));
+	properties.add (Properties::start, timepos_t (samplepos_t (64)));
+	properties.add (Properties::length, timecnt_t (samplepos_t (1024)));
+	auto region = RegionFactory::create (source, properties);
+	require (bool (region), "create audio region");
+	region->set_clip_color (0x3d89baff);
+	a->playlist ()->add_region (region, timepos_t (f.audio_position));
+	f.audio_playlist = a->playlist ()->id ();
+	f.audio_region = region->id ();
+	f.audio_source = source->id ();
+	a->gain_control ()->set_value (0.4, PBD::Controllable::NoGroup);
+	a->mute_control ()->set_value (1.0, PBD::Controllable::NoGroup);
+	auto eq = insert (session, "urn:ardour:a-eq");
+	require (a->add_processor (eq, PreFader) == 0, "add audio EQ");
+	require (LuaAPI::set_plugin_insert_param (eq, 1, 5.5f), "set audio EQ parameter");
+	eq->deactivate ();
+	f.eq = eq->id ();
+}
+
+void seed_midi (Session& session, Fixture& f)
+{
+	auto m = track (session, f.midi);
+	auto source = std::dynamic_pointer_cast<MidiSource> (SourceFactory::createWritable (
+		DataType::MIDI, session, session.new_midi_source_path ("history-notes"), 48000));
+	require (source && source->model (), "create MIDI source and model");
+	auto model = source->model ();
+	std::unique_ptr<MidiModel::NoteDiffCommand> command (model->new_note_diff_command ("Fixture note"));
+	command->add (std::make_shared<Evoral::Note<Beats>> (2, Beats (1, 0), Beats (1, 0), 67, 93));
+	model->apply_diff_command_only (command.get ());
+	model->set_duration (Beats (4, 0));
+	{
+		Source::WriterLock lock (source->mutex ());
+		require (model->sync_to_source (lock), "write MIDI note to its source");
+	}
+	PBD::PropertyList properties;
+	properties.add (Properties::name, std::string ("Lifecycle MIDI region"));
+	properties.add (Properties::start, timepos_t (Beats (0, 0)));
+	properties.add (Properties::length, timecnt_t (Beats (4, 0)));
+	auto region = RegionFactory::create (source, properties);
+	require (bool (region), "create MIDI region");
+	m->playlist ()->add_region (region, timepos_t (Beats (8, 0)));
+	f.midi_region = region->id ();
+	f.midi_source = source->id ();
+	m->gain_control ()->set_value (0.55, PBD::Controllable::NoGroup);
+	auto synth = insert (session, "https://community.ardour.org/node/7596");
+	Route::ProcessorList order;
+	m->foreach_processor ([&] (std::weak_ptr<Processor> weak) {
+		auto p = weak.lock ();
+		if (p && p->display_to_user ()) { order.push_back (p); }
+	});
+	order.push_front (synth);
+	require (Route::apply_plugin_history ({ { m, order } }) == 0, "add MIDI instrument");
+	synth->activate ();
+	f.instrument = synth->id ();
+}
+
+void check_audio (Session& session, Fixture const& f)
+{
+	settle_controls ();
+	auto a = std::dynamic_pointer_cast<AudioTrack> (route (session, f.audio));
+	require (bool (a), "audio track type retained");
+	require (a->playlist ()->id () == f.audio_playlist, "audio playlist identity retained");
+	auto region = std::dynamic_pointer_cast<AudioRegion> (a->playlist ()->region_by_id (f.audio_region));
+	require (bool (region), "audio region restored with original ID");
+	require (region->position ().samples () == f.audio_position && region->start ().samples () == 64
+		&& region->length ().samples () == 1024 && region->clip_color () == 0x3d89baff,
+		"audio region position, trim, length and clip color retained");
+	require (region->audio_source ()->id () == f.audio_source, "audio source identity retained");
+	Sample sample = 0;
+	require (region->audio_source ()->read (&sample, 64, 1) == 1 && close_to (sample, 0.125),
+		"audio media remains readable after restoration");
+	require (close_to (a->gain_control ()->get_value (), 0.4) && a->muted_by_self (), "audio gain and mute retained");
+	auto eq = std::dynamic_pointer_cast<PluginInsert> (a->processor_by_id (f.eq));
+	require (eq && !eq->active () && close_to (eq->plugin ()->get_parameter (1), 5.5),
+		"audio plugin identity, parameter and bypass retained");
+	require (close_to (route (session, f.peer)->gain_control ()->get_value (), 0.73), "other track gain retained");
+	check_audio_connection (route (session, f.peer), a);
+}
+
+void check_midi (Session& session, Fixture const& f)
+{
+	settle_controls ();
+	auto m = std::dynamic_pointer_cast<MidiTrack> (route (session, f.midi));
+	require (bool (m), "MIDI track type retained");
+	auto region = std::dynamic_pointer_cast<MidiRegion> (m->playlist ()->region_by_id (f.midi_region));
+	require (region && region->position ().beats () == Beats (8, 0) && region->length ().beats () == Beats (4, 0),
+		"MIDI region identity, position and length retained");
+	auto source = region->midi_source ();
+	require (source->id () == f.midi_source, "MIDI source identity retained");
+	if (!source->model ()) {
+		Source::WriterLock lock (source->mutex ());
+		source->load_model (lock);
+	}
+	auto model = source->model ();
+	require (model && model->n_notes () == 1, "MIDI note content retained");
+	auto note = *model->notes ().begin ();
+	require (note->channel () == 2 && note->note () == 67 && note->velocity () == 93
+		&& note->time () == Beats (1, 0) && note->length () == Beats (1, 0), "MIDI note properties retained");
+	require (m->the_instrument () && m->the_instrument ()->id () == f.instrument
+		&& m->the_instrument ()->active (), "MIDI instrument retained");
+	require (close_to (m->gain_control ()->get_value (), 0.55), "MIDI gain retained");
+}
+
+void check_folder (Session& session, Fixture const& f)
+{
+	settle_controls ();
+	auto folder = route (session, f.folder);
+	auto audio = route (session, f.audio);
+	auto pure_midi = route (session, f.pure_midi);
+	require (!folder->is_track () && folder->km_is_folder () && folder->km_folder_collapsed (),
+		"folder bus identity and collapsed state retained");
+	require (close_to (folder->gain_control ()->get_value (), 0.65), "folder bus gain retained");
+	require (audio->km_folder_parent () == folder && pure_midi->km_folder_parent () == folder,
+		"audio and pure MIDI folder membership retained");
+	require (audio->km_folder_hidden () && pure_midi->km_folder_hidden (), "collapsed folder hides both members");
+	check_audio_connection (audio, folder);
+	check_audio_connection (folder, route (session, f.sink));
+	require (pure_midi->output ()->nth (0)->connected_to (route (session, f.midi)->input ()->nth (0)->name ()),
+		"pure MIDI output preserved while in an audio folder");
+	auto send = route (session, f.peer)->internal_send_for (folder);
+	require (send && send->id () == f.send && close_to (send->amp ()->gain_control ()->get_value (), 0.31),
+		"incoming auxiliary send identity and gain retained");
+}
+
+void cycle_creation (Session& session, std::vector<PBD::ID> const& ids, std::function<void()> verify)
+{
+	settle_controls ();
+	const auto depth = session.undo_depth ();
+	const auto count = session.get_routes ()->size ();
+	require (depth == 1, "route creation contributes exactly one undo transaction");
+	for (unsigned i = 0; i < 2; ++i) {
+		session.undo (1);
+		for (auto const& id : ids) { require (!session.route_by_id (id), "undo creation removes route"); }
+		require (session.get_routes ()->size () == count - ids.size (), "undo creation removes only its routes");
+		require (session.undo_depth () == depth - 1 && session.redo_depth () == 1, "undo replay does not add history");
+		session.redo (1);
+		require (session.get_routes ()->size () == count, "redo creation restores route count");
+		require (session.undo_depth () == depth && session.redo_depth () == 0, "redo replay does not add history");
+		verify ();
+	}
+	session.history ().clear ();
+}
+
+void delete_routes (Session& session, std::vector<PBD::ID> const& ids)
+{
+	auto routes = std::make_shared<RouteList> ();
+	for (auto const& id : ids) { routes->push_back (route (session, id)); }
+	session.remove_routes (routes);
+}
+
+Fixture run_checks (Session& session)
+{
+	Fixture f;
+	{
+		auto sinks = session.new_audio_route (2, 2, {}, 1, "History Receiver", PresentationInfo::AudioBus, PresentationInfo::max_order);
+		require (sinks.size () == 1, "create unchanged receiver bus");
+		f.sink = sinks.front ()->id ();
+		sinks.front ()->gain_control ()->set_value (0.82, PBD::Controllable::NoGroup);
+	}
+	session.history ().clear ();
+	{
+		auto tracks = session.new_audio_track (2, 2, {}, 2, "Lifecycle Audio", PresentationInfo::max_order, Normal, false);
+		require (tracks.size () == 2, "create grouped audio tracks");
+		f.audio = tracks.front ()->id ();
+		f.peer = tracks.back ()->id ();
+		tracks.back ()->gain_control ()->set_value (0.73, PBD::Controllable::NoGroup);
+		connect_audio (tracks.front (), route (session, f.sink));
+		connect_audio (tracks.back (), tracks.front ());
+	}
+	seed_audio (session, f);
+	cycle_creation (session, { f.audio, f.peer }, [&] { check_audio (session, f); });
+	std::cout << "PASS grouped audio creation undo/redo with content, gain, plugin and connections\n";
+	{
+		auto tracks = session.new_midi_track (ChanCount (DataType::MIDI, 1), ChanCount (DataType::AUDIO, 2),
+			false, {}, nullptr, {}, 1, "Lifecycle Instrument", PresentationInfo::max_order, Normal, false);
+		require (tracks.size () == 1, "create MIDI track");
+		f.midi = tracks.front ()->id ();
+	}
+	seed_midi (session, f);
+	cycle_creation (session, { f.midi }, [&] { check_midi (session, f); });
+	std::cout << "PASS MIDI creation undo/redo with note content and instrument\n";
+	{
+		auto tracks = session.new_midi_track (ChanCount (DataType::MIDI, 1), ChanCount (DataType::MIDI, 1),
+			false, {}, nullptr, {}, 1, "Lifecycle Pure MIDI", PresentationInfo::max_order, Normal, false);
+		require (tracks.size () == 1, "create pure MIDI track");
+		auto pure_midi = tracks.front ();
+		f.pure_midi = pure_midi->id ();
+		require (pure_midi->output ()->connect (pure_midi->output ()->nth (0), route (session, f.midi)->input ()->nth (0)->name ()) == 0,
+			"connect pure MIDI output");
+	}
+	session.history ().clear ();
+	{
+		auto buses = session.new_audio_route (2, 2, {}, 1, "Lifecycle Folder", PresentationInfo::AudioBus, PresentationInfo::max_order);
+		require (buses.size () == 1, "create folder bus");
+		auto folder = buses.front ();
+		f.folder = folder->id ();
+		folder->gain_control ()->set_value (0.65, PBD::Controllable::NoGroup);
+		connect_audio (folder, route (session, f.sink));
+		folder->km_set_folder (true);
+		folder->km_set_folder_collapsed (true);
+		require (!folder->km_set_folder_parent (folder), "reject folder parenting itself");
+		require (route (session, f.audio)->km_set_folder_parent (folder), "add audio folder member");
+		require (route (session, f.pure_midi)->km_set_folder_parent (folder), "add pure MIDI folder member");
+		auto senders = std::make_shared<RouteList> ();
+		senders->push_back (route (session, f.peer));
+		session.add_internal_sends (folder, PostFader, senders);
+		auto send = route (session, f.peer)->internal_send_for (folder);
+		require (bool (send), "create incoming auxiliary send");
+		send->amp ()->gain_control ()->set_value (0.31, PBD::Controllable::NoGroup);
+		f.send = send->id ();
+	}
+	check_folder (session, f);
+	cycle_creation (session, { f.folder }, [&] { check_folder (session, f); });
+	std::cout << "PASS folder bus creation undo/redo with members, routing and incoming send\n";
+	{
+		auto audio = route (session, f.audio);
+		require (audio->km_set_folder_parent ({}), "detach audio folder member");
+		check_audio_connection (audio, route (session, f.sink));
+		require (!audio->km_folder_hidden (), "detached track is visible");
+		require (audio->km_set_folder_parent (route (session, f.folder)), "reattach audio folder member");
+	}
+	// A real pre-existing edit must still operate on the restored playlist.
+	{
+		auto region = track (session, f.audio)->playlist ()->region_by_id (f.audio_region);
+		region->clear_changes ();
+		session.begin_reversible_command ("Move lifecycle region");
+		region->set_position (timepos_t (samplepos_t (768)));
+		session.add_stateful_diff_command (region);
+		session.commit_reversible_command ();
+	}
+	f.audio_position = 768;
+	delete_routes (session, { f.audio });
+	require (session.undo_depth () == 2, "track deletion follows the existing edit");
+	session.undo (1);
+	check_audio (session, f);
+	session.undo (1);
+	f.audio_position = 512;
+	check_audio (session, f);
+	session.redo (1);
+	f.audio_position = 768;
+	check_audio (session, f);
+	session.redo (1);
+	require (!session.route_by_id (f.audio), "redo deletion after prior edit");
+	session.undo (1);
+	check_audio (session, f);
+	check_folder (session, f);
+	session.history ().clear ();
+	std::cout << "PASS earlier region edit undo/redo remains valid after track resurrection\n";
+	{
+		// UI/controller objects can retain a deleted Route until a later idle
+		// callback. Its old ports must be retired before the same IDs/names return.
+		auto stale_route = route (session, f.audio);
+		const std::string original_name = stale_route->name ();
+		std::vector<std::string> input_names, output_names;
+		for (unsigned c = 0; c < 2; ++c) {
+			input_names.push_back (stale_route->input ()->nth (c)->name ());
+			output_names.push_back (stale_route->output ()->nth (c)->name ());
+		}
+		delete_routes (session, { f.audio });
+		require (!session.route_by_id (f.audio), "retained deleted Route is absent from the session");
+		session.undo (1);
+		auto restored = route (session, f.audio);
+		require (restored.get () != stale_route.get () && restored->id () == stale_route->id ()
+			&& restored->name () == original_name, "reconstructed route retains identity while the old object survives");
+		for (unsigned c = 0; c < 2; ++c) {
+			require (restored->input ()->nth (c)->name () == input_names[c]
+				&& restored->output ()->nth (c)->name () == output_names[c],
+				"restored ports keep exact original names without collision suffixes");
+		}
+		check_audio (session, f);
+		check_folder (session, f);
+		stale_route.reset ();
+		settle_controls ();
+		check_audio_connection (route (session, f.peer), restored);
+		check_audio_connection (restored, route (session, f.folder));
+	}
+	session.history ().clear ();
+	std::cout << "PASS stale Route references do not collide with or detach restored ports\n";
+	delete_routes (session, { f.folder });
+	require (!route (session, f.audio)->km_folder_parent (), "deleting folder releases its child");
+	check_audio_connection (route (session, f.audio), route (session, f.sink));
+	session.undo (1);
+	check_folder (session, f);
+	session.history ().clear ();
+	std::cout << "PASS deleting folder restores original routing and Undo restores membership\n";
+	const auto count = session.get_routes ()->size ();
+	std::vector<PBD::ID> deleted { f.audio, f.midi, f.pure_midi, f.folder };
+	delete_routes (session, deleted);
+	require (session.undo_depth () == 1, "multi-route deletion is one transaction");
+	for (unsigned i = 0; i < 3; ++i) {
+		for (auto const& id : deleted) { require (!session.route_by_id (id), "deleted route is absent"); }
+		require (session.get_routes ()->size () == count - deleted.size (), "unrelated routes survive deletion");
+		session.undo (1);
+		check_audio (session, f);
+		check_midi (session, f);
+		check_folder (session, f);
+		require (session.get_routes ()->size () == count && session.undo_depth () == 0 && session.redo_depth () == 1,
+			"multi-route restore does not duplicate routes or history");
+		require (close_to (route (session, f.sink)->gain_control ()->get_value (), 0.82), "unrelated bus remains unchanged");
+		if (i < 2) { session.redo (1); }
+	}
+	std::cout << "PASS repeated multi-route deletion undo/redo retains content, effects and routing\n";
+	return f;
+}
+
+} // namespace
+
+void km_route_history_checks (std::string const& directory)
+{
+	using SessionPointer = std::unique_ptr<Session, void (*) (Session*)>;
+	SessionPointer session (SessionUtils::create_session (directory, "Route History Check", 48000), SessionUtils::unload_session);
+	require (bool (session), "create lifecycle test session");
+	Fixture fixture = run_checks (*session);
+	require (session->save_state ("", false, false, false) == 0, "save restored routes");
+	session.reset ();
+	session.reset (SessionUtils::load_session (directory, "Route History Check", false));
+	require (bool (session), "reopen restored session");
+	check_audio (*session, fixture);
+	check_midi (*session, fixture);
+	check_folder (*session, fixture);
+	std::cout << "PASS save/reopen retains restored routes, media, plugins and folder routing\n";
+}

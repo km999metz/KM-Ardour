@@ -99,6 +99,9 @@ Editor::register_actions ()
 	editor_actions = ActionManager::create_action_group (own_bindings, X_("Editor"));
 	editor_menu_actions = ActionManager::create_action_group (own_bindings, X_("EditorMenu"));
 
+	act = ActionManager::register_action (editor_actions, X_("new-folder-track"), _("New Folder Track..."), sigc::mem_fun (*this, &Editor::new_folder_track));
+	ActionManager::session_sensitive_actions.push_back (act);
+
 	/* non-operative menu items for menu bar */
 
 	ActionManager::register_action (editor_menu_actions, X_("AlignMenu"), _("Align"));

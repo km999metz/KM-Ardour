@@ -52,6 +52,7 @@ class LIBARDOUR_API PortInsert : public IOProcessor
 public:
 	PortInsert (Session&, std::shared_ptr<Pannable>, std::shared_ptr<MuteMaster> mm);
 	~PortInsert ();
+	void km_retire_for_history ();
 
 	int set_state (const XMLNode&, int version);
 
@@ -141,6 +142,7 @@ private:
 	bool        _latency_detect;
 	samplecnt_t _latency_flush_samples;
 	samplecnt_t _measured_latency;
+	bool _km_history_retired = false;
 };
 
 } // namespace ARDOUR

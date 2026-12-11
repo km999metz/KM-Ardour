@@ -8085,11 +8085,15 @@ edit your ardour.rc file to set the\n\
 		assert (0);
 	}
 
-	if (ntracks > 0) {
-			prompt += "\n" + string_compose (_("You may also lose the playlists associated with the %1"), trackstr) + "\n";
+	if (!routes.empty () && !special_bus) {
+		prompt += "\n\n" + string (_("Deleted tracks and buses can be restored with Edit > Undo while this session is open."));
 	}
-
-	prompt += "\n" + string(_("This action cannot be undone, and the session file will be overwritten!"));
+	if (nvcas > 0) {
+		prompt += "\n\n" + string (_("Deleting a VCA cannot be undone."));
+	}
+	if (special_bus) {
+		prompt += "\n\n" + string (_("Deleting a special session bus cannot be undone."));
+	}
 
 	choices.push_back (_("No, do nothing."));
 	if (ntracks + nbusses + nvcas > 1) {
@@ -8141,6 +8145,38 @@ edit your ardour.rc file to set the\n\
 	 * destructors are called,
 	 * diskstream drops references, save_state is called (again for every track)
 	 */
+}
+
+void
+Editor::new_folder_track ()
+{
+	if (!_session || !_session->engine ().running () || _session->actively_recording ()) {
+		return;
+	}
+	Prompter prompt (true);
+	prompt.set_title (_("New Folder Track"));
+	prompt.set_prompt (_("Folder name:"));
+	prompt.set_initial_text (_("Folder"));
+	prompt.add_button (_("Create Folder"), Gtk::RESPONSE_ACCEPT);
+	prompt.show_all ();
+	if (prompt.run () != Gtk::RESPONSE_ACCEPT) {
+		return;
+	}
+	std::string name;
+	prompt.get_result (name);
+	prompt.hide ();
+	if (name.empty ()) {
+		return;
+	}
+	try {
+		RouteList folders = _session->new_audio_route (2, 2, std::shared_ptr<RouteGroup> (), 1, name, PresentationInfo::AudioBus, PresentationInfo::max_order);
+		if (!folders.empty ()) {
+			folders.front ()->km_set_folder (true);
+		}
+	} catch (std::exception const& e) {
+		ArdourMessageDialog msg (string (_("Could not create the folder track: ")) + e.what (), false, MESSAGE_ERROR, BUTTONS_OK);
+		msg.run ();
+	}
 }
 
 void

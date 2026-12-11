@@ -67,6 +67,7 @@ class LIBARDOUR_API Send : public Delivery, public LatentSend
 public:
 	Send (Session&, std::shared_ptr<Pannable> pannable, std::shared_ptr<MuteMaster>, Delivery::Role r = Delivery::Send, bool ignore_bitslot = false);
 	virtual ~Send ();
+	void km_retire_for_history ();
 
 	bool display_to_user() const;
 	bool is_foldback () const { return _role == Foldback; }
@@ -128,6 +129,7 @@ private:
 	int set_state_2X (XMLNode const &, int);
 
 	bool _remove_on_disconnect;
+	bool _km_history_retired = false;
 };
 
 } // namespace ARDOUR

@@ -5071,6 +5071,22 @@ struct TrackViewStripableSorter
     if (a->is_master () != b->is_master ()) {
       return a->is_master ();
     }
+
+    /* A folder and its members form one contiguous block. Keep the real
+     * presentation order on each route so leaving a folder restores its
+     * ordinary position, and moving a folder moves all of its members. */
+    std::shared_ptr<ARDOUR::Route> ar = std::dynamic_pointer_cast<ARDOUR::Route> (a);
+    std::shared_ptr<ARDOUR::Route> br = std::dynamic_pointer_cast<ARDOUR::Route> (b);
+    std::shared_ptr<ARDOUR::Route> ap = ar ? ar->km_folder_parent () : std::shared_ptr<ARDOUR::Route> ();
+    std::shared_ptr<ARDOUR::Route> bp = br ? br->km_folder_parent () : std::shared_ptr<ARDOUR::Route> ();
+    std::shared_ptr<ARDOUR::Stripable> ag = ap ? ap : a;
+    std::shared_ptr<ARDOUR::Stripable> bg = bp ? bp : b;
+    if (ag != bg) {
+      return ARDOUR::Stripable::Sorter () (ag, bg);
+    }
+    if (a == ag || b == bg) {
+      return a == ag && b != bg;
+    }
     return ARDOUR::Stripable::Sorter () (a, b);
   }
 };
@@ -5078,6 +5094,10 @@ struct TrackViewStripableSorter
 void
 Editor::maybe_move_tracks ()
 {
+	if (!track_drag->folder_target.expired ()) {
+		return;
+	}
+
 	for (auto & tv : track_views) {
 
 		if (!tv->marked_for_display () || (tv == track_drag->track)) {
@@ -5200,7 +5220,7 @@ Editor::redisplay_track_views ()
 void
 Editor::handle_gui_changes (string const & what, void*)
 {
-	if (what == "visible_tracks") {
+	if (what == "visible_tracks" || what == "km-folder") {
 		queue_redisplay_track_views ();
 	}
 }
@@ -5857,6 +5877,22 @@ Editor::mid_track_drag (GdkEventMotion* ev, Gtk::Widget& w)
 		return;
 	}
 
+	/* A drop onto the body of a folder header adds the dragged selection to
+	 * that folder. Suppress ordinary reordering while over this target. */
+	track_drag->folder_target.reset ();
+	if (!track_drag->track->route ()->km_is_folder ()) {
+		for (auto const& tv : track_views) {
+			RouteTimeAxisView* target = dynamic_cast<RouteTimeAxisView*> (tv);
+			if (!target || !target->marked_for_display () || !target->route ()->km_is_folder () || target == track_drag->track) {
+				continue;
+			}
+			if (yo >= target->y_position () && yo < target->y_position () + target->current_height ()) {
+				track_drag->folder_target = target->route ();
+				break;
+			}
+		}
+	}
+
 	redisplay_track_views ();
 	track_drag->previous = yo;
 }
@@ -5870,6 +5906,21 @@ Editor::end_track_drag ()
 
 	if (track_drag->have_predrag_cursor) {
 		gdk_window_set_cursor (edit_controls_vbox.get_toplevel()->get_window()->gobj(), track_drag->predrag_cursor);
+	}
+
+	std::shared_ptr<Route> folder = track_drag->folder_target.lock ();
+	if (!track_drag->first_move && folder && _session && !_session->actively_recording ()) {
+		bool failed = false;
+		for (auto const& tv : selection->tracks) {
+			RouteTimeAxisView* member = dynamic_cast<RouteTimeAxisView*> (tv);
+			if (member && !member->route ()->is_singleton () && !member->route ()->km_is_folder ()) {
+				failed = !member->route ()->km_set_folder_parent (folder) || failed;
+			}
+		}
+		if (failed) {
+			ArdourMessageDialog msg (_("Some tracks could not be moved into this folder. Check their channel routing."), false, MESSAGE_WARNING, BUTTONS_OK);
+			msg.run ();
+		}
 	}
 
 	DEBUG_TRACE (DEBUG::TrackDrag, string_compose ("ending track drag with %1\n", track_drag));

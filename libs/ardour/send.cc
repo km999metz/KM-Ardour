@@ -125,7 +125,20 @@ Send::Send (Session& s, std::shared_ptr<Pannable> p, std::shared_ptr<MuteMaster>
 
 Send::~Send ()
 {
-	_session.unmark_send_id (_bitslot);
+	if (!_km_history_retired) {
+		_session.unmark_send_id (_bitslot);
+	}
+}
+
+void
+Send::km_retire_for_history ()
+{
+	/* Release once after graph detachment; a later destructor must not
+	 * release the same slot after Undo has restored its replacement. */
+	if (!_km_history_retired) {
+		_session.unmark_send_id (_bitslot);
+		_km_history_retired = true;
+	}
 }
 
 void

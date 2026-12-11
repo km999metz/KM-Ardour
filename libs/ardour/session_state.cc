@@ -4927,8 +4927,8 @@ Session::restore_history (string snapshot_name)
 						ut->add_command(c);
 					}
 
-				} else if (n->name() == "KMPluginEditSessionOnly") {
-					/* Plugin add/delete commands are valid only in the original open session. */
+				} else if (n->name() == "KMPluginEditSessionOnly" || n->name() == "KMRouteHistorySessionOnly") {
+					/* Live-object edits are valid only in the original open session. */
 					continue;
 				} else if (n->name() == "TempoCommand") {
 
@@ -6697,6 +6697,7 @@ Session::undo (uint32_t n)
 	}
 	BeforeUndoRedo ();
 	StateProtector stp (this);
+	PBD::Unwinder<bool> replay (_route_history_replay, true);
 	_history.undo (n);
 }
 
@@ -6709,6 +6710,7 @@ Session::redo (uint32_t n)
 
 	BeforeUndoRedo ();
 	StateProtector stp (this);
+	PBD::Unwinder<bool> replay (_route_history_replay, true);
 	_history.redo (n);
 }
 

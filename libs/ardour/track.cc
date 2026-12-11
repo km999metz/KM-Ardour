@@ -77,7 +77,7 @@ Track::~Track ()
 	DEBUG_TRACE (DEBUG::Destruction, string_compose ("track %1 destructor\n", _name));
 
 	for (auto const& p : _playlists) {
-		if (p) {
+		if (p && p->time_domain_parent () == this) {
 			p->clear_time_domain_parent ();
 		}
 	}

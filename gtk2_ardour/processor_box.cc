@@ -157,7 +157,7 @@ public:
 		std::vector<PBD::ID> order;
 	};
 	struct Edit {
-		std::weak_ptr<Route> route;
+		PBD::ID route_id;
 		Snapshot before;
 		Snapshot after;
 		std::set<PBD::ID> affected;
@@ -178,12 +178,12 @@ public:
 	void add_route (std::shared_ptr<Route> const& route)
 	{
 		for (auto const& e : _edits) {
-			if (e.route.lock () == route) {
+			if (e.route_id == route->id ()) {
 				return;
 			}
 		}
 		Edit e;
-		e.route = route;
+		e.route_id = route->id ();
 		e.before = capture (route);
 		_edits.push_back (std::move (e));
 	}
@@ -191,7 +191,7 @@ public:
 	void set_after_order (std::shared_ptr<Route> const& route, Route::ProcessorList const& order)
 	{
 		for (auto& e : _edits) {
-			if (e.route.lock () == route) {
+			if (e.route_id == route->id ()) {
 				for (auto const& p : order) {
 					e.after_order.push_back (p->id ());
 				}
@@ -203,7 +203,7 @@ public:
 	{
 		bool changed = false;
 		for (auto& e : _edits) {
-			std::shared_ptr<Route> route = e.route.lock ();
+			std::shared_ptr<Route> route = _session.route_by_id (e.route_id);
 			if (!route) {
 				return false;
 			}
@@ -279,8 +279,10 @@ private:
 			std::vector<Route::PluginHistoryState> changes;
 			std::vector<std::map<PBD::ID, std::shared_ptr<XMLNode> > > latest;
 			for (auto& e : _edits) {
-				std::shared_ptr<Route> route = e.route.lock ();
-				if (!route || _session.route_by_id (route->id ()) != route) {
+				/* A track restored by Undo Delete has the same stable ID but a
+				 * newly constructed Route. Earlier plugin edits must target it. */
+				std::shared_ptr<Route> route = _session.route_by_id (e.route_id);
+				if (!route) {
 					return;
 				}
 				Snapshot const& source = after ? e.before : e.after;

@@ -2868,6 +2868,15 @@ Route::state (bool save_template) const
 	node->set_property (X_("name"), name());
 	node->set_property (X_("default-type"), _default_type);
 	node->set_property (X_("strict-io"), _strict_io);
+	if (_km_is_folder || !_km_folder_parent.empty ()) {
+		XMLNode* folder = node->add_child ("KMFolder");
+		folder->set_property ("folder", _km_is_folder);
+		folder->set_property ("collapsed", _km_folder_collapsed);
+		folder->set_property ("parent", _km_folder_parent);
+		if (_km_folder_saved_outputs) {
+			folder->add_child_copy (*_km_folder_saved_outputs);
+		}
+	}
 
 	if (is_master ()) {
 		node->set_property (X_("volume-applies-to-output"), _volume_applies_to_output);
@@ -3019,6 +3028,18 @@ Route::set_state (const XMLNode& node, int version)
 	}
 
 	node.get_property (X_("strict-io"), _strict_io);
+	_km_is_folder = false;
+	_km_folder_collapsed = false;
+	_km_folder_parent.clear ();
+	_km_folder_saved_outputs.reset ();
+	if (XMLNode const* folder = node.child ("KMFolder")) {
+		folder->get_property ("folder", _km_is_folder);
+		folder->get_property ("collapsed", _km_folder_collapsed);
+		folder->get_property ("parent", _km_folder_parent);
+		if (XMLNode const* outputs = folder->child ("OriginalAudioOutputs")) {
+			_km_folder_saved_outputs.reset (new XMLNode (*outputs));
+		}
+	}
 
 	if (is_monitor()) {
 		/* monitor bus does not get a panner, but if (re)created
@@ -7050,4 +7071,233 @@ Route::color() const
 	}
 
 	return presentation_info().color();
+}
+
+/* KM folder routing intentionally touches audio outputs only. MIDI ports,
+ * sends, plug-ins, automation and each member's controls retain their state. */
+std::shared_ptr<Route>
+Route::km_folder_parent () const
+{
+	if (_km_folder_parent.empty ()) {
+		return std::shared_ptr<Route> ();
+	}
+	std::shared_ptr<Route> parent = _session.route_by_id (PBD::ID (_km_folder_parent));
+	return parent && parent.get () != this && parent->km_is_folder () ? parent : std::shared_ptr<Route> ();
+}
+
+bool
+Route::km_folder_hidden () const
+{
+	std::shared_ptr<Route> parent = km_folder_parent ();
+	return parent && (parent->km_folder_collapsed () || parent->presentation_info ().hidden ());
+}
+
+void
+Route::km_folder_notify ()
+{
+	_session.set_dirty ();
+	std::shared_ptr<RouteList const> routes = _session.get_routes ();
+	for (auto const& route : *routes) {
+		route->gui_changed ("km-folder", this);
+	}
+}
+
+void
+Route::km_set_folder (bool yn)
+{
+	if (is_singleton () || is_track () || !_km_folder_parent.empty () || _km_is_folder == yn) {
+		return;
+	}
+	if (!yn) {
+		km_release_folder_members ();
+	}
+	_km_is_folder = yn;
+	km_folder_notify ();
+}
+
+void
+Route::km_set_folder_collapsed (bool yn)
+{
+	if (!_km_is_folder || _km_folder_collapsed == yn) {
+		return;
+	}
+	_km_folder_collapsed = yn;
+	km_folder_notify ();
+}
+
+std::shared_ptr<XMLNode>
+Route::km_capture_audio_connections () const
+{
+	std::shared_ptr<XMLNode> state (new XMLNode ("OriginalAudioOutputs"));
+	std::shared_ptr<RouteList const> routes = _session.get_routes ();
+	for (uint32_t channel = 0; channel < n_outputs ().n_audio (); ++channel) {
+		XMLNode* port = state->add_child ("Port");
+		port->set_property ("channel", channel);
+		std::vector<std::string> connections;
+		_output->audio (channel)->get_connections (connections);
+		for (auto const& name : connections) {
+			XMLNode* connection = port->add_child ("Connection");
+			connection->set_property ("name", name);
+			/* Stable destinations survive renaming an existing destination bus. */
+			std::shared_ptr<Port> destination = _session.engine ().get_port_by_name (name);
+			if (!destination) {
+				continue;
+			}
+			for (auto const& route : *routes) {
+				for (uint32_t input = 0; input < route->n_inputs ().n_audio (); ++input) {
+					if (route->input ()->audio (input) == destination) {
+						connection->set_property ("route-id", route->id ());
+						connection->set_property ("input", input);
+					}
+				}
+			}
+		}
+	}
+	return state;
+}
+
+void
+Route::km_disconnect_audio_outputs ()
+{
+	for (uint32_t channel = 0; channel < n_outputs ().n_audio (); ++channel) {
+		std::shared_ptr<Port> port = _output->audio (channel);
+		std::vector<std::string> connections;
+		port->get_connections (connections);
+		for (auto const& connection : connections) {
+			_output->disconnect (port, connection);
+		}
+	}
+}
+
+bool
+Route::km_restore_audio_connections (XMLNode const& state)
+{
+	bool success = true;
+	for (auto const& port : state.children ()) {
+		uint32_t channel;
+		if (!port->get_property ("channel", channel) || channel >= n_outputs ().n_audio ()) {
+			continue;
+		}
+		for (auto const& connection : port->children ()) {
+			std::string name;
+			if (!connection->get_property ("name", name)) {
+				continue;
+			}
+			PBD::ID route_id (0);
+			uint32_t input;
+			if (connection->get_property ("route-id", route_id) && connection->get_property ("input", input)) {
+				std::shared_ptr<Route> destination = _session.route_by_id (route_id);
+				if (destination && input < destination->n_inputs ().n_audio ()) {
+					name = destination->input ()->audio (input)->name ();
+				}
+			}
+			if (_output->connect (_output->audio (channel), name) != 0) {
+				success = false;
+			}
+		}
+	}
+	return success;
+}
+
+bool
+Route::km_set_folder_parent (std::shared_ptr<Route> parent)
+{
+	if (is_singleton () || is_auditioner () || _km_is_folder) {
+		return false;
+	}
+	if (parent) {
+		if (parent.get () == this || !parent->km_is_folder () || parent->is_singleton () ||
+		    !parent->km_folder_parent_id ().empty () || parent->n_inputs ().n_audio () < n_outputs ().n_audio ()) {
+			return false;
+		}
+		if (_km_folder_parent == parent->id ().to_s ()) {
+			return true;
+		}
+		/* Reject a new edge if the folder already reaches this member through
+		 * any route or send, rather than relying on later feedback detection. */
+		std::set<Route*> visited;
+		std::vector<std::shared_ptr<Route> > pending (1, parent);
+		std::shared_ptr<RouteList const> routes = _session.get_routes ();
+		while (!pending.empty ()) {
+			std::shared_ptr<Route> current = pending.back ();
+			pending.pop_back ();
+			if (!visited.insert (current.get ()).second) {
+				continue;
+			}
+			if (current.get () == this) {
+				return false;
+			}
+			for (auto const& next : *routes) {
+				if (next != current && current->direct_feeds_according_to_reality (next)) {
+					pending.push_back (next);
+				}
+			}
+		}
+	}
+
+	std::shared_ptr<XMLNode> current = km_capture_audio_connections ();
+	if (parent) {
+		km_disconnect_audio_outputs ();
+		bool connected = true;
+		for (uint32_t channel = 0; channel < n_outputs ().n_audio (); ++channel) {
+			if (_output->connect (_output->audio (channel), parent->input ()->audio (channel)->name ()) != 0) {
+				connected = false;
+				break;
+			}
+		}
+		/* A genuine mono output needs both sides of a stereo folder. Most
+		 * mono tracks already have two panner outputs and use the loop above. */
+		if (connected && n_outputs ().n_audio () == 1 && parent->n_inputs ().n_audio () == 2) {
+			connected = _output->connect (_output->audio (0), parent->input ()->audio (1)->name ()) == 0;
+		}
+		if (!connected) {
+			km_disconnect_audio_outputs ();
+			km_restore_audio_connections (*current);
+			return false;
+		}
+		if (_km_folder_parent.empty () || !_km_folder_saved_outputs) {
+			_km_folder_saved_outputs = current;
+		}
+		_km_folder_parent = parent->id ().to_s ();
+	} else {
+		if (_km_folder_parent.empty ()) {
+			return true;
+		}
+		km_disconnect_audio_outputs ();
+		if (_km_folder_saved_outputs && !km_restore_audio_connections (*_km_folder_saved_outputs)) {
+			/* A removed device/destination must not strand the member. Retain
+			 * membership and its saved destinations so the user can retry. */
+			km_disconnect_audio_outputs ();
+			km_restore_audio_connections (*current);
+			return false;
+		}
+		_km_folder_parent.clear ();
+		_km_folder_saved_outputs.reset ();
+	}
+	km_folder_notify ();
+	return true;
+}
+
+void
+Route::km_release_folder_members ()
+{
+	if (!_km_is_folder) {
+		return;
+	}
+	std::shared_ptr<RouteList const> routes = _session.get_routes ();
+	for (auto const& route : *routes) {
+		if (route->_km_folder_parent == id ().to_s ()) {
+			if (!route->km_set_folder_parent (std::shared_ptr<Route> ())) {
+				/* Folder deletion cannot retain a connection to a disappearing
+				 * bus. Preserve reachable original outputs and reveal the member. */
+				route->km_disconnect_audio_outputs ();
+				if (route->_km_folder_saved_outputs) {
+					route->km_restore_audio_connections (*route->_km_folder_saved_outputs);
+				}
+				route->_km_folder_parent.clear ();
+				route->_km_folder_saved_outputs.reset ();
+			}
+		}
+	}
+	km_folder_notify ();
 }

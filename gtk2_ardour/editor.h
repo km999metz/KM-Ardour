@@ -303,6 +303,7 @@ public:
 	void mixer_strip_width_changed ();
 	void hide_track_in_display (TimeAxisView* tv, bool apply_to_selection = false);
 	void show_track_in_display (TimeAxisView* tv, bool move_into_view = false);
+	void new_folder_track ();
 	void tempo_curve_selected (Temporal::TempoPoint const * ts, bool yn);
 
 	/* nudge is initiated by transport controls owned by ARDOUR_UI */
@@ -2294,6 +2295,7 @@ private:
 		GdkCursor*         drag_cursor;
 		GdkCursor*         predrag_cursor;
 		TimeAxisView*      bump_track;
+		std::weak_ptr<ARDOUR::Route> folder_target;
 		double             start;
 		double             current;
 		double             previous;

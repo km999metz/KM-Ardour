@@ -48,7 +48,7 @@ def main():
         "limitations": [
             "No hardware audio, user session, or third-party plugin was tested.",
             "GTK file dialogs restored; native AppKit file-panel checks are no longer applicable.",
-            "Core plugin-history restoration is tested with bundled plugins; native plugin editor gestures still require interactive checks.",
+            "The history driver covers bundled plugin restoration, route creation/deletion undo, media persistence, and folder membership/routing; native plugin editor gestures and folder GUI interactions still require interactive checks.",
             "This runner's macOS version does not cover every supported version.",
         ],
     }
@@ -141,7 +141,7 @@ def main():
             # dylibs; the app itself is never changed to run the test.
             env["DYLD_LIBRARY_PATH"] = str(contents / "lib")
             env["LV2_PATH"] = str(contents / "lib/LV2")
-            check("plugin-history", [history_driver, work / "PluginHistory"], 110)
+            check("plugin-history", [history_driver, work / "PluginHistory"], 180)
             env.pop("DYLD_LIBRARY_PATH", None)
             env.pop("LV2_PATH", None)
             check("codesign-after", ["/usr/bin/codesign", "--verify", "--deep", "--strict", "--verbose=2", app])

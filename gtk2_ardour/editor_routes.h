@@ -28,6 +28,11 @@ public:
 
 private:
 	void init ();
+	bool km_folder_drag_motion (Glib::RefPtr<Gdk::DragContext> const&, int, int, guint);
+	bool km_folder_drag_drop (Glib::RefPtr<Gdk::DragContext> const&, int, int, guint);
+	std::shared_ptr<ARDOUR::Route> km_folder_drop_target (int, int, Gtk::TreeModel::Path&);
+	void km_render_folder_name (Gtk::CellRenderer*, Gtk::TreeModel::iterator const&);
+	void km_folder_name_edit_started (Gtk::CellEditable*, Glib::ustring const&);
 };
 
 #endif /* _ardour_gtk_editor_routes_h_ */

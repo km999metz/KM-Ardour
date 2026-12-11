@@ -140,6 +140,18 @@ public:
 	bool active() const { return _active; }
 	void set_active (bool yn, void *);
 
+	/* Folder tracks are ordinary buses; membership adds presentation hierarchy
+	 * and routes audio through that bus without linking the member controls. */
+	bool km_is_folder () const { return _km_is_folder; }
+	bool km_folder_collapsed () const { return _km_folder_collapsed; }
+	std::string km_folder_parent_id () const { return _km_folder_parent; }
+	std::shared_ptr<Route> km_folder_parent () const;
+	bool km_folder_hidden () const;
+	void km_set_folder (bool);
+	void km_set_folder_collapsed (bool);
+	bool km_set_folder_parent (std::shared_ptr<Route>);
+	void km_release_folder_members ();
+
 	std::string ensure_track_or_route_name (std::string) const;
 
 	std::string comment() { return _comment; }
@@ -745,6 +757,15 @@ protected:
 	PBD::ScopedConnection tbr_connection;
 
 private:
+	bool _km_is_folder = false;
+	bool _km_folder_collapsed = false;
+	std::string _km_folder_parent;
+	std::shared_ptr<XMLNode> _km_folder_saved_outputs;
+	void km_folder_notify ();
+	std::shared_ptr<XMLNode> km_capture_audio_connections () const;
+	bool km_restore_audio_connections (XMLNode const&);
+	void km_disconnect_audio_outputs ();
+
 	/* no copy construction */
 	Route (Route const &);
 

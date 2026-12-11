@@ -81,10 +81,11 @@ def build(bld):
         if bld.env['build_target'] != 'mingw' and bld.env['build_target'] != 'msvc':
             bld.symlink_as(bld.env['BINDIR'] + '/' + pgmprefix + "-" + fn, bld.env['LIBDIR'] + '/utils/ardour-util.sh')
 
-    # Exercise the real plugin-history transaction with a dummy session and
-    # bundled LV2 plugins. Keep this test executable outside the application.
+    # Exercise real plugin/route history and folder routing with dummy sessions
+    # and bundled LV2 plugins. Keep this test executable outside the application.
     check = build_ardour_util(bld, 'km-plugin-history-check')
-    check.source = ['common.cc', '../tools/km/tests/plugin_history.cc']
+    check.source = ['common.cc', '../tools/km/tests/plugin_history.cc',
+                    '../tools/km/tests/route_history.cc']
     check.target = 'km-plugin-history-check'
     check.install_path = None
 

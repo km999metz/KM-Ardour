@@ -92,6 +92,7 @@
 #include "ui_config.h"
 #include "utils.h"
 #include "route_group_menu.h"
+#include <ytkmm/messagedialog.h>
 
 #include "pbd/i18n.h"
 
@@ -115,6 +116,7 @@ RouteTimeAxisView::RouteTimeAxisView (PublicEditor& ed, Session* sess, ArdourCan
 	, playlist_button (S_("RTAV|P"))
 	, automation_button (S_("RTAV|A"))
 	, fx_bypass_button ("FX")
+	, km_folder_button ("-")
 	, automation_action_menu (0)
 	, plugins_submenu_item (0)
 	, route_group_menu (0)
@@ -345,6 +347,12 @@ RouteTimeAxisView::set_route (std::shared_ptr<Route> rt)
 	route_group_menu = new RouteGroupMenu (_session, plist);
 
 	gm.get_level_meter().signal_scroll_event().connect (sigc::mem_fun (*this, &RouteTimeAxisView::controls_ebox_scroll), false);
+	km_folder_button.set_name ("route button");
+	km_folder_button.set_no_show_all ();
+	km_folder_button.signal_clicked.connect (sigc::mem_fun (*this, &RouteTimeAxisView::km_toggle_folder));
+	controls_table.attach (km_folder_button, 5, 6, 2, 3, Gtk::SHRINK, Gtk::SHRINK);
+	_route->gui_changed.connect (*this, invalidator (*this), std::bind (&RouteTimeAxisView::km_folder_gui_changed, this, _1), gui_context ());
+	km_folder_gui_changed ("km-folder");
 	update_track_header_color ();
 }
 
@@ -443,6 +451,11 @@ void
 RouteTimeAxisView::label_view ()
 {
 	string x = _route->name ();
+	if (_route->km_is_folder ()) {
+		x = string (_("Folder")) + ": " + x;
+	} else if (_route->km_folder_parent ()) {
+		x = "    " + x;
+	}
 	if (x != name_label.get_text ()) {
 		name_label.set_text (x);
 		ArdourWidgets::set_tooltip (name_label, string_compose (_("%1 (double click to edit)"), x));
@@ -697,6 +710,7 @@ RouteTimeAxisView::build_display_menu ()
 	bool active = _route->active ();
 
 	MenuList& items = display_menu->items();
+	km_build_folder_menu ();
 
 	TrackViewList const& views = _editor.get_track_views ();
 	if (_route->is_master () && !views.empty () && views.front () == this) {
@@ -2766,11 +2780,150 @@ RouteTimeAxisView::color () const
 bool
 RouteTimeAxisView::marked_for_display () const
 {
-	return !_route->presentation_info().hidden();
+	return !_route->presentation_info().hidden() && !_route->km_folder_hidden ();
 }
 
 bool
 RouteTimeAxisView::set_marked_for_display (bool yn)
 {
 	return RouteUI::mark_hidden (!yn);
+}
+
+ARDOUR::RouteList
+RouteTimeAxisView::km_selected_folder_members () const
+{
+	ARDOUR::RouteList members;
+	for (auto const& view : _editor.get_selection ().tracks) {
+		RouteTimeAxisView* route_view = dynamic_cast<RouteTimeAxisView*> (view);
+		if (route_view && !route_view->route ()->is_singleton () && !route_view->route ()->km_is_folder ()) {
+			members.push_back (route_view->route ());
+		}
+	}
+	if (members.empty () && !_route->is_singleton () && !_route->km_is_folder ()) {
+		members.push_back (_route);
+	}
+	return members;
+}
+
+void
+RouteTimeAxisView::km_create_folder ()
+{
+	if (!_session || _session->actively_recording ()) {
+		return;
+	}
+	Prompter prompt (true);
+	prompt.set_title (_("New Folder Track"));
+	prompt.set_prompt (_("Folder name:"));
+	prompt.set_initial_text (_("Folder"));
+	prompt.add_button (_("Create Folder"), Gtk::RESPONSE_ACCEPT);
+	prompt.show_all ();
+	if (prompt.run () != Gtk::RESPONSE_ACCEPT) {
+		return;
+	}
+	std::string name;
+	prompt.get_result (name);
+	prompt.hide ();
+	if (name.empty () || !verify_new_route_name (name)) {
+		return;
+	}
+
+	ARDOUR::RouteList members = km_selected_folder_members ();
+	uint32_t channels = 2;
+	PresentationInfo::order_t order = PresentationInfo::max_order;
+	for (auto const& route : members) {
+		channels = std::max (channels, route->n_outputs ().n_audio ());
+		order = std::min (order, route->presentation_info ().order ());
+	}
+	try {
+		ARDOUR::RouteList folders = _session->new_audio_route (channels, channels, std::shared_ptr<RouteGroup> (), 1, name, PresentationInfo::AudioBus, order);
+		if (folders.empty ()) {
+			return;
+		}
+		std::shared_ptr<Route> folder = folders.front ();
+		folder->km_set_folder (true);
+		std::string failed;
+		for (auto const& member : members) {
+			if (!member->km_set_folder_parent (folder)) {
+				failed += "\n" + member->name ();
+			}
+		}
+		if (!failed.empty ()) {
+			MessageDialog (string (_("These tracks could not be moved into the folder. Their routing was preserved:")) + failed, false, MESSAGE_WARNING, BUTTONS_OK).run ();
+		}
+	} catch (std::exception const& e) {
+		MessageDialog (string (_("Could not create the folder track: ")) + e.what (), false, MESSAGE_ERROR, BUTTONS_OK).run ();
+	}
+}
+
+void
+RouteTimeAxisView::km_move_selection_to_folder (std::shared_ptr<Route> folder)
+{
+	if (!_session || _session->actively_recording ()) {
+		return;
+	}
+	std::string failed;
+	for (auto const& route : km_selected_folder_members ()) {
+		if (!route->km_set_folder_parent (folder)) {
+			failed += "\n" + route->name ();
+		}
+	}
+	if (!failed.empty ()) {
+		MessageDialog (string (_("Could not change the folder for these tracks. Check that the folder has enough audio inputs and that routing would not create a feedback loop:")) + failed, false, MESSAGE_WARNING, BUTTONS_OK).run ();
+	}
+}
+
+void
+RouteTimeAxisView::km_toggle_folder ()
+{
+	_route->km_set_folder_collapsed (!_route->km_folder_collapsed ());
+}
+
+void
+RouteTimeAxisView::km_folder_gui_changed (std::string const& what)
+{
+	if (what != "km-folder") {
+		return;
+	}
+	label_view ();
+	if (_route->km_is_folder ()) {
+		km_folder_button.set_text (_route->km_folder_collapsed () ? "+" : "-");
+		ArdourWidgets::set_tooltip (km_folder_button, _route->km_folder_collapsed () ? _("Expand folder tracks") : _("Collapse folder tracks"));
+		km_folder_button.show ();
+	} else {
+		km_folder_button.hide ();
+	}
+}
+
+void
+RouteTimeAxisView::km_build_folder_menu ()
+{
+	using namespace Gtk::Menu_Helpers;
+	MenuList& items = display_menu->items ();
+	items.push_back (MenuElem (_("New Folder from Selected Tracks..."), sigc::mem_fun (*this, &RouteTimeAxisView::km_create_folder)));
+	items.back ().set_sensitive (!_session->actively_recording ());
+	if (_route->km_is_folder ()) {
+		items.push_back (MenuElem (_route->km_folder_collapsed () ? _("Expand Folder") : _("Collapse Folder"), sigc::mem_fun (*this, &RouteTimeAxisView::km_toggle_folder)));
+		items.push_back (MenuElem (_("Add Selected Tracks to This Folder"), sigc::bind (sigc::mem_fun (*this, &RouteTimeAxisView::km_move_selection_to_folder), _route)));
+		items.back ().set_sensitive (!_session->actively_recording ());
+	} else if (!_route->is_singleton ()) {
+		Menu* folders = manage (new Menu);
+		folders->set_name ("ArdourContextMenu");
+		std::shared_ptr<RouteList const> routes = _session->get_routes ();
+		for (auto const& route : *routes) {
+			if (route->km_is_folder ()) {
+				folders->items ().push_back (MenuElem (route->name (), sigc::bind (sigc::mem_fun (*this, &RouteTimeAxisView::km_move_selection_to_folder), route)));
+			}
+		}
+		if (!folders->items ().empty ()) {
+			items.push_back (MenuElem (_("Move to Folder"), *folders));
+			items.back ().set_sensitive (!_session->actively_recording ());
+		} else {
+			delete folders;
+		}
+		if (!_route->km_folder_parent_id ().empty ()) {
+			items.push_back (MenuElem (_("Remove from Folder"), sigc::bind (sigc::mem_fun (*this, &RouteTimeAxisView::km_move_selection_to_folder), std::shared_ptr<Route> ()))) ;
+			items.back ().set_sensitive (!_session->actively_recording ());
+		}
+	}
+	items.push_back (SeparatorElem ());
 }

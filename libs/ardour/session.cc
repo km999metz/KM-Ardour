@@ -109,6 +109,7 @@
 #include "ardour/region_factory.h"
 #include "ardour/revision.h"
 #include "ardour/route_group.h"
+#include "ardour/route_history.h"
 #include "ardour/rt_tasklist.h"
 #include "ardour/wrong_program.h"
 
@@ -320,6 +321,7 @@ Session::Session (AudioEngine &eng,
 	, _reconnecting_routes_in_progress (false)
 	, _route_deletion_in_progress (false)
 	, _route_reorder_in_progress (false)
+	, _route_history_replay (false)
 	, _track_number_decimals(1)
 	, _solo_change_in_progress (false)
 	, default_fade_steepness (0)
@@ -3678,6 +3680,26 @@ Session::add_routes (RouteList& new_routes, bool input_auto_connect, bool output
 
 	PresentationInfo::ChangeSuspender cs;
 	RouteAdded (new_routes); /* EMIT SIGNAL */
+
+	if (!_route_history_replay && !loading () && !deletion_in_progress ()) {
+		record_route_history (new RouteHistoryCommand (*this, new_routes, true));
+	}
+}
+
+void
+Session::record_route_history (PBD::Command* command)
+{
+	if (!command || command->empty ()) {
+		delete command;
+		return;
+	}
+	if (current_reversible_command ()) {
+		/* Import and multi-action UI commands retain one Undo transaction. */
+		add_command (command);
+	} else {
+		begin_reversible_command (command->name ());
+		commit_reversible_command (command);
+	}
 }
 
 void
@@ -3945,6 +3967,17 @@ Session::remove_routes (std::shared_ptr<RouteList> routes_to_remove)
 {
 	bool mute_changed = false;
 	bool send_selected = false;
+	std::unique_ptr<RouteHistoryCommand> route_history;
+	if (!_route_history_replay && !loading () && !deletion_in_progress ()) {
+		/* Finish pending plugin gestures while the track still exists. */
+		if (!current_reversible_command ()) { BeforeCommand (); }
+		route_history.reset (new RouteHistoryCommand (*this, *routes_to_remove, false));
+	}
+	if (!deletion_in_progress ()) {
+		for (auto const& route : *routes_to_remove) {
+			if (route->km_is_folder ()) { route->km_release_folder_members (); }
+		}
+	}
 
 	{ // RCU Writer scope
 		PBD::Unwinder<bool> uw_flag (_route_deletion_in_progress, true);
@@ -4092,6 +4125,10 @@ Session::remove_routes (std::shared_ptr<RouteList> routes_to_remove)
 	PresentationInfo::Change (pc);
 
 	update_route_record_state ();
+	if (route_history) {
+		route_history->finish_removal ();
+		record_route_history (route_history.release ());
+	}
 }
 
 void

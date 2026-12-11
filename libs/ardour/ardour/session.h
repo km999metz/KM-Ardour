@@ -2021,10 +2021,13 @@ private:
 	SerializedRCUManager<RouteList>  routes;
 
 	void add_routes_inner (RouteList&, bool input_auto_connect, bool output_auto_connect, PresentationInfo::order_t);
+	friend class RouteHistoryCommand;
+	void record_route_history (PBD::Command*);
 	bool _adding_routes_in_progress;
 	bool _reconnecting_routes_in_progress;
 	bool _route_deletion_in_progress;
 	bool _route_reorder_in_progress;
+	bool _route_history_replay;
 
 	void load_and_connect_instruments (RouteList&,
 			bool strict_io,

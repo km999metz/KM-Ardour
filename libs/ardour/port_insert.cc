@@ -79,8 +79,19 @@ PortInsert::PortInsert (Session& s, std::shared_ptr<Pannable> pannable, std::sha
 
 PortInsert::~PortInsert ()
 {
-	_session.unmark_insert_id (_bitslot);
+	if (!_km_history_retired) {
+		_session.unmark_insert_id (_bitslot);
+	}
 	delete _mtdm;
+}
+
+void
+PortInsert::km_retire_for_history ()
+{
+	if (!_km_history_retired) {
+		_session.unmark_insert_id (_bitslot);
+		_km_history_retired = true;
+	}
 }
 
 void

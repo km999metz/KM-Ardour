@@ -201,6 +201,7 @@ libardour_sources = [
         'route.cc',
         'route_group.cc',
         'route_group_member.cc',
+        'route_history.cc',
         'rb_effect.cc',
         'rt_task.cc',
         'rt_tasklist.cc',

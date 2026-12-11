@@ -65,8 +65,9 @@ bool manual (std::shared_ptr<PluginInsert> const& pi)
 
 struct Edit {
 	Edit (std::shared_ptr<Route> const& r, PBD::ID const& p)
-		: route (r), processor_id (p), full_state (false), open (true), needs_snapshot (false) {}
-	std::weak_ptr<Route> route;
+		: session (r->session ()), route_id (r->id ()), processor_id (p), full_state (false), open (true), needs_snapshot (false) {}
+	Session& session;
+	PBD::ID route_id;
 	PBD::ID processor_id;
 	std::map<Evoral::Parameter, std::pair<double, double> > parameters;
 	Snapshot before;
@@ -77,8 +78,8 @@ struct Edit {
 
 	std::shared_ptr<PluginInsert> target () const
 	{
-		auto r = route.lock ();
-		if (!r || r->session ().route_by_id (r->id ()) != r) { return {}; }
+		auto r = session.route_by_id (route_id);
+		if (!r) { return {}; }
 		return std::dynamic_pointer_cast<PluginInsert> (r->processor_by_id (processor_id));
 	}
 

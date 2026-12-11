@@ -4,6 +4,46 @@ This is a custom build based on the upstream Ardour **9.10** tag
 (`820eaaa7f53daab5c4e48831018dc4bbd6ff625c`). It uses Ardour's normal
 session format and keeps the upstream license and credits.
 
+## Folder tracks and track creation/deletion Undo
+
+Use **Track > New Folder Track...** (also in Session) for an empty stereo
+folder, or right-click a track header and choose **New Folder from Selected
+Tracks...**. The latter creates a bus wide enough for the selected tracks.
+Drag track headers onto a folder header, or use **Move to Folder**. Folder
+headers have a **+/−** collapse control and their members appear directly
+below them, indented. **Remove from Folder** restores each member's previous
+audio output connections. The editor sidebar also accepts drops onto the center
+of a folder row; it remains a flat route-management list.
+
+A folder is a normal audio bus: its fader, mute, solo and effects act on the
+combined audio while each member retains its own controls and plugins. Pure
+MIDI tracks can be folder members without changing their MIDI output routing.
+Membership, original audio destinations and collapse state are saved in the
+session. Deleting a folder releases its members and restores their original
+audio destinations. Unavailable external ports cannot be recreated. Nested
+folders and routing that would create feedback are rejected. A track with
+more audio outputs than an existing folder's inputs is left unchanged; a new
+folder made from the selection uses the required width.
+
+Normal track and bus creation/deletion now enters the existing **Edit > Undo**
+history (Cmd+Z on Mac), with Redo supported. Creating multiple tracks in one
+operation is one history entry. Deletion snapshots route/plugin state and
+connections, retains the original playlist objects and media, and restores the
+original route and processor IDs. Folder restoration includes membership and
+incoming sends. Existing plugin-history commands resolve restored routes by
+their stable IDs. Session loading, history replay and teardown do not create
+new creation/deletion entries. Master/monitor/special buses and VCAs are outside
+this history. These new commands are available while the session remains open;
+they are not restored as reusable commands after closing/reopening it.
+
+The existing native integration driver now exercises audio/MIDI/bus creation,
+repeated delete/restore, real audio and MIDI content, gain/plugin state, sends,
+folder routing, previous timeline edits and save/reopen. These checks must run
+on the native runner before a runtime pass is claimed. UI dragging, physical
+trackpad behavior, and third-party plugin editor/state behavior remain separate
+interactive checks. The pinned production compiler, SDK, dependency recipe,
+configuration and packaging are unchanged.
+
 ## Track header colors
 
 Audio and MIDI track headers now follow their track color, using a darker

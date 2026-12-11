@@ -225,6 +225,12 @@ protected:
 	virtual void build_automation_action_menu (bool);
 	virtual void append_extra_display_menu_items () {}
 	void         build_display_menu ();
+	void km_build_folder_menu ();
+	void km_create_folder ();
+	void km_move_selection_to_folder (std::shared_ptr<ARDOUR::Route>);
+	void km_toggle_folder ();
+	void km_folder_gui_changed (std::string const&);
+	ARDOUR::RouteList km_selected_folder_members () const;
 
 	void set_align_choice (Gtk::RadioMenuItem*, ARDOUR::AlignChoice, bool apply_to_selection = false);
 
@@ -254,6 +260,7 @@ protected:
 	ArdourWidgets::ArdourButton playlist_button;
 	ArdourWidgets::ArdourButton automation_button;
 	ArdourWidgets::ArdourButton fx_bypass_button;
+	ArdourWidgets::ArdourButton km_folder_button;
 	void toggle_fx_bypass ();
 	void update_fx_bypass ();
 	ArdourWidgets::ArdourButton number_label;
