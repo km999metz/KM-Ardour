@@ -9,6 +9,7 @@
 
 #include "pbd/error.h"
 #include "pbd/failed_constructor.h"
+#include "pbd/types_convert.h"
 #include "pbd/unwind.h"
 #include "pbd/xml++.h"
 #include "ardour/audioengine.h"
@@ -356,7 +357,7 @@ RouteHistoryCommand::restore ()
 		PBD::ID id;
 		if (item.xml->get_property ("id", id) && source->processor_by_id (id)) { continue; }
 		Delivery::Role role = Delivery::Aux;
-		item.xml->get_property ("role", role);
+		Delivery::role_from_xml (*item.xml, role);
 		try {
 			if (!target->internal_return ()) { target->add_internal_return (); }
 			auto send = std::make_shared<InternalSend> (s.session, source->pannable (), source->mute_master (), source, std::shared_ptr<Route> (), role, true);
@@ -397,7 +398,8 @@ RouteHistoryCommand::restore ()
 			if (auto route = s.session.route_by_id (order.first)) { route->set_presentation_order (order.second); }
 		}
 	}
-	s.session._playlists->update_tracking ();
+	/* Track::use_playlist emits InUse through its disk I/O processors;
+	 * SessionPlaylists already tracks those changes during normal editing. */
 	s.session.graph_reordered (false);
 	s.session.update_route_solo_state ();
 	s.session.set_dirty ();
