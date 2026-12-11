@@ -160,6 +160,11 @@ Editor::show_editor_mixer (bool yn)
 		}
 	}
 
+	/* The header cue follows the strip actually shown here, independently of
+	 * keyboard focus and multi-track selection. Include the frozen Master. */
+	controls_layout.queue_draw ();
+	_pinned_master_controls.queue_draw ();
+
 #ifdef __APPLE__
 	/* XXX gtk problem here */
 	ensure_all_elements_drawn();
@@ -190,6 +195,10 @@ Editor::create_editor_mixer ()
 	current_mixer_strip = new MixerStrip (*ARDOUR_UI::instance()->the_mixer(), _session, false);
 	current_mixer_strip->Hiding.connect (sigc::mem_fun(*this, &Editor::current_mixer_strip_hidden));
 	current_mixer_strip->WidthChanged.connect (sigc::mem_fun (*this, &Editor::mixer_strip_width_changed));
+	current_mixer_strip->signal_map ().connect (sigc::mem_fun (controls_layout, &Gtk::Widget::queue_draw));
+	current_mixer_strip->signal_unmap ().connect (sigc::mem_fun (controls_layout, &Gtk::Widget::queue_draw));
+	current_mixer_strip->signal_map ().connect (sigc::mem_fun (_pinned_master_controls, &Gtk::Widget::queue_draw));
+	current_mixer_strip->signal_unmap ().connect (sigc::mem_fun (_pinned_master_controls, &Gtk::Widget::queue_draw));
 
 #ifdef __APPLE__
 	current_mixer_strip->WidthChanged.connect (sigc::mem_fun(*this, &Editor::ensure_all_elements_drawn));
@@ -245,6 +254,8 @@ Editor::set_selected_mixer_strip (TimeAxisView& view)
 	if (route) {
 		current_mixer_strip->set_route (route);
 		current_mixer_strip->set_width_enum (editor_mixer_strip_width, (void*) this);
+		controls_layout.queue_draw ();
+		_pinned_master_controls.queue_draw ();
 	}
 }
 

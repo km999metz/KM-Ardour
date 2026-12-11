@@ -21,6 +21,7 @@
 
 #pragma once
 
+#include <ytkmm/alignment.h>
 #include <ytkmm/window.h>
 #include <ytkmm/box.h>
 #include <ytkmm/eventbox.h>
@@ -223,6 +224,21 @@ public:
 		_internal_vbox.set_spacing (s);
 	}
 
+	/** Reserve a clickable insertion area before the first child.  Keep the
+	 *  padding outside the child VBox so it never counts as a list item or
+	 *  changes the indices used for insertion and drag reordering.
+	 */
+	void set_top_padding (unsigned int height)
+	{
+		if (_top_padding.get_parent () != this) {
+			Gtk::EventBox::remove ();
+			_top_padding.add (_internal_vbox);
+			add (_top_padding);
+			_top_padding.show ();
+		}
+		_top_padding.set_padding (height, 0, 0, 0);
+	}
+
 	void remove_placeholder ()
 	{
 		if (_placeholder) {
@@ -299,10 +315,14 @@ private:
 
 		/* index of current child */
 		int i = 0;
-		/* top of current child */
-		double top = 0;
 		/* bottom of current child */
 		double bottom = bottom_of_child_ignoring_placeholder (*j);
+		/* With top padding, use the first child's actual top (also ignoring
+		 * a placeholder).  Otherwise part of a tall gap could be mistaken for
+		 * the bottom half of that child, or for a plugin-state-copy target.
+		 */
+		double top = _top_padding.get_parent ()
+			? bottom - (*j)->widget ().get_allocation ().get_height () : 0;
 
 		while (y >= bottom && j != _children.end()) {
 
@@ -328,7 +348,7 @@ private:
 		++j;
 		*after = j != _children.end() ? *j : 0;
 
-		return i + ((y - top) / (bottom - top));
+		return i + (y <= top ? 0. : ((y - top) / (bottom - top)));
 	}
 
 	void drag_begin (Glib::RefPtr<Gdk::DragContext> const & context, T* child)
@@ -673,6 +693,7 @@ private:
 		return *i;
 	}
 
+	Gtk::Alignment _top_padding;
 	Gtk::VBox _internal_vbox;
 	std::list<Gtk::TargetEntry> _targets;
 	Gdk::DragAction _actions;

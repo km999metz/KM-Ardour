@@ -4,6 +4,38 @@ This is a custom build based on the upstream Ardour **9.10** tag
 (`820eaaa7f53daab5c4e48831018dc4bbd6ff625c`). It uses Ardour's normal
 session format and keeps the upstream license and credits.
 
+## Editor mixer track indicator and plugin insertion space
+
+The left editor mixer shows a white-outlined **EDITING** banner with its current
+track or bus name immediately above the processor list. The corresponding
+track header has a continuous white outline. The indicator follows the route
+actually bound to that processor list, independently of keyboard focus and
+multi-track selection. Renaming the route updates the banner; long names use
+an ellipsis and a full-name tooltip. The regular mixer strips do not show the
+additional banner.
+
+The header outline uses the existing frame border around the controls and
+meters, with no extra layout padding or input overlay. The adjacent MIDI
+pitch-range control remains outside that frame. Switching tracks, hiding the
+left strip, removing its route and closing the session update or clear the
+indicator. A hidden or collapsed child track is not represented by marking
+its folder as the plugin target.
+
+Processor lists now reserve 20 logical pixels (scaled with the UI, minimum 12)
+above their first displayed processor. Right-clicking, double-clicking or
+dropping a plugin in this area targets insertion before that processor: before
+**Fader** on a fresh track, or at the start of an existing chain. The padding
+does not create a processor row or change list/reordering indices. Blank-area
+double-clicks refresh their insertion position from the click location.
+
+Manual acceptance on macOS: switch and multi-select tracks, rename the current
+track, open a plugin window, hide/show the left mixer, and remove its current
+route. Check the outline with the Master frozen and after vertical scrolling.
+On a new track, use the enlarged gap with the plugin selector, Favorites, Last
+Plugin and drag/drop; confirm each inserts before Fader. Repeat with an existing
+chain and check later insertion/reordering positions. Source/geometry checks
+and successful compilation do not establish native GUI interaction results.
+
 ## MIDI piano-roll Undo and pinch zoom
 
 Undo/Redo now follows the focused piano-roll editing context from the note

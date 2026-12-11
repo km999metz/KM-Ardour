@@ -2288,6 +2288,7 @@ ProcessorBox::ProcessorBox (ARDOUR::Session* sess, std::function<PluginSelector*
 	processor_display.set_data ("processorbox", this);
 	processor_display.set_size_request (48, -1);
 	processor_display.set_spacing (0);
+	processor_display.set_top_padding (std::max (12, static_cast<int> (rintf (20.f * UIConfiguration::instance ().get_ui_scale ()))));
 
 	processor_display.signal_enter_notify_event().connect (sigc::mem_fun(*this, &ProcessorBox::enter_notify), false);
 	processor_display.signal_leave_notify_event().connect (sigc::mem_fun(*this, &ProcessorBox::leave_notify), false);
@@ -3037,6 +3038,18 @@ ProcessorBox::processor_button_press_event (GdkEventButton *ev, ProcessorEntry* 
 	std::shared_ptr<Processor> processor;
 	if (child) {
 		processor = child->processor ();
+	}
+	Glib::RefPtr<Gdk::Window> const display_window = processor_display.get_window ();
+	if (!processor && display_window && ev->window == display_window->gobj ()
+		&& (ev->button == 1 || Keyboard::is_context_menu_event (ev))) {
+		/* Blank space above the first row is a real insertion target.  In
+		 * particular, double-clicking it must not reuse a previous menu's
+		 * placement, which may have been after the fader on another track.
+		 * Restrict this to our window: events propagated from child controls
+		 * use their own coordinates and keep their existing handling.
+		 */
+		double const position = processor_display.get_child_at_position (ev->y).second;
+		_placement = position < 0 ? -1 : static_cast<int> (position + 0.5);
 	}
 
 	int ret = false;

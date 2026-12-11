@@ -33,6 +33,7 @@
 #include <ytkmm/adjustment.h>
 #include <ytkmm/button.h>
 #include <ytkmm/box.h>
+#include <ytkmm/drawingarea.h>
 #include <ytkmm/eventbox.h>
 #include <ytkmm/frame.h>
 #include <ytkmm/label.h>
@@ -112,6 +113,8 @@ public:
 	void set_embedded (bool);
 
 	void set_route (std::shared_ptr<ARDOUR::Route>);
+	void set_session (ARDOUR::Session*) override;
+	std::shared_ptr<ARDOUR::Route> km_editor_target_route () const;
 	void set_button_names ();
 	void show_send (std::shared_ptr<ARDOUR::Send>);
 	void revert_to_default_display ();
@@ -190,6 +193,11 @@ private:
 
 	Gtk::Frame          global_frame;
 	Gtk::VBox           global_vpacker;
+	Gtk::DrawingArea    km_editing_banner;
+	bool                km_editing_target_valid;
+	void km_update_editing_banner ();
+	bool km_editing_banner_expose (GdkEventExpose*);
+	void km_editing_route_dropped (std::weak_ptr<ARDOUR::Route>);
 
 	ProcessorBox processor_box;
 	GainMeter    gpm;

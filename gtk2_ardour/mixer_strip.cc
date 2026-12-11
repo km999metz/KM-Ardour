@@ -185,6 +185,7 @@ MixerStrip::MixerStrip (Mixer_UI& mx, Session* sess, std::shared_ptr<Route> rt, 
 void
 MixerStrip::init ()
 {
+	km_editing_target_valid = false;
 	_entered_mixer_strip= 0;
 	group_menu = 0;
 	route_ops_menu = 0;
@@ -311,6 +312,11 @@ MixerStrip::init ()
 	global_vpacker.set_border_width (1);
 	global_vpacker.set_spacing (2);
 
+	/* Only the editor's embedded strip displays this persistent target name.
+	 * A drawing area keeps long names from widening a narrow mixer strip. */
+	km_editing_banner.set_no_show_all ();
+	km_editing_banner.signal_expose_event ().connect (sigc::mem_fun (*this, &MixerStrip::km_editing_banner_expose), false);
+
 	width_button.set_name ("mixer strip button");
 	hide_button.set_name ("mixer strip button");
 
@@ -337,6 +343,7 @@ MixerStrip::init ()
 	global_vpacker.pack_start (input_button_box, Gtk::PACK_SHRINK);
 	global_vpacker.pack_start (invert_button_box, Gtk::PACK_SHRINK);
 	global_vpacker.pack_start (_tmaster_widget, Gtk::PACK_SHRINK);
+	global_vpacker.pack_start (km_editing_banner, Gtk::PACK_SHRINK);
 	global_vpacker.pack_start (processor_box, true, true);
 	global_vpacker.pack_start (panners, Gtk::PACK_SHRINK);
 	global_vpacker.pack_start (rec_mon_table, Gtk::PACK_SHRINK);
@@ -510,6 +517,8 @@ MixerStrip::update_trim_control ()
 void
 MixerStrip::set_route (std::shared_ptr<Route> rt)
 {
+	km_editing_target_valid = false;
+	km_editing_banner.hide ();
 	//the rec/monitor stuff only shows up for tracks.
 	//the show_sends only shows up for buses.
 	//remove them all here, and we may add them back later
@@ -540,6 +549,11 @@ MixerStrip::set_route (std::shared_ptr<Route> rt)
 	   GUI object state.
 	*/
 	processor_box.set_route (rt);
+	km_editing_target_valid = true;
+	if (_embedded) {
+		rt->DropReferences.connect (route_connections, invalidator (*this),
+			std::bind (&MixerStrip::km_editing_route_dropped, this, std::weak_ptr<Route> (rt)), gui_context ());
+	}
 
 	revert_to_default_display ();
 
@@ -816,6 +830,7 @@ void
 MixerStrip::dpi_reset ()
 {
 	set_width_enum (_width, _width_owner);
+	km_update_editing_banner ();
 	_scrollbar_spacer_height = 0;
 	update_spacer ();
 }
@@ -1320,6 +1335,8 @@ MixerStrip::route_property_changed (const PropertyChange& what_changed)
 void
 MixerStrip::name_changed ()
 {
+	km_update_editing_banner ();
+
 	switch (_width) {
 		case Wide:
 			name_button.set_text (_route->name());
@@ -1433,6 +1450,107 @@ void
 MixerStrip::set_embedded (bool yn)
 {
 	_embedded = yn;
+	km_update_editing_banner ();
+}
+
+void
+MixerStrip::set_session (Session* session)
+{
+	RouteUI::set_session (session);
+	if (!session) {
+		km_editing_target_valid = false;
+	}
+	km_update_editing_banner ();
+}
+
+std::shared_ptr<Route>
+MixerStrip::km_editor_target_route () const
+{
+	if (_embedded && km_editing_target_valid && _session && !_session->deletion_in_progress () && get_mapped () && get_parent ()) {
+		return _route;
+	}
+	return std::shared_ptr<Route> ();
+}
+
+void
+MixerStrip::km_editing_route_dropped (std::weak_ptr<Route> route)
+{
+	/* An old route's queued deletion must not hide a newly selected route. */
+	if (route.lock () == _route) {
+		km_editing_target_valid = false;
+		km_editing_banner.hide ();
+	}
+}
+
+void
+MixerStrip::km_update_editing_banner ()
+{
+	if (!_embedded || !km_editing_target_valid || !_route || !_session || _session->deletion_in_progress ()) {
+		km_editing_banner.hide ();
+		return;
+	}
+
+	Glib::RefPtr<Pango::Layout> title = km_editing_banner.create_pango_layout (_("EDITING"));
+	title->set_font_description (UIConfiguration::instance ().get_SmallBoldFont ());
+	Glib::RefPtr<Pango::Layout> name = km_editing_banner.create_pango_layout (_route->name ());
+	Pango::FontDescription font (UIConfiguration::instance ().get_NormalFont ());
+	font.set_weight (Pango::WEIGHT_BOLD);
+	name->set_font_description (font);
+	title->set_single_paragraph_mode (true);
+	name->set_single_paragraph_mode (true);
+	int width, title_height, name_height;
+	title->get_pixel_size (width, title_height);
+	name->get_pixel_size (width, name_height);
+	km_editing_banner.set_size_request (1, title_height + name_height + 3 * PX_SCALE (4));
+	set_tooltip (km_editing_banner, Gtkmm2ext::markup_escape_text (_route->name ()));
+	km_editing_banner.show ();
+	km_editing_banner.queue_draw ();
+}
+
+bool
+MixerStrip::km_editing_banner_expose (GdkEventExpose* ev)
+{
+	if (!_embedded || !km_editing_target_valid || !_route || !_session || _session->deletion_in_progress () || !km_editing_banner.get_window ()) {
+		return false;
+	}
+
+	Cairo::RefPtr<Cairo::Context> cr = km_editing_banner.get_window ()->create_cairo_context ();
+	cr->rectangle (ev->area.x, ev->area.y, ev->area.width, ev->area.height);
+	cr->clip ();
+	cr->set_source_rgb (0.08, 0.08, 0.08);
+	cr->paint ();
+	int const width = km_editing_banner.get_width ();
+	int const height = km_editing_banner.get_height ();
+	if (width <= 3 || height <= 3) {
+		return true;
+	}
+	cr->set_source_rgb (1, 1, 1);
+	cr->set_line_width (3);
+	rounded_rectangle (cr, 1.5, 1.5, width - 3, height - 3, 4);
+	cr->stroke ();
+
+	int const padding = PX_SCALE (5);
+	int const text_width = std::max (1, width - 2 * padding);
+	Glib::RefPtr<Pango::Layout> title = km_editing_banner.create_pango_layout (_("EDITING"));
+	title->set_font_description (UIConfiguration::instance ().get_SmallBoldFont ());
+	title->set_single_paragraph_mode (true);
+	title->set_width (text_width * PANGO_SCALE);
+	title->set_ellipsize (Pango::ELLIPSIZE_END);
+	int text_height, ignored_width;
+	title->get_pixel_size (ignored_width, text_height);
+	cr->move_to (padding, PX_SCALE (4));
+	title->show_in_cairo_context (cr);
+
+	Glib::RefPtr<Pango::Layout> name = km_editing_banner.create_pango_layout (_route->name ());
+	Pango::FontDescription font (UIConfiguration::instance ().get_NormalFont ());
+	font.set_weight (Pango::WEIGHT_BOLD);
+	name->set_font_description (font);
+	name->set_single_paragraph_mode (true);
+	name->set_width (text_width * PANGO_SCALE);
+	name->set_ellipsize (Pango::ELLIPSIZE_END);
+	cr->move_to (padding, text_height + PX_SCALE (6));
+	name->show_in_cairo_context (cr);
+	return true;
 }
 
 void

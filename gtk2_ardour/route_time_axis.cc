@@ -81,6 +81,7 @@
 #include "gui_thread.h"
 #include "item_counts.h"
 #include "keyboard.h"
+#include "mixer_strip.h"
 #include "paste_context.h"
 #include "patch_change_widget.h"
 #include "point_selection.h"
@@ -140,6 +141,36 @@ RouteTimeAxisView::RouteTimeAxisView (PublicEditor& ed, Session* sess, ArdourCan
     );
 
 	parameter_changed ("editor-stereo-only-meters");
+
+	/* Paint inside the existing frame margin: no new input surface or change
+	 * to track heights, meter allocation, scrolling, or frozen-Master layout.
+	 * The ancillary MIDI pitch scroller sits outside this main header frame. */
+	controls_ebox.signal_expose_event ().connect ([this] (GdkEventExpose* ev) {
+		if (!_route || !_session || _session->deletion_in_progress () || in_destructor) {
+			return false;
+		}
+		MixerStrip* strip = _editor.get_current_mixer_strip ();
+		if (!strip || strip->km_editor_target_route () != _route || !controls_ebox.get_window ()) {
+			return false;
+		}
+		int x, y;
+		if (!time_axis_frame.translate_coordinates (controls_ebox, 0, 0, x, y)) {
+			return false;
+		}
+		int const width = time_axis_frame.get_width ();
+		int const height = time_axis_frame.get_height ();
+		if (width <= 2 || height <= 2) {
+			return false;
+		}
+		Cairo::RefPtr<Cairo::Context> cr = controls_ebox.get_window ()->create_cairo_context ();
+		cr->rectangle (ev->area.x, ev->area.y, ev->area.width, ev->area.height);
+		cr->clip ();
+		cr->set_source_rgb (1, 1, 1);
+		cr->set_line_width (2);
+		cr->rectangle (x + 1, y + 1, width - 2, height - 2);
+		cr->stroke ();
+		return false;
+	}, true);
 }
 
 void
