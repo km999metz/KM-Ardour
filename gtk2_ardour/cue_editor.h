@@ -80,6 +80,12 @@ class CueEditor : public EditingContext, public PBD::HistoryOwner
 	void history_changed ();
 	PBD::ScopedConnection history_connection;
 
+	/* MIDI/cue edits have their own history. Keep keyboard and menu Undo
+	 * in that context when a toolbar, inspector or floating window has focus. */
+	static CueEditor* keyboard_context (Gtk::Window* = nullptr);
+	void bind_window_keys (Gtk::Window&);
+	bool handle_history_key (GdkEventKey*, Gtk::Window&);
+
 	void add_command (PBD::Command * cmd) { HistoryOwner::add_command (cmd); }
 	void add_commands (std::vector<PBD::Command *> cmds) { HistoryOwner::add_commands (cmds); }
 	void begin_reversible_command (std::string cmd_name) { HistoryOwner::begin_reversible_command (cmd_name); }
@@ -169,6 +175,16 @@ class CueEditor : public EditingContext, public PBD::HistoryOwner
 
 	void load_bindings ();
 	void register_actions ();
+	void watch_history_focus ();
+	void unwatch_history_focus ();
+	void history_focus_changed (Gtk::Widget*);
+	bool history_window_focus (GdkEventFocus*);
+	Gtk::Window* _key_binding_window = nullptr;
+	sigc::connection _history_map_connection;
+	sigc::connection _history_unmap_connection;
+	sigc::connection _history_focus_connection;
+	sigc::connection _history_focus_in_connection;
+	sigc::connection _history_focus_out_connection;
 
 	Gtk::Window* transient_parent () { return dynamic_cast<Gtk::Window*> (contents().get_toplevel ()); }
 

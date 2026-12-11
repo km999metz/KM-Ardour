@@ -2,7 +2,7 @@ name: KM Ardour official dependency stack
 
 on:
   push:
-    branches: [km/macos-official-stack, km/follow-drums-tempo-map]
+    branches: [km/macos-official-stack, km/follow-drums-tempo-map, km/recovery-macos26]
     paths:
       - .github/workflows/km-macos-official-stack.yml
       - tools/km/**
@@ -23,7 +23,8 @@ concurrency:
 jobs:
   compile:
     if: github.repository == 'km999metz/KM-Ardour'
-    runs-on: macos-15-intel
+    # Temporary host recovery is confined to its explicit branch.
+    runs-on: ${{ github.ref == 'refs/heads/km/recovery-macos26' && 'macos-26-intel' || 'macos-15-intel' }}
     timeout-minutes: 360
     outputs:
       package-version: ${{ steps.package-version.outputs.version }}
@@ -33,7 +34,8 @@ jobs:
       KM_OFFICIAL_STACK: '1'
       KM_STACK_PREFIX: /tmp/km-official-stack/gtk/inst
       KM_STACK_REVISION: 3cbf14d1c2c556f327534141c848ff63460df91f
-      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      # Bootstrap only; prepare-apple-clt.py selects the pinned CLT13.2/SDK12.1.
+      DEVELOPER_DIR: ${{ github.ref == 'refs/heads/km/recovery-macos26' && '/Applications/Xcode.app/Contents/Developer' || '/Applications/Xcode_16.4.app/Contents/Developer' }}
       MACOSX_DEPLOYMENT_TARGET: '11.0'
     steps:
       - name: Check out the source and version tags

@@ -37,6 +37,7 @@
 #endif
 
 #include "ardour_ui.h"
+#include "cue_editor.h"
 #include "debug.h"
 #include "keyboard.h"
 #include "public_editor.h"
@@ -129,6 +130,11 @@ ARDOUR_UI::key_press_focus_accelerator_handler (Gtk::Window& window, GdkEventKey
 {
 	GtkWindow* win = window.gobj();
 	GtkWidget* focus = gtk_window_get_focus (win);
+	if (!loading_session ()) {
+		if (auto context = CueEditor::keyboard_context (&window)) {
+			if (context->handle_history_key (ev, window)) { return true; }
+		}
+	}
 	bool special_handling_of_unmodified_accelerators = false;
 	const guint mask = (Keyboard::RelevantModifierKeyMask & ~(Gdk::SHIFT_MASK|Gdk::LOCK_MASK));
 	bool cutcopypaste = false;

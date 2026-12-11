@@ -39,6 +39,7 @@ PianorollWindow::PianorollWindow (std::string const & name, Session& s)
 	, region_editor (nullptr)
 {
 	pianoroll->set_session (&s);
+	pianoroll->bind_window_keys (*this);
 	set_default_size (1270, 700);
 
 	hpacker.pack_start (pianoroll->contents(), true, true);

@@ -156,6 +156,11 @@ Pianoroll::Pianoroll (std::string const & name, bool with_transport, bool expand
 
 Pianoroll::~Pianoroll ()
 {
+#ifdef __APPLE__
+	_pinch_map_connection.disconnect ();
+	_pinch_unmap_connection.disconnect ();
+	disconnect_canvas_magnify ();
+#endif
 	for (auto & [region,view] : region_view_map) {
 		delete view;
 	}
@@ -515,6 +520,10 @@ Pianoroll::build_canvas ()
 	_canvas.MouseMotion.connect ([this](ArdourCanvas::Duple const & pos) { motion_track (pos); });
 	_canvas.set_background_color (UIConfiguration::instance().color ("arrange base"));
 	_canvas.signal_event().connect (sigc::mem_fun (*this, &Pianoroll::canvas_pre_event), false);
+#ifdef __APPLE__
+	_pinch_map_connection = _canvas.signal_map().connect (sigc::mem_fun (*this, &Pianoroll::connect_canvas_magnify));
+	_pinch_unmap_connection = _canvas.signal_unmap().connect (sigc::mem_fun (*this, &Pianoroll::disconnect_canvas_magnify));
+#endif
 
 	_canvas.PreRender.connect (sigc::mem_fun(*this, &EditingContext::pre_render));
 
@@ -1867,6 +1876,9 @@ void
 Pianoroll::set_region (std::shared_ptr<ARDOUR::Region> region)
 {
 	/* no local tempo map scope, since it depends on the the region */
+#ifdef __APPLE__
+	_pinch_active = false;
+#endif
 
 	CueEditor::set_region (region);
 
@@ -2790,6 +2802,9 @@ Pianoroll::set_session (ARDOUR::Session* s)
 void
 Pianoroll::session_going_away ()
 {
+#ifdef __APPLE__
+	_pinch_active = false;
+#endif
 	_update_connection.disconnect ();
 	selection_connection.disconnect ();
 

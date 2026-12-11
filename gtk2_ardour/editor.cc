@@ -3132,7 +3132,11 @@ Editor::history_changed ()
 		return;
 	}
 
-	update_undo_redo_actions (_session->undo_redo());
+	if (auto context = CueEditor::keyboard_context ()) {
+		update_undo_redo_actions (context->history ().undo_redo ());
+	} else {
+		update_undo_redo_actions (_session->undo_redo());
+	}
 }
 
 void

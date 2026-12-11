@@ -40,6 +40,26 @@ fallbacks for new deliveries. Keep manifest/cache compatibility checks and
 build provenance intact. If a task requires a build configuration change,
 make that change explicit and document its reason and validation.
 
+## Isolated host recovery branch
+
+On **2026-12-11**, GitHub failed to acquire a `macos-15-intel` hosted runner,
+cancelling a job before checkout or compilation with runner-acquisition and
+internal-server errors. A second attempt failed the same way. The explicit
+`km/recovery-macos26` branch may therefore select `macos-26-intel` and the
+image's `/Applications/Xcode.app/Contents/Developer` bootstrap alias. All other
+branches retain the normal `macos-15-intel` host and Xcode 16.4 bootstrap path.
+The separate native ARM check retains its `macos-15` runner.
+
+This is an **unvalidated host recovery path**, not a validated replacement
+baseline. Keep the exact isolated CLT 13.2, Apple clang 13.0.0, SDK 12.1,
+deployment target, dependency recipe, flags and packaging checks above.
+Before building dependencies, the existing probes must verify the selected
+compiler/SDK, compile and link x86_64 and ARM64, and execute the x86_64 probe.
+Host-scoped dependency/object caches start cold on the changed host; retain
+their full identity checks. Verified source/toolchain downloads may be reused.
+Record actual probe, build and package results before describing this host as
+validated, and record native ARM runtime results separately.
+
 ## Validation and documentation
 
 Read `tools/km/README.md` for build entry points and known limits. Retain the

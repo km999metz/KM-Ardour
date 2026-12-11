@@ -59,6 +59,8 @@
 #include "widgets/popup.h"
 #include "widgets/prompter.h"
 
+#include "cue_editor.h"
+
 #include "ardour/audioengine.h"
 #include "ardour/audio_track.h"
 #include "ardour/audioregion.h"
@@ -228,6 +230,10 @@ Editor::commit_reversible_command ()
 void
 Editor::do_undo (uint32_t n)
 {
+	if (auto context = CueEditor::keyboard_context ()) {
+		context->undo (n);
+		return;
+	}
 	if (_session && _session->actively_recording()) {
 		/* no undo allowed while recording. Session will check also,
 		   but we don't even want to get to that.
@@ -249,6 +255,10 @@ Editor::do_undo (uint32_t n)
 void
 Editor::do_redo (uint32_t n)
 {
+	if (auto context = CueEditor::keyboard_context ()) {
+		context->redo (n);
+		return;
+	}
 	if (_session && _session->actively_recording()) {
 		/* no redo allowed while recording. Session will check also,
 		   but we don't even want to get to that.

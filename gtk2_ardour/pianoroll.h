@@ -277,6 +277,19 @@ class Pianoroll : public CueEditor, public SlipDraggable
 	PianorollMidiView* _active_view;
 
 	void build_canvas ();
+#ifdef __APPLE__
+	void connect_canvas_magnify ();
+	void disconnect_canvas_magnify ();
+	static gboolean canvas_magnify (GdkWindow*, gpointer, gpointer);
+	Glib::RefPtr<Gdk::Window> _pinch_window;
+	sigc::connection _pinch_map_connection;
+	sigc::connection _pinch_unmap_connection;
+	bool _pinch_active = false;
+	double _pinch_samples_per_pixel = 0;
+	double _pinch_maximum_samples_per_pixel = 1;
+	double _pinch_anchor_x = 0;
+	double _pinch_anchor_sample = 0;
+#endif
 	void canvas_allocate (Gtk::Allocation);
 	void build_lower_toolbar ();
 	void build_cc_menu (ArdourWidgets::MetaButton*);

@@ -17,6 +17,8 @@
  */
 
 #include "ytkmm/scrollbar.h"
+#include "ytk/gtkentry.h"
+#include "ytk/gtktextview.h"
 
 #include "widgets/ardour_icon.h"
 #include "widgets/tooltips.h"
@@ -30,6 +32,7 @@
 #include "canvas/canvas.h"
 
 #include "gtkmm2ext/bindings.h"
+#include "gtkmm2ext/keyboard.h"
 #include "gtkmm2ext/utils.h"
 
 #include "ardour_ui.h"
@@ -45,6 +48,8 @@
 using namespace ARDOUR;
 using namespace ArdourWidgets;
 using namespace Temporal;
+
+static char const* cue_history_context_key = "km-cue-history-context";
 
 CueEditor::CueEditor (std::string const & name, bool with_transport)
 	: EditingContext (name)
@@ -72,11 +77,122 @@ CueEditor::CueEditor (std::string const & name, bool with_transport)
 	horizontal_adjustment.signal_value_changed().connect (sigc::mem_fun (*this, &CueEditor::scrolled));
 
 	_history.Changed.connect (history_connection, invalidator (*this), std::bind (&CueEditor::history_changed, this), gui_context());
+	_contents.set_can_focus ();
+	_contents.set_data (cue_history_context_key, this);
+	_history_map_connection = _contents.signal_map ().connect (sigc::mem_fun (*this, &CueEditor::watch_history_focus));
+	_history_unmap_connection = _contents.signal_unmap ().connect (sigc::mem_fun (*this, &CueEditor::unwatch_history_focus));
 }
 
 CueEditor::~CueEditor ()
 {
+	_history_map_connection.disconnect ();
+	_history_unmap_connection.disconnect ();
+	_history_focus_connection.disconnect ();
+	_history_focus_in_connection.disconnect ();
+	_history_focus_out_connection.disconnect ();
+	_contents.set_data (cue_history_context_key, nullptr);
+	_contents.set_data (Gtkmm2ext::ARDOUR_BINDING_KEY, nullptr);
+	if (_key_binding_window) {
+		_key_binding_window->set_data (cue_history_context_key, nullptr);
+		_key_binding_window->set_data (Gtkmm2ext::ARDOUR_BINDING_KEY, nullptr);
+	}
 	delete own_bindings;
+}
+
+CueEditor*
+CueEditor::keyboard_context (Gtk::Window* window)
+{
+	GtkWindow* win = window ? window->gobj () : nullptr;
+	if (!win) {
+		GList* windows = gtk_window_list_toplevels ();
+		for (GList* w = windows; w; w = w->next) {
+			if (gtk_window_is_active (GTK_WINDOW (w->data))) { win = GTK_WINDOW (w->data); break; }
+		}
+		g_list_free (windows);
+	}
+	if (!win) { return nullptr; }
+	GtkWidget* widget = gtk_window_get_focus (win);
+	while (widget) {
+		auto context = static_cast<CueEditor*> (g_object_get_data (G_OBJECT (widget), cue_history_context_key));
+		if (context && context->_session && context->_contents.get_mapped ()) { return context; }
+		widget = gtk_widget_get_parent (widget);
+	}
+	/* A separate piano-roll window also owns the context with no focused
+	 * child; an embedded roll never installs its context on the main window. */
+	auto context = static_cast<CueEditor*> (g_object_get_data (G_OBJECT (win), cue_history_context_key));
+	return context && context->_session && context->_contents.get_mapped () ? context : nullptr;
+}
+
+void
+CueEditor::bind_window_keys (Gtk::Window& window)
+{
+	_key_binding_window = &window;
+	window.set_data (cue_history_context_key, this);
+	set_widget_bindings (window, bindings, Gtkmm2ext::ARDOUR_BINDING_KEY);
+}
+
+bool
+CueEditor::handle_history_key (GdkEventKey* event, Gtk::Window& window)
+{
+	Gtkmm2ext::KeyboardKey key (event->state, gdk_keyval_to_lower (event->keyval));
+	std::string const prefix = editor_name () + "Editing/";
+	for (auto binding : bindings) {
+		std::string action;
+		if (!binding || !binding->is_bound (key, Gtkmm2ext::Bindings::Press, &action)) { continue; }
+		bool const undo_key = action == prefix + "undo";
+		bool const redo_key = action == prefix + "redo" || action == prefix + "alternate-redo" || action == prefix + "alternate-alternate-redo";
+		if (!undo_key && !redo_key) { continue; }
+		GtkWidget* focus = gtk_window_get_focus (window.gobj ());
+		if ((focus && (GTK_IS_ENTRY (focus) || GTK_IS_TEXT_VIEW (focus))) || Gtkmm2ext::Keyboard::some_magic_widget_has_focus ()) {
+			/* Modified accelerators normally run before GtkEntry. Give text
+			 * editing its own Undo, and never fall through to note/session Undo. */
+			if (window.get_realized ()) { gtk_window_propagate_key_event (window.gobj (), event); }
+		} else if (undo_key) {
+			undo ();
+		} else {
+			redo ();
+		}
+		/* Consume an empty local history too: a second Cmd+Z must not delete
+		 * an unrelated track through the outer editor's history. */
+		return true;
+	}
+	return false;
+}
+
+void
+CueEditor::watch_history_focus ()
+{
+	_history_focus_connection.disconnect ();
+	_history_focus_in_connection.disconnect ();
+	_history_focus_out_connection.disconnect ();
+	if (auto window = dynamic_cast<Gtk::Window*> (_contents.get_toplevel ())) {
+		_history_focus_connection = window->signal_set_focus ().connect (sigc::mem_fun (*this, &CueEditor::history_focus_changed));
+		_history_focus_in_connection = window->signal_focus_in_event ().connect (sigc::mem_fun (*this, &CueEditor::history_window_focus), true);
+		_history_focus_out_connection = window->signal_focus_out_event ().connect (sigc::mem_fun (*this, &CueEditor::history_window_focus), true);
+	}
+	history_focus_changed (nullptr);
+}
+
+void
+CueEditor::unwatch_history_focus ()
+{
+	_history_focus_connection.disconnect ();
+	_history_focus_in_connection.disconnect ();
+	_history_focus_out_connection.disconnect ();
+	history_focus_changed (nullptr);
+}
+
+void
+CueEditor::history_focus_changed (Gtk::Widget*)
+{
+	PublicEditor::instance ().history_changed ();
+}
+
+bool
+CueEditor::history_window_focus (GdkEventFocus*)
+{
+	history_focus_changed (nullptr);
+	return false;
 }
 
 bool
@@ -344,6 +460,7 @@ void
 CueEditor::do_undo (uint32_t n)
 {
 	EC_LOCAL_TEMPO_SCOPE;
+	if (!_session || _session->actively_recording ()) { return; }
 
 	if (_drags->active ()) {
 		_drags->abort ();
@@ -356,6 +473,7 @@ void
 CueEditor::do_redo (uint32_t n)
 {
 	EC_LOCAL_TEMPO_SCOPE;
+	if (!_session || _session->actively_recording ()) { return; }
 
 	if (_drags->active ()) {
 		_drags->abort ();
@@ -370,6 +488,7 @@ CueEditor::history_changed ()
 	EC_LOCAL_TEMPO_SCOPE;
 
 	update_undo_redo_actions (_history);
+	PublicEditor::instance ().history_changed ();
 }
 
 Temporal::timepos_t
@@ -1678,6 +1797,7 @@ CueEditor::load_bindings ()
 		b->associate ();
 	}
 	set_widget_bindings (*get_canvas(), bindings, Gtkmm2ext::ARDOUR_BINDING_KEY);
+	set_widget_bindings (_contents, bindings, Gtkmm2ext::ARDOUR_BINDING_KEY);
 }
 
 void

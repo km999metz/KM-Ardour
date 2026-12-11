@@ -4,6 +4,30 @@ This is a custom build based on the upstream Ardour **9.10** tag
 (`820eaaa7f53daab5c4e48831018dc4bbd6ff625c`). It uses Ardour's normal
 session format and keeps the upstream license and credits.
 
+## MIDI piano-roll Undo and pinch zoom
+
+Undo/Redo now follows the focused piano-roll editing context from the note
+grid, toolbar/inspector and separate piano-roll window. The main Edit menu
+uses that local history while it has focus, including its labels and enabled
+state. Existing customized Undo/Redo shortcuts are respected. An empty local
+history consumes the shortcut instead of undoing an unrelated timeline or
+track action. Text fields receive their own keyboard handling first. MIDI
+commands and region/history lifecycle are unchanged.
+
+Native Mac pinch now also zooms the piano-roll time axis, anchored at the
+pointer over its note/controller grid. It uses the region's local tempo map,
+accounts for the fixed keyboard/label gutter and follows the existing trackpad
+pinch preference. Timeline and embedded piano-roll callbacks can share a
+window; separate windows register independently. Hiding or closing a roll
+removes only its callback.
+
+Manual acceptance remains required on macOS: add, move, resize and delete MIDI
+notes; Undo/Redo with the grid, toolbar and inspector focused; use the Edit
+menu; verify text fields and empty local history; repeat in embedded and
+separate windows. Pinch in note/controller areas after horizontal scrolling,
+hide/reopen the roll, and verify timeline pinch still works after closing it.
+Source review does not establish physical trackpad or GUI runtime behavior.
+
 ## Folder tracks and track creation/deletion Undo
 
 Use **Track > New Folder Track...** (also in Session) for an empty stereo
@@ -235,6 +259,37 @@ recipe, configure flags and packaging workflow described below when making
 further source or interface changes. [Project instructions](../../AGENTS.md)
 record this requirement for subsequent work.
 
+### Temporary hosted-runner recovery (2026-12-11)
+
+GitHub cancelled a `macos-15-intel` build before checkout or compilation after
+failing to acquire a hosted runner, with runner-acquisition and internal-server
+error annotations. A second attempt failed the same way before compilation.
+To provide a narrowly scoped recovery path, the workflow accepts the explicit
+`km/recovery-macos26` branch. Only that exact branch selects `macos-26-intel`
+and uses `/Applications/Xcode.app/Contents/Developer` for bootstrap. The normal
+branches keep `macos-15-intel` and their Xcode 16.4 bootstrap path. The separate
+native ARM package check continues to use `macos-15`.
+
+GitHub's [available-image table](https://github.com/actions/runner-images/blob/main/README.md)
+lists `macos-26-intel` as an x64 label. Its
+[macOS 26 image manifest](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-Readme.md)
+lists `/Applications/Xcode.app` as the default Xcode alias. This bootstrap
+selection does not select the production compiler: `prepare-apple-clt.py`
+still extracts and verifies the same pinned CLT 13.2 packages, replaces
+`DEVELOPER_DIR` and `SDKROOT`, and requires the exact Apple clang
+13.0.0 (`clang-1300.0.29.30`) and macOS SDK 12.1. Its existing C++17 probes
+compile/link x86_64 and ARM64 and execute the x86_64 probe before the dependency
+build starts. No compiler, SDK, dependency recipe, deployment target,
+production flags, cache checks or packaging checks are relaxed by this path.
+
+**The recovery host has not been validated.** Actual toolchain probes,
+dependency compilation, app compilation and bundle verification must be
+recorded before claiming success. Native ARM launch/session results remain a
+separate check. Because the full Mac host identity is part of both cache keys,
+dependency stages and object files start cold on macOS 26; verified CLT/source
+download caches can still be reused. Runner allocation and successful use of
+the old compiler on the new host are not guaranteed by this workflow change.
+
 ## Official dependency rebuild
 
 The first Apple Silicon build launched on the user's M2 Mac, and the user
@@ -269,7 +324,9 @@ whose actual payload contains the same **Apple clang13.0.0 build1300.0.29.30**
 and **SDK12.1**. The workflow verifies package signatures and hashes, extracts
 these tools into an isolated directory and requires successful native and ARM
 C++17 compile/link probes. It does not run an installer. The build host remains
-Intel macOS15; the published reference host is Intel BigSur. Compiler parity
+Intel macOS15 on normal branches; the explicit recovery branch above is a
+separate, unvalidated host exception. The published reference host is Intel
+BigSur. Compiler parity
 and host parity are recorded separately rather than claiming identical hosts.
 Ardour is configured with the published optimized ARM flags and weak JACK
 linkage; KM branding, the isolated stack path and disabled phone-home setting
