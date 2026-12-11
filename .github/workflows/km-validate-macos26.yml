@@ -1,0 +1,121 @@
+# Prepared 2026-12-11; inactive until deliberately added on km/validate-macos26.
+# Validate only 9.10.84 from source run 48871331867, attempt 1. Do not derive the
+# tested revision/version from this workflow's later validation-only commit.
+name: KM Ardour 9.10.84 native ARM validation
+
+on:
+  push:
+    branches: [km/validate-macos26]
+    paths: [.github/workflows/km-validate-macos26.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: km-native-9.10.84-macos26-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  native-check:
+    if: github.repository == 'km999metz/KM-Ardour' && github.ref == 'refs/heads/km/validate-macos26'
+    runs-on: macos-26 # Standard ARM64 pool, not the Intel or larger-runner labels.
+    timeout-minutes: 10
+    env:
+      KM_SOURCE_RUN_ID: '48871331867'
+      KM_COMPILE_JOB_ID: '150288313320'
+      KM_SOURCE_REVISION: cc037b7ffab919c23ae6b3784af84bb6ba439229
+      KM_PACKAGE_VERSION: '9.10.84'
+    steps:
+      - name: Check out the exact 9.10.84 validation sources
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: cc037b7ffab919c23ae6b3784af84bb6ba439229
+          persist-credentials: false
+
+      - name: Verify source run, successful compile and matching artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json, os, platform, subprocess, urllib.request
+          from pathlib import Path
+          logs = Path('km-native-check-logs')
+          logs.mkdir(exist_ok=True)
+          expected_sha = os.environ['KM_SOURCE_REVISION']
+          run_id = int(os.environ['KM_SOURCE_RUN_ID'])
+          job_id = int(os.environ['KM_COMPILE_JOB_ID'])
+          version = os.environ['KM_PACKAGE_VERSION']
+          if platform.system() != 'Darwin' or platform.machine() != 'arm64' or platform.mac_ver()[0].split('.')[0] != '26':
+              raise SystemExit('Expected a native macOS 26 ARM64 runner')
+          if subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip() != expected_sha:
+              raise SystemExit('Validation checkout does not match 9.10.84 source')
+          base = os.environ['GITHUB_API_URL'] + '/repos/km999metz/KM-Ardour/actions/runs/' + str(run_id)
+          def get(suffix=''):
+              request = urllib.request.Request(base + suffix, headers={
+                  'Authorization': 'Bearer ' + os.environ['GH_TOKEN'],
+                  'Accept': 'application/vnd.github+json',
+                  'X-GitHub-Api-Version': '2022-11-28',
+              })
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  return json.load(response)
+          run = get()
+          if (run['id'] != run_id or run['head_sha'] != expected_sha or run['run_attempt'] != 1
+                  or run['head_branch'] != 'km/recovery-macos26'
+                  or run['path'] != '.github/workflows/km-macos-official-stack.yml'):
+              raise SystemExit('Unexpected source run identity or attempt')
+          jobs = get('/jobs?filter=all&per_page=100')['jobs']
+          job = next((j for j in jobs if j['id'] == job_id), None)
+          if (not job or job['name'] != 'compile' or job['head_sha'] != expected_sha
+                  or job['run_id'] != run_id or job['run_attempt'] != 1
+                  or job['status'] != 'completed' or job['conclusion'] != 'success'):
+              raise SystemExit('The exact source compile job has not succeeded')
+          artifacts = get('/artifacts?per_page=100')['artifacts']
+          selected = []
+          for name in ('KM-Ardour-' + version + '-macOS-arm64', 'km-native-test-drivers'):
+              matches = [a for a in artifacts if a['name'] == name and not a['expired']]
+              if len(matches) != 1:
+                  raise SystemExit('Expected one available artifact: ' + name)
+              selected.append({key: matches[0].get(key) for key in ('id', 'name', 'size_in_bytes', 'digest', 'created_at', 'expires_at')})
+          provenance = {'source_run_id': run_id, 'compile_job_id': job_id,
+                        'source_revision': expected_sha, 'version': version,
+                        'source_run_url': run['html_url'], 'artifacts': selected,
+                        'host': {'architecture': platform.machine(), 'macos': platform.mac_ver()[0]}}
+          (logs / 'validation-source.json').write_text(json.dumps(provenance, indent=2) + '\n')
+          print(json.dumps(provenance, indent=2))
+          PY
+
+      - name: Download the exact 9.10.84 finished app
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: KM-Ardour-${{ env.KM_PACKAGE_VERSION }}-macOS-arm64
+          path: native-package
+          repository: km999metz/KM-Ardour
+          run-id: ${{ env.KM_SOURCE_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Download the matching driver from the same source run
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: km-native-test-drivers
+          path: native-test-drivers
+          repository: km999metz/KM-Ardour
+          run-id: ${{ env.KM_SOURCE_RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Run the unchanged native package and history checks
+        run: |
+          python3 tools/km/tests/native_package_check.py \
+            --package-dir native-package --revision "$KM_SOURCE_REVISION" \
+            --version "$KM_PACKAGE_VERSION" \
+            --plugin-history-driver native-test-drivers/km-plugin-history-check \
+            --logs km-native-check-logs
+
+      - name: Upload native check results and source provenance
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: km-native-arm64-checks-macos26-9.10.84
+          path: km-native-check-logs
+          retention-days: 7
+          if-no-files-found: warn
