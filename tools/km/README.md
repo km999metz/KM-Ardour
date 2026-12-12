@@ -22,33 +22,24 @@ corrected native suite must pass before its later lifecycle checks are claimed
 as verified. Interactive UI, hardware audio and third-party plugins remain
 separate checks.
 
-## Pan controls in track headers
+## Track header pan controls removed (9.10.88)
 
-Audio routes with a supported stereo output panner now show their existing
-panner directly beneath the header gain slider. Mono-to-stereo and stereo
-balance use the native left/right control; stereo-width panning retains its
-position and L/R width handles. The control is bound to that route, so it can
-be adjusted without first selecting the track or using the left mixer. It
-shares the existing pan values and automation, with no panner-type or width
-change when the header is created. At full stereo width the native position
-range remains constrained; the width handles are available in the same row.
+The pan controls added beneath the track-header gain sliders in 9.10.86 are
+removed at the user's request. This restores the earlier header layout and
+minimum-height behavior, including the original MIDI pitch-range layout.
+Previously saved or manually resized track heights are retained.
 
-Normal headers reserve room for the additional row, while Small headers hide
-it along with gain. The minimum is applied to the actual lane height, including
-TotalHeight resizing, and stepping down from Normal still reaches Small. MIDI
-keyboard visibility follows the final lane height. Wheel/trackpad scrolling
-over the panner is forwarded to track scrolling. Automation Play and bypass
-disable manual panning; gesture cleanup ends only touches begun by that header.
-Pure MIDI, mono-output and unsupported surround/custom panners keep their
-existing mixer controls without showing a misleading left/right header row.
+Panning remains available in the editor mixer and mixer strips. Existing pan
+values, stereo width, routing and automation are unchanged. The active-track
+outline, EDITING banner, enlarged pre-Fader insertion space, MIDI piano-roll
+changes, folder tracks and track creation/deletion Undo remain in place.
 
-Interactive acceptance on macOS: adjust mono, stereo-balance and stereo-width
-tracks from their headers while another track is selected; confirm the mixer
-and automation follow. Check Touch/Play, bypass, double-click/reset, instrument
-insertion/removal and output changes. Resize Normal/Small, use vertical zoom
-and TotalHeight with automation lanes, scroll over the panner, and repeat with
-the Master frozen. Source review and package checks do not establish these
-interactive results.
+The native test-fixture correction from 9.10.87 is retained. That version's
+exact recovery package passed all eight native ARM checks on macOS 15.8.3,
+including the complete history driver and signatures before/after execution
+(workflow run 48917285577). The 9.10.88 build and native results must be recorded
+separately; interactive UI, hardware audio and third-party plugins are not
+covered by those automated checks.
 
 ## Editor mixer track indicator and plugin insertion space
 

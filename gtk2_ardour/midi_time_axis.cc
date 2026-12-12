@@ -668,14 +668,6 @@ MidiTimeAxisView::set_height (uint32_t h, TrackHeightMode m, bool from_idle)
 	 * piano roll.
 	 */
 	RouteTimeAxisView::set_height (h, m, from_idle);
-
-	/* The route may reserve extra header space for its pan control, or divide
-	 * TotalHeight between lanes. Match the keyboard to that final height. */
-	bool const was_visible = _piano_roll_header && _piano_roll_header->get_visible ();
-	update_scroomer_visbility (current_height (), layer_display ());
-	if (!no_redraw && _piano_roll_header && _piano_roll_header->get_visible () != was_visible) {
-		request_redraw ();
-	}
 }
 
 void
