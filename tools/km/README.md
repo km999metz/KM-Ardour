@@ -4,6 +4,24 @@ This is a custom build based on the upstream Ardour **9.10** tag
 (`820eaaa7f53daab5c4e48831018dc4bbd6ff625c`). It uses Ardour's normal
 session format and keeps the upstream license and credits.
 
+## Native history fixture correction
+
+Native ARM checks of 9.10.85 and 9.10.86 passed archive identity, signatures,
+application version launch and creation of an empty 48 kHz session. The history
+driver passed its core plugin checks, then timed out while preparing MIDI data
+for the lifecycle tests. The fixture called `MidiModel::sync_to_source()` while
+the source still owned that model, causing a model read-to-write self-lock.
+
+The fixture now uses the application's existing `MidiSource::session_saved()`
+path, which temporarily detaches the model during persistence. It checks that
+the model is retained, no longer edited and still contains the expected note.
+No production MIDI, folder, route-undo or UI code is changed by this correction.
+Native history timeouts now capture a thread sample before stopping the test;
+the existing 180-second limit and failure behavior remain in place. The complete
+corrected native suite must pass before its later lifecycle checks are claimed
+as verified. Interactive UI, hardware audio and third-party plugins remain
+separate checks.
+
 ## Pan controls in track headers
 
 Audio routes with a supported stereo output panner now show their existing

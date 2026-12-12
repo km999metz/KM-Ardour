@@ -139,10 +139,11 @@ void seed_midi (Session& session, Fixture& f)
 	command->add (std::make_shared<Evoral::Note<Beats>> (2, Beats (1, 0), Beats (1, 0), 67, 93));
 	model->apply_diff_command_only (command.get ());
 	model->set_duration (Beats (4, 0));
-	{
-		Source::WriterLock lock (source->mutex ());
-		require (model->sync_to_source (lock), "write MIDI note to its source");
-	}
+	/* Use the normal save path: it detaches the model while flushing it, so
+	 * sync_to_source does not re-enter that model's write lock under its read lock. */
+	source->session_saved ();
+	require (source->model () == model && !model->edited () && model->n_notes () == 1,
+	         "write MIDI fixture through the normal save path");
 	PBD::PropertyList properties;
 	properties.add (Properties::name, std::string ("Lifecycle MIDI region"));
 	properties.add (Properties::start, timepos_t (Beats (0, 0)));

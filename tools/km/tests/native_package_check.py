@@ -66,14 +66,13 @@ def main():
             try:
                 process.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
-                if name == "native-file-panels":
-                    # A main-thread AppKit call can prevent the driver's own
-                    # timer from firing. Capture that thread before stopping
-                    # this test process; do not synthesize an acceptance result.
+                if name in ("native-file-panels", "plugin-history"):
+                    # Capture all threads before stopping a timed-out driver.
+                    # Keep the original timeout and failed result unchanged.
                     try:
                         sampled = subprocess.run(
                             ["/usr/bin/sample", str(process.pid), "2", "-file",
-                             str(logs / "native-file-panels.sample.txt")],
+                             str(logs / (name + ".sample.txt"))],
                             env=env, stdin=subprocess.DEVNULL, stdout=output,
                             stderr=subprocess.STDOUT, timeout=10, check=False)
                         entry["sample_exit_code"] = sampled.returncode
