@@ -28,6 +28,7 @@
 
 #include <cstdlib>
 #include <cassert>
+#include <cmath>
 
 #include <algorithm>
 #include <string>
@@ -54,6 +55,7 @@
 #include "ardour/pan_controllable.h"
 #include "ardour/pannable.h"
 #include "ardour/panner.h"
+#include "ardour/panner_shell.h"
 #include "ardour/plugin_insert.h"
 #include "ardour/processor.h"
 #include "ardour/profile.h"
@@ -82,6 +84,7 @@
 #include "item_counts.h"
 #include "keyboard.h"
 #include "mixer_strip.h"
+#include "mono_panner.h"
 #include "paste_context.h"
 #include "patch_change_widget.h"
 #include "point_selection.h"
@@ -90,6 +93,7 @@
 #include "selection.h"
 #include "scale_dialog.h"
 #include "streamview.h"
+#include "stereo_panner.h"
 #include "ui_config.h"
 #include "utils.h"
 #include "route_group_menu.h"
@@ -124,6 +128,7 @@ RouteTimeAxisView::RouteTimeAxisView (PublicEditor& ed, Session* sess, ArdourCan
 	, overlaid_menu_item (0)
 	, stacked_menu_item (0)
 	, gm (sess, true, 75, 14)
+	, km_header_panner (nullptr)
 	, _ignore_set_layer_display (false)
 	, pan_automation_item(NULL)
 {
@@ -135,6 +140,7 @@ RouteTimeAxisView::RouteTimeAxisView (PublicEditor& ed, Session* sess, ArdourCan
 
 	sess->config.ParameterChanged.connect (*this, invalidator (*this), std::bind (&RouteTimeAxisView::parameter_changed, this, _1), gui_context());
 	UIConfiguration::instance().ParameterChanged.connect (sigc::mem_fun (*this, &RouteTimeAxisView::parameter_changed));
+	UIConfiguration::instance().DPIReset.connect (sigc::mem_fun (*this, &RouteTimeAxisView::km_header_pan_dpi_reset));
 
 	Controllable::ControlTouched.connect (
 			ctrl_touched_connection, invalidator (*this), std::bind (&RouteTimeAxisView::show_touched_automation, this, _1), gui_context ()
@@ -184,6 +190,7 @@ RouteTimeAxisView::route_property_changed (const PBD::PropertyChange& what_chang
 void
 RouteTimeAxisView::set_route (std::shared_ptr<Route> rt)
 {
+	km_clear_header_pan ();
 	RouteUI::set_route (rt);
 	StripableTimeAxisView::set_stripable (rt);
 
@@ -385,10 +392,12 @@ RouteTimeAxisView::set_route (std::shared_ptr<Route> rt)
 	_route->gui_changed.connect (*this, invalidator (*this), std::bind (&RouteTimeAxisView::km_folder_gui_changed, this, _1), gui_context ());
 	km_folder_gui_changed ("km-folder");
 	update_track_header_color ();
+	km_setup_header_pan ();
 }
 
 RouteTimeAxisView::~RouteTimeAxisView ()
 {
+	km_clear_header_pan ();
 	cleanup_gui_properties ();
 
 	for (list<ProcessorAutomationInfo*>::iterator i = processor_automation.begin(); i != processor_automation.end(); ++i) {
@@ -1135,19 +1144,184 @@ RouteTimeAxisView::show_selection (TimeSelection& ts)
 	TimeAxisView::show_selection (ts);
 }
 
+uint32_t
+RouteTimeAxisView::km_header_pan_min_height () const
+{
+	float const scale = std::max (1.f, UIConfiguration::instance().get_ui_scale ());
+	return preset_height (HeightNormal) + 5 * ceilf (7.f * scale) + 2;
+}
+
+void
+RouteTimeAxisView::km_stop_header_pan_touches ()
+{
+	/* End only controls whose gestures were started by this header. */
+	auto touches = km_header_pan_touches;
+	km_header_pan_touches.clear ();
+	for (auto const& control : touches) {
+		control->stop_touch (timepos_t (control->session().transport_sample ()));
+	}
+}
+
+void
+RouteTimeAxisView::km_header_pan_touch (std::weak_ptr<AutomationControl> weak, bool start)
+{
+	std::shared_ptr<AutomationControl> control = weak.lock ();
+	if (!control) {
+		return;
+	}
+	if (start) {
+		if (_session && !_session->deletion_in_progress () && km_header_pan_touches.insert (control).second) {
+			control->start_touch (timepos_t (control->session().transport_sample ()));
+		}
+	} else if (km_header_pan_touches.erase (control)) {
+		control->stop_touch (timepos_t (control->session().transport_sample ()));
+	}
+}
+
+void
+RouteTimeAxisView::km_clear_header_pan ()
+{
+	km_header_pan_connections.drop_connections ();
+	km_stop_header_pan_touches ();
+	if (km_header_panner) {
+		controls_table.remove (*km_header_panner);
+		delete km_header_panner;
+		km_header_panner = nullptr;
+	}
+}
+
+void
+RouteTimeAxisView::km_header_pan_state_changed ()
+{
+	if (!km_header_panner || !_route || !_session) {
+		return;
+	}
+	std::shared_ptr<PannerShell> shell = _route->panner_shell ();
+	bool const sensitive = !_session->deletion_in_progress () && shell && !shell->bypassed () &&
+		!(km_header_panner->panner()->pannable()->automation_state () & Play);
+	if (!sensitive) {
+		km_stop_header_pan_touches ();
+	}
+	/* PannerInterface's setter updates its drawing and editor, while GTK's
+	 * setter prevents input during automation playback or panner bypass. */
+	km_header_panner->set_sensitive (sensitive);
+	km_header_panner->Gtk::Widget::set_sensitive (sensitive);
+}
+
+void
+RouteTimeAxisView::km_header_pan_dpi_reset ()
+{
+	if (!km_header_panner) {
+		return;
+	}
+	float const scale = std::max (1.f, UIConfiguration::instance().get_ui_scale ());
+	/* Native stereo panning needs a distinct lower row for its width handles. */
+	km_header_panner->set_size_request (-1, 5 * ceilf (7.f * scale));
+	set_height (height);
+}
+
+void
+RouteTimeAxisView::km_setup_header_pan ()
+{
+	km_clear_header_pan ();
+	if (!_route || !_session || _session->deletion_in_progress ()) {
+		return;
+	}
+	std::shared_ptr<PannerShell> shell = _route->panner_shell ();
+	if (!shell) {
+		return;
+	}
+	/* Keep these connections even when there is no audio panner yet (for
+	 * example a MIDI track before an instrument is inserted). */
+	shell->Changed.connect (km_header_pan_connections, invalidator (*this), std::bind (&RouteTimeAxisView::km_setup_header_pan, this), gui_context ());
+	shell->PannableChanged.connect (km_header_pan_connections, invalidator (*this), std::bind (&RouteTimeAxisView::km_setup_header_pan, this), gui_context ());
+	std::shared_ptr<Panner> panner = shell->panner ();
+	if (!panner) {
+		return;
+	}
+	std::shared_ptr<Pannable> pannable = panner->pannable ();
+	std::weak_ptr<AutomationControl> position = pannable->pan_azimuth_control;
+	std::string const uri = shell->panner_gui_uri ();
+	if (uri == "http://ardour.org/plugin/panner_2in2out#ui") {
+		StereoPanner* stereo = new StereoPanner (shell);
+		std::weak_ptr<AutomationControl> width = pannable->pan_width_control;
+		stereo->StartPositionGesture.connect (sigc::bind (sigc::mem_fun (*this, &RouteTimeAxisView::km_header_pan_touch), position, true));
+		stereo->StopPositionGesture.connect (sigc::bind (sigc::mem_fun (*this, &RouteTimeAxisView::km_header_pan_touch), position, false));
+		stereo->StartWidthGesture.connect (sigc::bind (sigc::mem_fun (*this, &RouteTimeAxisView::km_header_pan_touch), width, true));
+		stereo->StopWidthGesture.connect (sigc::bind (sigc::mem_fun (*this, &RouteTimeAxisView::km_header_pan_touch), width, false));
+		km_header_panner = stereo;
+	} else if (uri == "http://ardour.org/plugin/panner_1in2out#ui" || uri == "http://ardour.org/plugin/panner_balance#ui") {
+		MonoPanner* mono = new MonoPanner (shell);
+		mono->StartGesture.connect (sigc::bind (sigc::mem_fun (*this, &RouteTimeAxisView::km_header_pan_touch), position, true));
+		mono->StopGesture.connect (sigc::bind (sigc::mem_fun (*this, &RouteTimeAxisView::km_header_pan_touch), position, false));
+		km_header_panner = mono;
+	} else {
+		/* Surround/custom panners retain their full editor in the mixer. */
+		return;
+	}
+	km_header_panner->set_no_show_all ();
+	uint32_t const left = ARDOUR::Profile->get_mixbus () ? 3 : 0;
+	controls_table.attach (*km_header_panner, left, left + 2, 3, 4, Gtk::FILL|Gtk::EXPAND, Gtk::SHRINK, 1, 0);
+	/* Consume after forwarding, before the native panner's scroll handler:
+	 * two-finger track scrolling must not change pan or stereo width. */
+	km_header_panner->signal_scroll_event ().connect ([this] (GdkEventScroll* ev) {
+		controls_ebox_scroll (ev);
+		return true;
+	}, false);
+	/* Native double-click/reset paths do not always emit the same Stop signal
+	 * as the preceding press. event-after runs even when the event was handled. */
+	km_header_panner->signal_event_after ().connect ([this] (GdkEvent* ev) {
+		if (ev->type == GDK_BUTTON_RELEASE && ev->button.button == 1) {
+			km_stop_header_pan_touches ();
+		}
+	});
+	km_header_panner->signal_unmap ().connect (sigc::mem_fun (*this, &RouteTimeAxisView::km_stop_header_pan_touches));
+	pannable->automation_state_changed.connect (km_header_pan_connections, invalidator (*this), std::bind (&RouteTimeAxisView::km_header_pan_state_changed, this), gui_context ());
+	km_header_pan_state_changed ();
+	km_header_pan_dpi_reset ();
+}
+
+void
+RouteTimeAxisView::step_height (bool coarser)
+{
+	/* The global Normal preset does not include this route's panner row.
+	 * Allow stepping from our expanded Normal height back to Small. */
+	if (coarser && km_header_panner && height > preset_height (HeightSmall) && height <= km_header_pan_min_height ()) {
+		set_height_enum (HeightSmall);
+		return;
+	}
+	TimeAxisView::step_height (coarser);
+}
+
 void
 RouteTimeAxisView::set_height (uint32_t h, TrackHeightMode m, bool from_idle)
 {
-	int gmlen = h - 9;
-	bool height_changed = (height == 0) || (h != height);
+	/* TotalHeight is divided between this view and its visible automation
+	 * lanes by TimeAxisView. Clamp that per-view height, then pass the total
+	 * back, so the canvas and the GTK header always have the same height. */
+	uint32_t views = 1;
+	if (m == TotalHeight) {
+		for (auto const& child : children) {
+			if (!child->hidden ()) {
+				++views;
+			}
+		}
+	}
+	uint32_t own_height = h / views;
+	if (km_header_panner && own_height >= preset_height (HeightNormal)) {
+		own_height = std::max (own_height, km_header_pan_min_height ());
+		h = own_height * views;
+	}
+	uint32_t const previous_height = height;
+	TimeAxisView::set_height (h, m, from_idle);
+	bool const height_changed = (previous_height == 0) || (height != previous_height);
+	int const gmlen = height - 9;
 
 	int meter_width = 3;
 	if (_route && _route->shared_peak_meter()->input_streams().n_total() == 1) {
 		meter_width = 6;
 	}
 	gm.get_level_meter().setup_meters (gmlen, meter_width);
-
-	TimeAxisView::set_height (h, m, from_idle);
 
 	if (_view) {
 		_view->set_height ((double) current_height());
@@ -1158,6 +1332,9 @@ RouteTimeAxisView::set_height (uint32_t h, TrackHeightMode m, bool from_idle)
 		reset_meter();
 
 		gm.get_gain_slider().show();
+		if (km_header_panner) {
+			km_header_panner->show ();
+		}
 		mute_button->show();
 		if (!_route || _route->is_monitor()) {
 			solo_button->hide();
@@ -1179,6 +1356,10 @@ RouteTimeAxisView::set_height (uint32_t h, TrackHeightMode m, bool from_idle)
 		reset_meter();
 
 		gm.get_gain_slider().hide();
+		if (km_header_panner) {
+			km_stop_header_pan_touches ();
+			km_header_panner->hide ();
+		}
 		mute_button->show();
 		if (!_route || _route->is_monitor()) {
 			solo_button->hide();
@@ -2498,6 +2679,9 @@ void
 RouteTimeAxisView::fast_update ()
 {
 	gm.update_meters ();
+	if (km_header_panner && km_header_panner->get_mapped () && km_header_panner->panner()->pannable()->automation_playback ()) {
+		km_header_panner->queue_draw ();
+	}
 }
 
 void

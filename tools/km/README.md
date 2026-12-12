@@ -4,6 +4,34 @@ This is a custom build based on the upstream Ardour **9.10** tag
 (`820eaaa7f53daab5c4e48831018dc4bbd6ff625c`). It uses Ardour's normal
 session format and keeps the upstream license and credits.
 
+## Pan controls in track headers
+
+Audio routes with a supported stereo output panner now show their existing
+panner directly beneath the header gain slider. Mono-to-stereo and stereo
+balance use the native left/right control; stereo-width panning retains its
+position and L/R width handles. The control is bound to that route, so it can
+be adjusted without first selecting the track or using the left mixer. It
+shares the existing pan values and automation, with no panner-type or width
+change when the header is created. At full stereo width the native position
+range remains constrained; the width handles are available in the same row.
+
+Normal headers reserve room for the additional row, while Small headers hide
+it along with gain. The minimum is applied to the actual lane height, including
+TotalHeight resizing, and stepping down from Normal still reaches Small. MIDI
+keyboard visibility follows the final lane height. Wheel/trackpad scrolling
+over the panner is forwarded to track scrolling. Automation Play and bypass
+disable manual panning; gesture cleanup ends only touches begun by that header.
+Pure MIDI, mono-output and unsupported surround/custom panners keep their
+existing mixer controls without showing a misleading left/right header row.
+
+Interactive acceptance on macOS: adjust mono, stereo-balance and stereo-width
+tracks from their headers while another track is selected; confirm the mixer
+and automation follow. Check Touch/Play, bypass, double-click/reset, instrument
+insertion/removal and output changes. Resize Normal/Small, use vertical zoom
+and TotalHeight with automation lanes, scroll over the panner, and repeat with
+the Master frozen. Source review and package checks do not establish these
+interactive results.
+
 ## Editor mixer track indicator and plugin insertion space
 
 The left editor mixer shows a white-outlined **EDITING** banner with its current

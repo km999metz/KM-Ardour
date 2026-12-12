@@ -72,6 +72,7 @@ class EditorAutomationLine;
 class TimeSelection;
 class RouteGroupMenu;
 class ItemCounts;
+class PannerInterface;
 
 class RouteTimeAxisView : public RouteUI, public StripableTimeAxisView
 {
@@ -93,6 +94,7 @@ public:
 
 	void set_samples_per_pixel (double);
 	void set_height (uint32_t h, TrackHeightMode m = OnlySelf, bool from_idle = false);
+	void step_height (bool coarser) override;
 	void show_timestretch (Temporal::timepos_t const & start, Temporal::timepos_t const & end, int layers, int layer);
 	void hide_timestretch ();
 	void selection_click (GdkEventButton*);
@@ -289,6 +291,16 @@ protected:
 	void post_construct ();
 
 	GainMeterBase gm;
+	PannerInterface* km_header_panner;
+	PBD::ScopedConnectionList km_header_pan_connections;
+	std::set<std::shared_ptr<ARDOUR::AutomationControl> > km_header_pan_touches;
+	void km_setup_header_pan ();
+	void km_clear_header_pan ();
+	void km_header_pan_state_changed ();
+	void km_header_pan_touch (std::weak_ptr<ARDOUR::AutomationControl>, bool);
+	void km_stop_header_pan_touches ();
+	void km_header_pan_dpi_reset ();
+	uint32_t km_header_pan_min_height () const;
 
 	bool _ignore_set_layer_display;
 	void layer_display_menu_change (Gtk::MenuItem* item);
