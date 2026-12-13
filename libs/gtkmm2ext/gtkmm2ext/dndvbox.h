@@ -326,7 +326,7 @@ private:
 
 		while (y >= bottom && j != _children.end()) {
 
-			top = bottom;
+			top = bottom + _internal_vbox.get_spacing ();
 
 			*before = *j;
 			++i;

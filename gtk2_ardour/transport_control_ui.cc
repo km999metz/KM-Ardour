@@ -128,7 +128,7 @@ TransportControlUI::setup (TransportControlProvider* ui, Layout layout)
 	if (toolbar_layout) {
 		/* The seven playback controls share this larger square size. Their
 		 * vector icons scale with the allocation; utility buttons stay small. */
-		_stop_button.set_size_request (PX_SCALE(40), PX_SCALE(40));
+		_stop_button.set_size_request (PX_SCALE(30), PX_SCALE(30));
 	}
 	set_spacing (PX_SCALE(2));
 

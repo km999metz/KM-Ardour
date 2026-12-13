@@ -872,7 +872,6 @@
     <menuitem action='cut'/>
     <menuitem action='copy'/>
     <menuitem action='paste'/>
-    <menuitem action='delete'/>
     <separator/>
     <menuitem action='selectall'/>
     <menuitem action='deselectall'/>
@@ -892,6 +891,7 @@
 #endif
     <menuitem action='custom-volume-pos'/>
     <separator/>
+    <menuitem action='delete'/>
   </popup>
 
   <popup name='ShuttleUnitPopup' accelerators='true'>

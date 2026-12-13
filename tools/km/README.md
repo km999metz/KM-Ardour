@@ -4,6 +4,10 @@ This is a custom build based on the upstream Ardour **9.10** tag
 (`820eaaa7f53daab5c4e48831018dc4bbd6ff625c`). It uses Ardour's normal
 session format and keeps the upstream license and credits.
 
+## Fader divider and compact transport controls
+
+The Fader row uses a taller gray band with centered bold FADER text and no LED. Its context menu provides activation/deactivation; the gain stage remains movable. Processor rows have additional clickable insertion spacing. Clip removal is labeled Delete, and plugin Delete is the final context menu action. The seven main transport controls use 30 logical pixels rather than 40. Native interactive verification is still required.
+
 ## Native history fixture correction
 
 Native ARM checks of 9.10.85 and 9.10.86 passed archive identity, signatures,

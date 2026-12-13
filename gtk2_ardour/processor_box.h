@@ -534,6 +534,7 @@ private:
 	bool  _redisplay_pending;
 
 	Gtk::Menu *processor_menu;
+	Gtk::Menu km_fader_menu;
 	gint processor_menu_map_handler (GdkEventAny *ev);
 	Gtk::Menu * build_processor_menu ();
 	void show_processor_menu (int);
