@@ -477,14 +477,17 @@ ProcessorEntry::ProcessorEntry (ProcessorBox* parent, std::shared_ptr<Processor>
 	_button.set_led_left (true);
 	_button.signal_led_clicked.connect (sigc::mem_fun (*this, &ProcessorEntry::led_clicked));
 	_button.set_text (name (_width));
-	if (_position == Fader) { _button.set_text ("<b>FADER</b>", true); }
+	if (_position == Fader) { _button.set_text ("<span foreground=\"#ffffff\" weight=\"bold\">FADER</span>", true); }
 	if (std::dynamic_pointer_cast<Amp> (_processor) && std::dynamic_pointer_cast<Amp> (_processor)->gain_control()->parameter().type() == GainAutomation) {
+		/* Measure a normal processor row using its actual theme font first. */
+		_button.set_name ("processor prefader");
 		int const normal_height = _button.size_request().height;
 		_button.set_elements (ArdourButton::Element (_button.elements() & ~ArdourButton::Indicator));
 		_button.set_distinct_led_click (false);
 		_button.set_alignment (.5, .5);
+		_button.set_tweaks (ArdourButton::Tweaks (_button.tweaks() | ArdourButton::ForceFlat | ArdourButton::ForceBoxy));
 		_button.set_fixed_colors (0x707070ff, 0x404040ff);
-		_button.set_size_request (-1, 2 * normal_height);
+		_button.set_size_request (-1, (3 * normal_height + 1) / 2);
 	}
 
 	if (std::dynamic_pointer_cast<PeakMeter> (_processor)) {
@@ -747,7 +750,7 @@ ProcessorEntry::setup_visuals ()
 
 	case Fader:
 		_button.set_name ("processor fader");
-		_button.set_text ("<b>FADER</b>", true);
+		_button.set_text ("<span foreground=\"#ffffff\" weight=\"bold\">FADER</span>", true);
 		break;
 
 	case PostFader:
@@ -771,7 +774,7 @@ ProcessorEntry::set_enum_width (Width w)
 {
 	_width = w;
 	_button.set_text (name (_width));
-	if (_position == Fader) { _button.set_text ("<b>FADER</b>", true); }
+	if (_position == Fader) { _button.set_text ("<span foreground=\"#ffffff\" weight=\"bold\">FADER</span>", true); }
 }
 
 void
@@ -825,13 +828,13 @@ ProcessorEntry::processor_property_changed (const PropertyChange& what_changed)
 {
 	if (what_changed.contains (ARDOUR::Properties::name)) {
 		_button.set_text (name (_width));
-	if (_position == Fader) { _button.set_text ("<b>FADER</b>", true); }
+	if (_position == Fader) { _button.set_text ("<span foreground=\"#ffffff\" weight=\"bold\">FADER</span>", true); }
 		setup_tooltip ();
 	} else if (std::dynamic_pointer_cast<Send> (_processor) != 0) {
 		/* Any property change for a send needs to trigger an update.
 		 * e.g. target-bus is updated, panner-link changes, etc */
 		_button.set_text (name (_width));
-	if (_position == Fader) { _button.set_text ("<b>FADER</b>", true); }
+	if (_position == Fader) { _button.set_text ("<span foreground=\"#ffffff\" weight=\"bold\">FADER</span>", true); }
 		setup_tooltip ();
 	}
 }

@@ -6,7 +6,7 @@ session format and keeps the upstream license and credits.
 
 ## Fader divider and compact transport controls
 
-The Fader row uses a taller gray band with centered bold FADER text and no LED. Its context menu provides activation/deactivation; the gain stage remains movable. Processor rows have additional clickable insertion spacing. Clip removal is labeled Delete, and plugin Delete is the final context menu action. The seven main transport controls use 30 logical pixels rather than 40. Native interactive verification is still required.
+The Fader row uses a flat, square-corner gray band, 150% of the normal processor row's requested height, with centered bold white FADER text and no LED. The inactive state uses a darker flat gray. Its context menu provides activation/deactivation; the gain stage remains movable. Processor rows have additional clickable insertion spacing. Clip removal is labeled Delete, and plugin Delete is the final context menu action. The seven main transport controls use 30 logical pixels rather than 40. Native interactive verification is still required.
 
 ## Native history fixture correction
 
