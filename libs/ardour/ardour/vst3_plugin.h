@@ -98,7 +98,7 @@ public:
 	/* GUI */
 	bool       has_editor () const;
 	IPlugView* view ();
-	void       close_view ();
+	void       close_view (bool attached = true);
 	void       update_contoller_param ();
 	PBD::Signal<void(int, int)> OnResizeView;
 
@@ -287,6 +287,9 @@ private:
 	Vst::IComponent*      _component;
 	Vst::IEditController* _controller;
 	IPlugView*            _view;
+#ifdef __APPLE__
+	bool                  _view_resize_in_progress = false;
+#endif
 
 	IPtr<Vst::IAudioProcessor> _processor;
 	Vst::ProcessContext        _context;
@@ -462,7 +465,7 @@ public:
 
 	bool                  has_editor () const;
 	Steinberg::IPlugView* view ();
-	void                  close_view ();
+	void                  close_view (bool attached = true);
 	void                  update_contoller_param ();
 
 	PBD::Signal<void(int, int)> OnResizeView;
