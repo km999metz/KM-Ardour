@@ -46,6 +46,7 @@ public:
 
 protected:
 	virtual void resize_callback (int, int) = 0;
+	bool kilohearts_native_editor () const;
 
   bool forward_scroll_event (GdkEventScroll*);
 
