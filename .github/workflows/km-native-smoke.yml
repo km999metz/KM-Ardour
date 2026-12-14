@@ -22,16 +22,16 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 10
     env:
-      SOURCE_SHA: 3633658453cebdabfbe47855889d54368a3d956f
-      SOURCE_RUN_ID: '49156770272'
-      SOURCE_COMPILE_JOB_ID: '151216058977'
-      PACKAGE_VERSION: 9.10.90
-      PACKAGE_SHA256: acc70ad5dab9ca171dd44b78c0d0c8d4a811b5fe978536f5d70e9653e6cd9b16
+      SOURCE_SHA: ec38741aa79eb1fe5ca52ffa67f59dc4c10d82b4
+      SOURCE_RUN_ID: '49367902521'
+      SOURCE_COMPILE_JOB_ID: '151932508445'
+      PACKAGE_VERSION: 9.10.97
+      PACKAGE_SHA256: 2b65202521dec0f63e54488c2c6149563fe51e319569f727f771be3a6173f39d
     steps:
       - name: Check out the exact matching validation sources
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: 3633658453cebdabfbe47855889d54368a3d956f
+          ref: ec38741aa79eb1fe5ca52ffa67f59dc4c10d82b4
           persist-credentials: false
 
       - name: Verify the successful compile and exact artifact identities
@@ -62,7 +62,7 @@ jobs:
                   'Authorization': 'Bearer ' + token,
                   'Accept': 'application/vnd.github+json',
                   'X-GitHub-Api-Version': '2022-11-28',
-                  'User-Agent': 'KM-Ardour-native-9.10.90-check',
+                  'User-Agent': 'KM-Ardour-native-9.10.97-check',
               })
               with opener.open(request, timeout=30) as response:
                   data = response.read(2 * 1024 * 1024 + 1)
@@ -73,7 +73,7 @@ jobs:
           run = get('/actions/runs/' + str(run_id))
           if (run.get('head_sha') != expected_sha
                   or run.get('repository', {}).get('full_name') != 'km999metz/KM-Ardour'
-                  or run.get('head_branch') != 'km/follow-drums-tempo-map'
+                  or run.get('head_branch') != 'km/recovery-macos26'
                   or run.get('path') != '.github/workflows/km-macos-official-stack.yml'):
               raise RuntimeError('Source workflow identity mismatch')
           # Validate compilation independently: the aggregate workflow can be
@@ -86,10 +86,10 @@ jobs:
                   or compile_job.get('conclusion') != 'success'):
               raise RuntimeError('Exact source compile job did not succeed')
           expected_artifacts = [
-              (16694418860, 'KM-Ardour-9.10.90-macOS-arm64',
-               'sha256:b8459a39362b770c04c0fd4526927976c8ef0d91b143b00d63b9e08a439d7274'),
-              (16694257528, 'km-native-test-drivers',
-               'sha256:38b891ad3af5b2c0326e7453364e12ac0a08af64bc658279b197c801df7d9a8a'),
+              (16801051399, 'KM-Ardour-9.10.97-macOS-arm64',
+               'sha256:9dc40c1208ff2e27d1d41f0d512393017118880f3b36e6ef1c3736f6a885f60e'),
+              (16799522974, 'km-native-test-drivers',
+               'sha256:fc85306cdfb8463a896c63a9b5affcfee7ded2443dc9229a588bd339a1055d1a'),
           ]
           artifacts = []
           for artifact_id, name, digest in expected_artifacts:
@@ -104,7 +104,7 @@ jobs:
                                 ('id', 'name', 'digest', 'size_in_bytes')})
           context = {
               'reason': 'macos-15 native job cancelled before any runner or test step; isolated macos-26 runtime fallback',
-              'original_native_job': 151222084798,
+              'original_native_job': 151951902204,
               'original_native_runner_id': 0,
               'original_native_steps': [],
               'runtime_runner_label': 'macos-26',
@@ -124,8 +124,8 @@ jobs:
       - name: Download the exact finished app artifact
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          artifact-ids: '16694418860'
-          run-id: 49156770272
+          artifact-ids: '16801051399'
+          run-id: 49367902521
           github-token: ${{ github.token }}
           merge-multiple: true
           path: native-package
@@ -133,8 +133,8 @@ jobs:
       - name: Download the exact matching history driver artifact
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          artifact-ids: '16694257528'
-          run-id: 49156770272
+          artifact-ids: '16799522974'
+          run-id: 49367902521
           github-token: ${{ github.token }}
           merge-multiple: true
           path: native-test-drivers
@@ -147,13 +147,13 @@ jobs:
           import hashlib
           import os
           from pathlib import Path
-          package = Path('native-package/KM-Ardour-9.10.90-macOS-arm64.zip')
+          package = Path('native-package/KM-Ardour-9.10.97-macOS-arm64.zip')
           digest = hashlib.sha256()
           with package.open('rb') as stream:
               for block in iter(lambda: stream.read(1024 * 1024), b''):
                   digest.update(block)
           if digest.hexdigest() != os.environ['PACKAGE_SHA256']:
-              raise RuntimeError('Package bytes differ from the delivered 9.10.90 app')
+              raise RuntimeError('Package bytes differ from the delivered 9.10.97 app')
           print('Delivered package SHA256 verified.')
           PY
           python3 tools/km/tests/native_package_check.py \
@@ -166,7 +166,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: km-native-arm64-checks-9.10.90-macos26
+          name: km-native-arm64-checks-9.10.97-macos26
           path: km-native-check-logs
           retention-days: 7
           if-no-files-found: warn
