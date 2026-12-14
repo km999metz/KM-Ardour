@@ -365,9 +365,9 @@ VST3Plugin::view ()
 }
 
 void
-VST3Plugin::close_view ()
+VST3Plugin::close_view (bool attached)
 {
-	_plug->close_view ();
+	_plug->close_view (attached);
 }
 
 void
@@ -3441,12 +3441,14 @@ VST3PI::view ()
 }
 
 void
-VST3PI::close_view ()
+VST3PI::close_view (bool attached)
 {
 	if (!_view) {
 		return;
 	}
-	_view->removed ();
+	if (attached) {
+		_view->removed ();
+	}
 	_view->setFrame (0);
 	_view->release ();
 	_view = 0;
@@ -3479,6 +3481,19 @@ VST3PI::has_editor () const
 tresult
 VST3PI::resizeView (IPlugView* view, ViewRect* new_size)
 {
+#ifdef __APPLE__
+	/* Do not forward invalid geometry or recursive resize callbacks into
+	 * the native editor. macOS may trap on invalid NSView geometry. */
+	if (!view || !new_size || view != _view || _view_resize_in_progress) {
+		return kResultFalse;
+	}
+	const int64 width = static_cast<int64> (new_size->right) - new_size->left;
+	const int64 height = static_cast<int64> (new_size->bottom) - new_size->top;
+	if (width <= 0 || height <= 0 || width > 16384 || height > 16384) {
+		return kResultFalse;
+	}
+	PBD::Unwinder<bool> uw (_view_resize_in_progress, true);
+#endif
 	OnResizeView (new_size->getWidth (), new_size->getHeight ()); /* EMIT SIGNAL */
 	return view->onSize (new_size);
 }
