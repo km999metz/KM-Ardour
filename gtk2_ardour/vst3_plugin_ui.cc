@@ -16,6 +16,7 @@
  * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
  */
 
+#include <glib.h>
 #include <glibmm/main.h>
 
 #include "ardour/plug_insert_base.h"
@@ -59,9 +60,22 @@ VST3PluginUI::~VST3PluginUI ()
 {
 }
 
+bool
+VST3PluginUI::kilohearts_native_editor () const
+{
+#ifdef __APPLE__
+	return g_ascii_strncasecmp (_vst3->maker (), "Kilohearts", 10) == 0;
+#else
+	return false;
+#endif
+}
+
 gint
 VST3PluginUI::get_preferred_height ()
 {
+	if (kilohearts_native_editor ()) {
+		return _req_height;
+	}
 	IPlugView* view = _vst3->view ();
 	ViewRect rect;
 	if (view && view->getSize (&rect) == kResultOk){
@@ -73,6 +87,9 @@ VST3PluginUI::get_preferred_height ()
 gint
 VST3PluginUI::get_preferred_width ()
 {
+	if (kilohearts_native_editor ()) {
+		return _req_width;
+	}
 	IPlugView* view = _vst3->view ();
 	ViewRect rect;
 	if (view && view->getSize (&rect) == kResultOk){
@@ -84,6 +101,10 @@ VST3PluginUI::get_preferred_width ()
 bool
 VST3PluginUI::resizable ()
 {
+	/* Keep Kilohearts at its requested size; plugin-initiated resize still works. */
+	if (kilohearts_native_editor ()) {
+		return false;
+	}
 	IPlugView* view = _vst3->view ();
 	return view && view->canResize () == kResultTrue;
 }
@@ -100,6 +121,12 @@ VST3PluginUI::package (Gtk::Window& win)
 {
 	win.signal_map_event().connect (sigc::mem_fun(*this, &VST3PluginUI::start_updating));
 	win.signal_unmap_event().connect (sigc::mem_fun(*this, &VST3PluginUI::stop_updating));
+
+	/* The native Kilohearts view is not attached until it has a real NSWindow.
+	 * Let Cocoa supply Retina scaling instead of sending a pre-attach scale. */
+	if (kilohearts_native_editor ()) {
+		return 0;
+	}
 
 	IPlugView* view = _vst3->view ();
 	FUnknownPtr<Presonus::IPlugInViewScaling> vs (view);
@@ -161,7 +188,13 @@ VST3PluginUI::forward_key_event (GdkEventKey* ev)
 bool
 VST3PluginUI::forward_scroll_event (GdkEventScroll* ev)
 {
+	if (kilohearts_native_editor () && !_view_realized) {
+		return false;
+	}
 	IPlugView* view = _vst3->view ();
+	if (!view) {
+		return false;
+	}
 	switch (ev->direction) {
 		case GDK_SCROLL_UP:
 		case GDK_SCROLL_LEFT:
