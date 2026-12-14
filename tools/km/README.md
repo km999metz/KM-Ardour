@@ -4,6 +4,27 @@ This is a custom build based on the upstream Ardour **9.10** tag
 (`820eaaa7f53daab5c4e48831018dc4bbd6ff625c`). It uses Ardour's normal
 session format and keeps the upstream license and credits.
 
+## Experimental Kilohearts macOS VST3 editor fix (2026-12-14)
+
+This isolated source candidate is based on the delivered 9.10.90 revision
+`3633658453cebdabfbe47855889d54368a3d956f`. The reported crash is a main-thread
+AppKit geometry trap in HeartCore 2.4.6 on editor opening (`width is NaN`).
+For Kilohearts only, initialize a positive-size Cocoa container, defer native
+attachment until a real NSWindow exists, avoid early custom scaling and
+host-forced child-view resizing, and allow plugin-requested dimensions.
+Reject invalid or recursive macOS VST3 resize requests at the host boundary.
+The plugin DSP, presets, state loading, and saved session format are unchanged.
+The generic editor's reported feedback mismatch is a separate unverified
+parameter-state issue; this candidate does not attempt to rewrite plugin state.
+
+Validation required: compile with the pinned official stack; on an Apple Silicon
+Mac running macOS 26, open old and fresh Kilohearts Delay, Reverb and Compressor
+VST3 editors, reopen them, change parameters and save/reload a COPY of an existing
+session. Verify audible delay feedback against displayed feedback and confirm
+other VST3 editors still open and resize. A hard trap entirely inside a plugin
+cannot be guaranteed recoverable in the host process. No native runtime result
+or compilation is claimed for this candidate.
+
 ## Fader divider and compact transport controls
 
 The Fader row uses a flat, square-corner gray band, 150% of the normal processor row's requested height, with centered bold white FADER text and no LED. The inactive state uses a darker flat gray. Its context menu provides activation/deactivation; the gain stage remains movable. Processor rows have additional clickable insertion spacing. Clip removal is labeled Delete, and plugin Delete is the final context menu action. The seven main transport controls use 30 logical pixels rather than 40. Native interactive verification is still required.
