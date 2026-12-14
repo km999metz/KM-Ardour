@@ -66,6 +66,7 @@ private:
 
 	Gtk::EventBox _gui_widget;
 	NSView*       _ns_view;
+	bool          _kilohearts_attach_attempted;
 };
 
 #endif // VST3_SUPPORT
