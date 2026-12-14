@@ -89,6 +89,7 @@ class Pianoroll : public CueEditor, public SlipDraggable
 
 	Pianoroll (std::string const & name, bool with_transport_controls = false, bool expandable = false, bool single_region = false);
 	~Pianoroll ();
+	void locate_note_click (GdkEvent*);
 
 	Gtk::Widget& contents ();
 

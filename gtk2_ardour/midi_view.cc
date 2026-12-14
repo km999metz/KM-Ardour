@@ -74,6 +74,7 @@
 #include "midi_cut_buffer.h"
 #include "midi_list_editor.h"
 #include "midi_view.h"
+#include "pianoroll.h"
 #include "midi_time_axis.h"
 #include "midi_util.h"
 #include "midi_velocity_dialog.h"
@@ -681,7 +682,12 @@ MidiView::button_press (GdkEventButton* ev)
 	} else {
 
 		if (m == MouseContent) {
-			selection_drag = new MidiRubberbandSelectDrag (_editing_context, this, [this](GdkEvent*,timepos_t const&) { return true; });
+			selection_drag = new MidiRubberbandSelectDrag (_editing_context, this, [this](GdkEvent* event, timepos_t const&) {
+				if (auto* roll = dynamic_cast<Pianoroll*> (&_editing_context)) {
+					roll->locate_note_click (event);
+				}
+				return true;
+			});
 			selection_drag->set_bounding_item (_editing_context.get_trackview_group());
 			_editing_context.drags()->set (selection_drag, (GdkEvent *) ev);
 

@@ -810,6 +810,29 @@ Pianoroll::maybe_update ()
 }
 
 void
+Pianoroll::locate_note_click (GdkEvent* event)
+{
+	if (event->type != GDK_BUTTON_RELEASE || event->button.button != 1 ||
+	    !Keyboard::modifier_state_equals (event->button.state, Keyboard::ModifierMask (0)) ||
+	    current_mouse_mode () != Editing::MouseContent || !UIConfiguration::instance().get_click_to_locate() ||
+	    !_session || _session->actively_recording() || _session->config.get_external_sync() ||
+	    ref.trigger() || !_active_view || !_active_view->midi_region()) {
+		return;
+	}
+
+	EC_LOCAL_TEMPO_SCOPE;
+
+	/* Invert position_playhead_cursor. Canvas time starts at the source
+	 * origin, which may precede the trimmed region or even session zero. */
+	auto const global_map = Temporal::TempoMap::global_fetch ();
+	auto const local_map = Temporal::TempoMap::use ();
+	auto const origin = local_map->sample_at (global_map->quarters_at (_active_view->midi_region()->source_position()));
+	auto const local_pos = timepos_t (origin + canvas_event_sample (event));
+	auto const target = global_map->sample_at (local_map->quarters_at (local_pos));
+	_session->request_locate (std::max<samplepos_t> (0, target), false, _session->transport_rolling() ? MustRoll : MustStop);
+}
+
+void
 Pianoroll::position_playhead_cursor (samplepos_t pos)
 {
 	samplepos_t spos;
@@ -1381,6 +1404,9 @@ Pianoroll::button_release_handler (ArdourCanvas::Item* item, GdkEvent* event, It
 	}
 
 	if (event->button.button == 1) {
+		if (item_type == NoteItem) {
+			locate_note_click (event);
+		}
 		/* do any (de)selection operations that should occur on button release */
 		button_selection (item, event, item_type);
 	}

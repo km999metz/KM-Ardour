@@ -4,6 +4,16 @@ This is a custom build based on the upstream Ardour **9.10** tag
 (`820eaaa7f53daab5c4e48831018dc4bbd6ff625c`). It uses Ardour's normal
 session format and keeps the upstream license and credits.
 
+## Piano-roll click to locate
+
+With Click to Locate enabled, use the selection tool in a timeline MIDI
+region's piano roll. A plain left click on the grid or a note seeks to the
+exact pointer time on release and preserves the transport state. Draw mode,
+modified clicks, drags, cue triggers, recording and external sync are excluded.
+Check both docked and separate windows with a trimmed, horizontally scrolled
+region across tempo changes. Test stopped and rolling clicks, note selection,
+resizing, marquee selection and drawing. Interactive validation is pending.
+
 ## Experimental Kilohearts macOS VST3 editor fix (2026-12-14)
 
 This isolated source candidate is based on the delivered 9.10.90 revision
