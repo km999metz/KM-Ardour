@@ -4,6 +4,13 @@ This is a custom build based on the upstream Ardour **9.10** tag
 (`820eaaa7f53daab5c4e48831018dc4bbd6ff625c`). It uses Ardour's normal
 session format and keeps the upstream license and credits.
 
+## Session names
+
+In **Session > Open** and the **Open** tab at startup, **Name** fills the
+visible file list. The **Recent** tab gives **Session Name** the same width.
+Both follow the list as the window resizes. Scroll right to see the other
+columns. The Places sidebar and unrelated file dialogs are unchanged.
+
 ## Disabled plugin names
 
 In the editor and mixer, a plugin name turns gray when its green light

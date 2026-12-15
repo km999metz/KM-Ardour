@@ -31,6 +31,7 @@
 #include "pbd/gstdio_compat.h"
 #include <glibmm.h>
 
+#include <ytk/ytk.h>
 #include <ytkmm/cellrendererprogress.h>
 #include <ytkmm/filechooser.h>
 #include <ytkmm/stock.h>
@@ -541,6 +542,39 @@ SessionDialog::session_domain () const
 	return timebase_chooser.get_active_row_number() == 1 ? Temporal::BeatTime : Temporal::AudioTime;
 }
 
+/* Use the list viewport, excluding the sidebar and scrollbar. The other
+ * columns remain available by scrolling right, as in a manually widened list. */
+static void
+fit_session_name_column (GtkWidget* widget, GtkAllocation* allocation, gpointer)
+{
+	GtkTreeViewColumn* name = gtk_tree_view_get_column (GTK_TREE_VIEW (widget), 0);
+	if (name && allocation->width > 1 && gtk_tree_view_column_get_fixed_width (name) != allocation->width) {
+		gtk_tree_view_column_set_fixed_width (name, allocation->width);
+		/* The column setter only queues a resize on a realized tree. */
+		if (!gtk_widget_get_realized (widget)) {
+			gtk_widget_queue_resize (widget);
+		}
+	}
+}
+
+static void
+setup_session_name_column (GtkWidget* widget, gpointer)
+{
+	if (GTK_IS_TREE_VIEW (widget)) {
+		GtkTreeView* view = GTK_TREE_VIEW (widget);
+		/* Only the session lists have multiple columns. Places has one.
+		 * Avoid matching translated header text or relying on the folder. */
+		if (gtk_tree_view_get_column (view, 1) && gtk_tree_view_get_headers_visible (view)) {
+			GtkTreeViewColumn* name = gtk_tree_view_get_column (view, 0);
+			gtk_tree_view_column_set_expand (name, FALSE);
+			gtk_tree_view_column_set_sizing (name, GTK_TREE_VIEW_COLUMN_FIXED);
+			g_signal_connect (widget, "size-allocate", G_CALLBACK (fit_session_name_column), NULL);
+		}
+	} else if (GTK_IS_CONTAINER (widget)) {
+		gtk_container_forall (GTK_CONTAINER (widget), setup_session_name_column, NULL);
+	}
+}
+
 void
 SessionDialog::setup_recent_sessions ()
 {
@@ -557,12 +591,13 @@ SessionDialog::setup_recent_sessions ()
 #endif
 	recent_session_display.append_column (_("Last Modified"), recent_session_columns.time_formatted);
 	recent_session_display.set_headers_visible (true);
+	setup_session_name_column (GTK_WIDGET (recent_session_display.gobj ()), NULL);
 	recent_session_display.get_selection()->set_mode (SELECTION_SINGLE);
 
 	recent_session_display.get_selection()->signal_changed().connect (sigc::mem_fun (*this, &SessionDialog::recent_session_row_selected));
 
 	recent_scroller.add (recent_session_display);
-	recent_scroller.set_policy (Gtk::POLICY_NEVER, Gtk::POLICY_AUTOMATIC);
+	recent_scroller.set_policy (Gtk::POLICY_AUTOMATIC, Gtk::POLICY_AUTOMATIC);
 	recent_scroller.set_shadow_type	(Gtk::SHADOW_IN);
 
 	recent_session_display.show();
@@ -576,6 +611,7 @@ SessionDialog::setup_existing_box ()
 	/* Browse button */
 
 	existing_session_chooser.set_size_request (450, 300);
+	setup_session_name_column (GTK_WIDGET (existing_session_chooser.gobj ()), NULL);
 	existing_session_chooser.set_current_folder(poor_mans_glob (Config->get_default_session_parent_dir()));
 
 	FileFilter session_filter;
