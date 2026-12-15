@@ -193,7 +193,7 @@ ShuttleControl::ShuttleControl ()
 	UIConfiguration::instance ().ColorsChanged.connect (sigc::mem_fun (*this, &ShuttleControl::set_colors));
 	Timers::blink_connect (sigc::mem_fun (*this, &ShuttleControl::do_blink));
 
-	set_tooltip (_vari_button, _("Varispeed: change the default playback and recording speed"));
+	set_tooltip (_vari_button, _("VS: type a speed and press Return. Close to keep it, click VS again to return to 100%."));
 
 	_vari_button.set_name ("vari button");
 	_vari_button.set_text (S_("VariSpeed|VS"));
@@ -220,6 +220,7 @@ ShuttleControl::varispeed_button_clicked ()
 		_vari_dialog.present ();
 	} else {
 		_vari_dialog.hide ();
+		_session->request_default_play_speed (1.0);
 	}
 }
 
@@ -779,6 +780,9 @@ ShuttleControl::parameter_changed (std::string p)
 	} else if (p == "external-sync") {
 		if (!_session || _session->config.get_external_sync() || !Port::can_varispeed ()) {
 			_vari_dialog.hide ();
+			if (_session && _session->default_play_speed () != 1.0) {
+				_session->request_default_play_speed (1.0);
+			}
 			_vari_button.set_sensitive (false);
 			if (shuttle_grabbed) {
 				shuttle_grabbed = false;

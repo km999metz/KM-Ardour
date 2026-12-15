@@ -65,6 +65,8 @@
 #include "gtkdebug.h"
 #include "gtkalias.h"
 #include "gtkmenu.h"
+#include "gtkscrolledwindow.h"
+#include "gtkscrollbar.h"
 #include "ydk/gdkkeysyms.h"
 
 #include "ydk/gdkprivate.h" /* for GDK_WINDOW_DESTROYED */
@@ -1609,6 +1611,27 @@ gtk_main_do_event (GdkEvent *event)
       break;
 
     case GDK_SCROLL:
+      {
+        /* Quartz can split a gesture into several wheel events, including
+         * inertia. Only navigation targets may receive any part of it. */
+        GtkWidget *dest;
+        GdkEvent *nav = gdk_event_copy (event);
+        nav->scroll.state = 0;
+        for (dest = grab_widget; dest; dest = gtk_widget_get_parent (dest))
+          {
+            if (g_object_get_data (G_OBJECT (dest), "km-scroll-navigation") ||
+                GTK_IS_SCROLLED_WINDOW (dest) || GTK_IS_MENU (dest) ||
+                GTK_IS_SCROLLBAR (dest))
+              {
+                if (gtk_widget_is_sensitive (dest))
+                  gtk_widget_event (dest, nav);
+                break;
+              }
+          }
+        gdk_event_free (nav);
+      }
+      break;
+
     case GDK_BUTTON_PRESS:
     case GDK_2BUTTON_PRESS:
     case GDK_3BUTTON_PRESS:

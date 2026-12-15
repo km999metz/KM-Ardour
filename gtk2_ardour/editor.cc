@@ -486,6 +486,9 @@ Editor::Editor ()
 	edit_controls_vbox.pack_end (*separator, false, false);
 
 	controls_layout.set_name ("EditControlsBase");
+	g_object_set_data (G_OBJECT (controls_layout.gobj ()), "km-scroll-navigation", GINT_TO_POINTER (1));
+	g_object_set_data (G_OBJECT (_group_tabs->gobj ()), "km-scroll-navigation", GINT_TO_POINTER (1));
+	g_object_set_data (G_OBJECT (_vsummary->gobj ()), "km-scroll-navigation", GINT_TO_POINTER (1));
 	controls_layout.add_events (Gdk::BUTTON_PRESS_MASK|Gdk::BUTTON_RELEASE_MASK|Gdk::ENTER_NOTIFY_MASK|Gdk::LEAVE_NOTIFY_MASK|Gdk::SCROLL_MASK);
 	controls_layout.signal_button_press_event().connect (sigc::mem_fun(*this, &Editor::edit_controls_button_event));
 	controls_layout.signal_button_release_event().connect (sigc::mem_fun(*this, &Editor::edit_controls_button_event));

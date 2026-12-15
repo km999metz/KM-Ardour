@@ -16,6 +16,7 @@
  * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
  */
 
+#include <cmath>
 #include <ardour/session.h>
 
 #include "pbd/unwind.h"
@@ -62,13 +63,16 @@ VarispeedDialog::VarispeedDialog ()
 	get_vbox ()->set_spacing (6);
 	get_vbox ()->pack_start (*t, false, false);
 
-	_semitones_spinner.set_can_focus (false);
-	_cents_spinner.set_can_focus (false);
-	_percent_spinner.set_can_focus (false);
-
-	_semitones_spinner.signal_changed ().connect (sigc::mem_fun (*this, &VarispeedDialog::apply_semitones));
-	_cents_spinner.signal_changed ().connect (sigc::mem_fun (*this, &VarispeedDialog::apply_semitones));
-	_percent_spinner.signal_changed ().connect (sigc::mem_fun (*this, &VarispeedDialog::apply_percentage));
+	for (auto* spin : { &_semitones_spinner, &_cents_spinner, &_percent_spinner }) {
+		spin->set_can_focus (true);
+		spin->set_editable (true);
+		spin->set_numeric (true);
+		spin->set_update_policy (Gtk::UPDATE_IF_VALID);
+	}
+	_percent_spinner.set_digits (2);
+	_semitones_adjustment.signal_value_changed ().connect (sigc::mem_fun (*this, &VarispeedDialog::apply_semitones));
+	_cents_adjustment.signal_value_changed ().connect (sigc::mem_fun (*this, &VarispeedDialog::apply_semitones));
+	_percent_adjustment.signal_value_changed ().connect (sigc::mem_fun (*this, &VarispeedDialog::apply_percentage));
 
 	show_all_children ();
 }
@@ -76,8 +80,7 @@ VarispeedDialog::VarispeedDialog ()
 bool
 VarispeedDialog::on_key_press_event (GdkEventKey* ev)
 {
-	Gtk::Window& main_window (ARDOUR_UI::instance ()->main_window ());
-	return ARDOUR_UI_UTILS::relay_key_press (ev, &main_window);
+	return ArdourDialog::on_key_press_event (ev);
 }
 
 void
@@ -142,15 +145,9 @@ VarispeedDialog::apply_percentage ()
 			_percent_adjustment.set_value (100. * speed);
 		}
 
-		double absspeed = ::abs (speed);
-		double semitones = 12. * (log (absspeed) / log(2.));
-		int cents = 100 * fmod (semitones, 1.);
-		if (cents > 50) {
-			cents -= 100;
-			semitones += 1;
-		}
-		_semitones_adjustment.set_value (floor (semitones));
-		_cents_adjustment.set_value (cents);
+		int const total = std::lround (1200. * log2 (speed));
+		_semitones_adjustment.set_value (total / 100);
+		_cents_adjustment.set_value (total % 100);
 	}
 
 	if (_session && _session->default_play_speed () != speed) {
@@ -161,7 +158,7 @@ VarispeedDialog::apply_percentage ()
 void
 VarispeedDialog::on_show ()
 {
-	apply_semitones ();
+	apply_percentage ();
 	ArdourDialog::on_show ();
 	set_position (Gtk::WIN_POS_NONE); // remember position from now on
 }
@@ -169,8 +166,8 @@ VarispeedDialog::on_show ()
 void
 VarispeedDialog::on_hide ()
 {
-	if (_session && _session->default_play_speed () != 1.0) {
-		_session->request_default_play_speed (1.0);
+	if (auto* spin = dynamic_cast<Gtk::SpinButton*> (get_focus ())) {
+		spin->update ();
 	}
 	ArdourDialog::on_hide ();
 }

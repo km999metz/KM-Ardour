@@ -487,7 +487,11 @@ RouteTimeAxisView::label_view ()
 	} else if (_route->km_folder_parent ()) {
 		x = "    " + x;
 	}
-	if (x != name_label.get_text ()) {
+	if (_route->is_master ()) {
+		x = "MASTER";
+		name_label.set_markup ("<span foreground=\"#ffffff\" weight=\"bold\">MASTER</span>");
+		ArdourWidgets::set_tooltip (name_label, _route->name ());
+	} else if (x != name_label.get_text ()) {
 		name_label.set_text (x);
 		ArdourWidgets::set_tooltip (name_label, string_compose (_("%1 (double click to edit)"), x));
 	}
@@ -1223,6 +1227,15 @@ RouteTimeAxisView::route_color_changed ()
 void
 RouteTimeAxisView::update_track_header_color ()
 {
+	if (_route && _route->is_master ()) {
+		Gdk::Color black;
+		black.set_rgb (0, 0, 0);
+		for (auto state : { Gtk::STATE_NORMAL, Gtk::STATE_ACTIVE, Gtk::STATE_SELECTED, Gtk::STATE_PRELIGHT, Gtk::STATE_INSENSITIVE }) {
+			controls_ebox.modify_bg (state, black);
+			time_axis_frame.modify_bg (state, black);
+		}
+		return;
+	}
 	if (!_route || !is_track ()) {
 		return;
 	}

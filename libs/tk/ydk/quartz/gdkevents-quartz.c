@@ -1735,7 +1735,11 @@ _gdk_events_queue (GdkDisplay *display)
 	  gdk_event_free (event);
 
           GDK_THREADS_LEAVE ();
-          [NSApp sendEvent:nsevent];
+          /* A foreign AU/VST child can handle scrollWheel: itself. Do not
+           * forward rejected wheel events back to an embedded editor. */
+          if ([nsevent type] != NSScrollWheel ||
+              ![[[nsevent window] contentView] isKindOfClass:[GdkQuartzView class]])
+            [NSApp sendEvent:nsevent];
           GDK_THREADS_ENTER ();
         }
 

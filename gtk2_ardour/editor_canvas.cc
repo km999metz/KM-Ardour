@@ -284,7 +284,11 @@ Editor::initialize_canvas ()
 	 * they are passed to Editor-level handlers.
 	 */
 
-	_track_canvas->signal_scroll_event().connect (sigc::bind (sigc::mem_fun (*this, &Editor::canvas_scroll_event), true));
+	g_object_set_data (G_OBJECT (_track_canvas->gobj ()), "km-scroll-navigation", GINT_TO_POINTER (1));
+	_track_canvas->signal_scroll_event ().connect ([this] (GdkEventScroll* ev) {
+		if (_session) { track_canvas_scroll (ev); }
+		return true;
+	}, false);
 	_track_canvas->signal_motion_notify_event().connect (sigc::mem_fun (*this, &Editor::track_canvas_motion_notify_event));
 	_track_canvas->signal_button_press_event().connect (sigc::mem_fun (*this, &Editor::track_canvas_button_press_event));
 	_track_canvas->signal_button_release_event().connect (sigc::mem_fun (*this, &Editor::track_canvas_button_release_event));

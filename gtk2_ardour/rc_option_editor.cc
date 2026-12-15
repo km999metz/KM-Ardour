@@ -31,6 +31,7 @@
 
 #include <unordered_set>
 #include <algorithm>
+#include <ydkmm/screen.h>
 #include <cmath>
 #include <fstream>
 #include <sstream>
@@ -154,11 +155,32 @@ class KMHearingProfiles : public OptionEditorComponent, public sigc::trackable
 		if(n!=8) throw std::runtime_error("Expected eight values");
 		return out.str();
 	}
-	void error(const std::string& msg) { Gtk::MessageDialog d(msg,false,Gtk::MESSAGE_ERROR,Gtk::BUTTONS_OK,true); d.run(); }
-	bool confirm(const std::string& msg) { Gtk::MessageDialog d(msg,false,Gtk::MESSAGE_QUESTION,Gtk::BUTTONS_YES_NO,true); return d.run()==Gtk::RESPONSE_YES; }
+	void position_dialog (Gtk::Dialog& d) {
+		auto* parent = dynamic_cast<Gtk::Window*> (panel.get_toplevel ());
+		if (!parent) { return; }
+		d.set_transient_for (*parent);
+		d.set_modal (true);
+		d.set_position (Gtk::WIN_POS_CENTER_ON_PARENT);
+		d.signal_map ().connect ([parent, &d] () {
+			auto screen = parent->get_screen ();
+			if (!screen || !parent->get_window ()) { return; }
+			Gdk::Rectangle bounds;
+			screen->get_monitor_geometry (screen->get_monitor_at_window (parent->get_window ()), bounds);
+			int x, y, w, h, dw, dh;
+			parent->get_position (x, y);
+			parent->get_size (w, h);
+			d.get_size (dw, dh);
+			d.move (std::max (bounds.get_x (), std::min (x + (w - dw) / 2, bounds.get_x () + bounds.get_width () - dw)),
+			        std::max (bounds.get_y (), std::min (y + (h - dh) / 2, bounds.get_y () + bounds.get_height () - dh)));
+			d.present ();
+		});
+	}
+	void error(const std::string& msg) { Gtk::MessageDialog d(msg,false,Gtk::MESSAGE_ERROR,Gtk::BUTTONS_OK,true); position_dialog(d); d.run(); }
+	bool confirm(const std::string& msg) { Gtk::MessageDialog d(msg,false,Gtk::MESSAGE_QUESTION,Gtk::BUTTONS_YES_NO,true); position_dialog(d); return d.run()==Gtk::RESPONSE_YES; }
 	void import_file() {
 		Gtk::FileChooserDialog d(_("Import audiogram profile"),Gtk::FILE_CHOOSER_ACTION_OPEN);
 		d.add_button(Gtk::Stock::CANCEL,Gtk::RESPONSE_CANCEL); d.add_button(Gtk::Stock::OPEN,Gtk::RESPONSE_OK);
+		position_dialog(d);
 		if(d.run()!=Gtk::RESPONSE_OK) return;
 		const std::string path=d.get_filename(); d.hide();
 		try {
@@ -305,6 +327,7 @@ class KMHearingProfiles : public OptionEditorComponent, public sigc::trackable
 		d.add_button(_("Sounds left"),2);
 		d.add_button(_("Centered"),3);
 		d.add_button(_("Sounds right"),4);
+		position_dialog(d);
 		d.show_all();
 		auto valid_context=[&]() {
 			return engine->running()&&engine->current_backend()==backend&&engine->session()&&engine->session()->transport_stopped()&&!engine->session()->exporting()&&!engine->session()->actively_recording()&&
@@ -427,6 +450,7 @@ class KMHearingProfiles : public OptionEditorComponent, public sigc::trackable
 		saved_message<<"\n"<<_("Check a truly mono, centered vocal with compensation on and off. This is an experimental listening calibration, not a clinical headphone fitting.");
 		if(skipped) saved_message<<"\n"<<skipped<<_(" band(s) were not individually measured.");
 		Gtk::MessageDialog complete(saved_message.str(),false,Gtk::MESSAGE_INFO,Gtk::BUTTONS_OK,true);
+		position_dialog(complete);
 		complete.run();
 	}
 	bool refresh_status () {

@@ -4,6 +4,26 @@ This is a custom build based on the upstream Ardour **9.10** tag
 (`820eaaa7f53daab5c4e48831018dc4bbd6ff625c`). It uses Ardour's normal
 session format and keeps the upstream license and credits.
 
+## Scroll protection, plugin settings and editor controls
+
+Wheel and trackpad scrolling share the navigation path. Scroll over faders,
+clocks, track controls, notes and regions to navigate their container without
+editing. With no scrollable parent the gesture does nothing. Pinch zoom and
+click-drag editing are separate. Embedded native plugin views lose wheel input.
+Separate third-party windows may handle events outside this path.
+
+Track and bus plugin Undo checks pending edits and, for manual controls, can
+compare saved plugin state on demand for an unreported change. Plugin toolbar
+Undo and Redo only step a matching setting at the top of session history.
+Use Edit > Undo for intervening edits. Automation and recording exclusions
+remain. State must be reported or serialized by the plugin.
+
+Type a VS value and press Return. Closing keeps it active. Click VS again
+to restore normal speed. Check 50%, 75%, negative semitones and external sync.
+Check the black MASTER header selected and frozen. Open each Hearing
+Compensation prompt after moving Preferences between displays and near edges.
+Interactive validation of these changes is pending.
+
 ## Piano-roll click to locate
 
 With Click to Locate enabled, use the selection tool in a timeline MIDI

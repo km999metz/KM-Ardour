@@ -18,6 +18,8 @@ public:
 	static void end_state (std::shared_ptr<ARDOUR::PluginInsert>);
 	static void finish_pending (std::shared_ptr<ARDOUR::PluginInsert>);
 	static void drain ();
+	bool matches_next (bool redo) const;
+	bool step (bool redo);
 	~KMPluginUndo ();
 
 private:

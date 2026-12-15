@@ -72,7 +72,15 @@ CueEditor::CueEditor (std::string const & name, bool with_transport)
 	_canvas_hscrollbar->signal_button_press_event().connect (sigc::mem_fun (*this, &CueEditor::hscroll_press), false);
 	_canvas_hscrollbar->signal_button_release_event().connect (sigc::mem_fun (*this, &CueEditor::hscroll_release), false);
 
-	_canvas.signal_scroll_event().connect (sigc::mem_fun (*this, &CueEditor::canvas_scroll_event));
+	g_object_set_data (G_OBJECT (_canvas.gobj ()), "km-scroll-navigation", GINT_TO_POINTER (1));
+	_canvas.signal_scroll_event ().connect ([this] (GdkEventScroll* ev) {
+		if (ev->direction == GDK_SCROLL_UP || ev->direction == GDK_SCROLL_DOWN) {
+			vertical_adjustment.set_value (vertical_adjustment.get_value () + (ev->direction == GDK_SCROLL_UP ? -24.0 : 24.0));
+		} else {
+			canvas_scroll_event (ev);
+		}
+		return true;
+	}, false);
 
 	horizontal_adjustment.signal_value_changed().connect (sigc::mem_fun (*this, &CueEditor::scrolled));
 

@@ -736,22 +736,26 @@ PlugUIBase::add_common_widgets (Gtk::HBox* b, bool with_focus)
 void
 PlugUIBase::km_undo ()
 {
-	if (_pi) { PublicEditor::instance ().undo (1); }
+	auto history = _km_plugin_undo;
+	if (history && !history->step (false)) {
+		warning << _("No undoable setting for this plugin at the top of the session history. Use Edit > Undo for earlier edits.") << endmsg;
+	}
 }
 
 void
 PlugUIBase::km_redo ()
 {
-	if (_pi) { PublicEditor::instance ().redo (1); }
+	auto history = _km_plugin_undo;
+	if (history) { history->step (true); }
 }
 
 void
 PlugUIBase::km_history_changed ()
 {
-	_km_undo_button.set_sensitive (_pi && _pi->session ().undo_depth () > 0);
-	_km_redo_button.set_sensitive (_pi && _pi->session ().redo_depth () > 0);
-	set_tooltip (_km_undo_button, _pi ? string_compose (_("Undo the last session edit: %1"), _pi->session ().next_undo ()) : _("Undo the last session edit"));
-	set_tooltip (_km_redo_button, _pi ? string_compose (_("Redo the last session edit: %1"), _pi->session ().next_redo ()) : _("Redo the last session edit"));
+	_km_undo_button.set_sensitive (bool (_km_plugin_undo));
+	_km_redo_button.set_sensitive (_km_plugin_undo && _km_plugin_undo->matches_next (true));
+	set_tooltip (_km_undo_button, _km_plugin_undo && _km_plugin_undo->matches_next (false) ? string_compose (_("Undo %1"), _pi->session ().next_undo ()) : _("Check for a setting change in this plugin and undo it"));
+	set_tooltip (_km_redo_button, _("Redo a setting change in this plugin"));
 }
 
 void

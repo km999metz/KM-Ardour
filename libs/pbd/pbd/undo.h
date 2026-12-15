@@ -52,6 +52,7 @@ public:
 		return _clearing;
 	}
 
+	Command const* sole_command () const { return actions.size () == 1 ? actions.front () : nullptr; }
 	void add_command (PBD::Command* const);
 	void remove_command (PBD::Command* const);
 
@@ -103,6 +104,12 @@ public:
 	unsigned long redo_depth () const
 	{
 		return RedoList.size ();
+	}
+
+	Command const* next_single_command (bool redo) const
+	{
+		auto const& list = redo ? RedoList : UndoList;
+		return list.empty () ? nullptr : list.back ()->sole_command ();
 	}
 
 	std::string next_undo () const

@@ -97,6 +97,7 @@ class SettingsCommand : public PBD::Command
 {
 public:
 	explicit SettingsCommand (std::shared_ptr<Edit> e) : edit (e) {}
+	bool matches (std::shared_ptr<PluginInsert> const& pi) const { return pi && edit->processor_id == pi->id (); }
 	~SettingsCommand () override { drop_references (); }
 	void undo () override { apply (false); }
 	void operator() () override { apply (true); }
@@ -469,6 +470,32 @@ void KMPluginUndo::begin_state (std::shared_ptr<PluginInsert> pi, std::string co
 void KMPluginUndo::end_state (std::shared_ptr<PluginInsert> pi)
 {
 	if (pi) { pi->km_end_state_edit (); }
+}
+
+bool KMPluginUndo::matches_next (bool redo) const
+{
+	auto pi = _impl->insert.lock ();
+	if (!pi) { return false; }
+	auto cmd = dynamic_cast<SettingsCommand const*> (pi->session ().history ().next_single_command (redo));
+	return cmd && cmd->matches (pi);
+}
+
+bool KMPluginUndo::step (bool redo)
+{
+	drain ();
+	auto pi = _impl->valid ();
+	if (!pi || pi->session ().current_reversible_command () || _impl->state_before) { return false; }
+	/* An editor can serialize a change without notifying its host. Compare
+	 * only on an explicit Undo, outside the plugin callback and audio thread.
+	 * Never duplicate an already queued or settling parameter gesture. */
+	if (!redo && _impl->current.expired () && _impl->baseline && _impl->touches.empty () && !_impl->group_depth) {
+		_impl->opaque_change ();
+	}
+	if (!matches_next (redo)) { return false; }
+	_impl->seal ();
+	if (redo) { pi->session ().redo (1); }
+	else { pi->session ().undo (1); }
+	return true;
 }
 
 void KMPluginUndo::finish_pending (std::shared_ptr<PluginInsert> pi)
