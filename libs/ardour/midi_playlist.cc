@@ -30,6 +30,7 @@
 
 #include "ardour/debug.h"
 #include "ardour/midi_model.h"
+#include "ardour/km_midi_expression.h"
 #include "ardour/midi_playlist.h"
 #include "ardour/midi_region.h"
 #include "ardour/midi_source.h"
@@ -308,14 +309,26 @@ MidiPlaylist::render (MidiChannelFilter* filter)
 		return;
 	}
 
-	if (regs.size() == 1) {
-		wpr.acquire ();
-		_rendered.clear ();
-		std::shared_ptr<MidiRegion> mr = regs.front ();
-		DEBUG_TRACE (DEBUG::MidiPlaylistIO, string_compose ("render from %1\n", mr->name()));
-		mr->render (_rendered, 0, _note_mode, filter);
-		DEBUG_TRACE (DEBUG::MidiPlaylistIO, string_compose ("---- End MidiPlaylist::render, events: %1\n", _rendered.size()));
-		return;
+	/* Release expression at the end of a performance. Overlapping
+	 * regions may share a MIDI channel and must not reset one another.
+	 * Keep adjacent slices of the same continuous take together. */
+	std::vector<samplepos_t> ends;
+	regs.sort ([] (std::shared_ptr<MidiRegion> const& a, std::shared_ptr<MidiRegion> const& b) {
+		return a->position () < b->position ();
+	});
+	std::shared_ptr<MidiRegion> last;
+	for (auto const& r : regs) {
+		const auto start = r->position ().samples ();
+		const auto end = r->end_position ().samples ();
+		if (!last || start > ends.back () ||
+		    (start == ends.back () && (last->midi_source () != r->midi_source () ||
+		                               last->source_position () != r->source_position ()))) {
+			ends.push_back (end);
+			last = r;
+		} else if (end > ends.back ()) {
+			ends.back () = end;
+			last = r;
+		}
 	}
 
 	RegionSortByLayer cmp;
@@ -455,13 +468,30 @@ MidiPlaylist::render (MidiChannelFilter* filter)
 		}
 	}
 
+	/* Build the extra events before taking the realtime buffer lock. At
+	 * a shared boundary the next region's actual input wins. */
+	KMExpression::Releases releases;
+	auto boundary = ends.begin ();
+	for (auto i = evlist.begin (); i != evlist.end (); ++i) {
+		auto ev = *i;
+		while (boundary != ends.end () && *boundary <= ev->time ()) {
+			releases.finish ([&] (KMExpression::Message const& msg) {
+				evlist.insert (i, new Evoral::Event<samplepos_t> (Evoral::MIDI_EVENT, *boundary, msg.size (), const_cast<uint8_t*> (msg.data), true));
+			});
+			++boundary;
+		}
+		if (ev->is_midi ()) releases.observe (ev->buffer (), ev->size ());
+	}
+	if (boundary != ends.end ()) {
+		releases.finish ([&] (KMExpression::Message const& msg) {
+			evlist.write (*boundary, Evoral::MIDI_EVENT, msg.size (), msg.data);
+		});
+	}
+
 	wpr.acquire ();
 	_rendered.clear ();
-
-	/* Copy ordered events from event list to _rendered. */
-	for (Evoral::EventList<samplepos_t>::iterator e = evlist.begin(); e != evlist.end(); ++e) {
-		Evoral::Event<samplepos_t>* ev (*e);
-		_rendered.write (ev->time(), ev->event_type(), ev->size(), ev->buffer());
+	for (auto ev : evlist) {
+		_rendered.write (ev->time (), ev->event_type (), ev->size (), ev->buffer ());
 		delete ev;
 	}
 

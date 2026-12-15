@@ -4,6 +4,36 @@ This is a custom build based on the upstream Ardour **9.10** tag
 (`820eaaa7f53daab5c4e48831018dc4bbd6ff625c`). It uses Ardour's normal
 session format and keeps the upstream license and credits.
 
+## MIDI performance copies and clip boundaries
+
+Whole timeline regions keep their MIDI sources, including bends, CC and
+pressure. Rendering a trim or split now restores values already in effect
+in that source at its new left edge. Shared sources are never rewritten by
+this operation. Playback releases displaced pitch, channel pressure and
+performance controllers (1, 2, 4, 11, 64–69 and 74) at the end, grouping
+overlaps and contiguous slices of a continuous source. This avoids a global
+reset and preserves unrelated mixer, program and bank settings. Seeking
+before a lane's first point no longer pulls that later bend back in time.
+Channel mapping also covers bends on channels 2–16.
+
+Piano-roll copy, duplication and copy-drag snapshot controller points in
+the selected phrase on the relevant channels, with key-specific poly pressure.
+Pasting merges those points into the destination MIDI model with undo history.
+Channel-wide events still affect simultaneous notes on the same channel.
+A different instrument or patch may interpret the same message differently.
+This does not convert plugin parameter automation, infer unrecorded wheel
+movements, or reconstruct events missing from previously pasted notes.
+
+The standalone test in tools/km/tests/midi_expression_check.cc checks pitch
+encoding on all channels and selective releases. Extracted C++ tests of the
+channel filter and control-list lookup (using simplified tick types) also
+ran on Linux. These are not interactive Mac session tests. On a copy of a
+session, record a bend, pedal and wheel gesture through a split. Copy the
+second half to another track with the same preset. Play from before the
+copy and verify the following independent take is in tune. Repeat with
+piano-roll selection, undo/redo, saving and reopening. Check locating with
+a bend later in the region and channels 2–16 forced to channel 1.
+
 ## Scroll protection, plugin settings and editor controls
 
 Wheel and trackpad scrolling share the navigation path. Scroll over faders,

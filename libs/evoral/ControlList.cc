@@ -1750,6 +1750,13 @@ ControlList::rt_safe_earliest_event_discrete_unlocked (timepos_t const& start_ti
 {
 	timepos_t start = start_time;
 
+	/* A previous iterator can have consumed the point at start, leaving
+	 * first one point ahead. A new inclusive read (e.g. cloning a MIDI
+	 * region) must see it again. Keep the fast path for advancing reads.
+	 */
+	if (inclusive && _search_cache.left == start) {
+		_search_cache.left = timepos_t::max (time_domain());
+	}
 	build_search_cache_if_necessary (start);
 
 	if (_search_cache.first != _events.end ()) {
@@ -1819,8 +1826,8 @@ ControlList::rt_safe_earliest_event_linear_unlocked (Temporal::timepos_t const& 
 		/* if there is an event between [start ... start + min_x_delta], use it,
 		 */
 		build_search_cache_if_necessary (start);
-		const ControlEvent* first = *_search_cache.first;
 		if (_search_cache.first != _events.end ()) {
+			const ControlEvent* first = *_search_cache.first;
 			if (((first->when > start) || (inclusive && first->when == start)) && ((first->when < start + min_x_delta) || (!inclusive && first->when == start + min_x_delta))) {
 				x = first->when;
 				y = first->value;
@@ -1837,6 +1844,15 @@ ControlList::rt_safe_earliest_event_linear_unlocked (Temporal::timepos_t const& 
 	 */
 
 	start += min_x_delta;
+
+	/* Starting on the final control point needs no following point for
+	 * interpolation. This also covers a region trimmed exactly here.
+	 */
+	if (inclusive && start == _events.back ()->when) {
+		x = start;
+		y = _events.back ()->value;
+		return true;
+	}
 
 	// Hack to avoid infinitely repeating the same event
 	build_search_cache_if_necessary (start);

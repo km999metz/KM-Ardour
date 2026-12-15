@@ -51,6 +51,7 @@
 #include "ardour/event_type_map.h"
 #include "ardour/meter.h"
 #include "ardour/midi_playlist.h"
+#include "ardour/km_midi_expression.h"
 #include "ardour/midi_port.h"
 #include "ardour/midi_region.h"
 #include "ardour/midi_track.h"
@@ -508,12 +509,19 @@ MidiTrack::non_realtime_locate (samplepos_t spos)
 		std::shared_ptr<Evoral::Control> rcontrol;
 
 		if (midi_control && (rcontrol = region->control (midi_control->parameter()))) {
-			if (rcontrol->list()->size() > 0) {
-				/* this both sets the AutomationControl value
-				 * and* sends a MIDI message.
-				 */
-				midi_control->set_value (rcontrol->list()->eval (pos_beats), Controllable::NoGroup);
+			auto list = rcontrol->list ();
+			if (!list || list->empty ()) continue;
+			/* eval() extrapolates the first point backwards. A later bend
+			 * must never detune earlier notes when locating or rewinding. */
+			if (list->when (true) > pos_beats) {
+				if (parameter.type () == MidiPitchBenderAutomation ||
+				    parameter.type () == MidiChannelPressureAutomation ||
+				    (parameter.type () == MidiCCAutomation && KMExpression::performance_cc (parameter.id ()))) {
+					midi_control->set_value (list->descriptor ().normal, Controllable::NoGroup);
+				}
+				continue;
 			}
+			midi_control->set_value (list->eval (pos_beats), Controllable::NoGroup);
 		}
 	}
 }

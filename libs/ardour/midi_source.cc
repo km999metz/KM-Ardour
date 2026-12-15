@@ -267,8 +267,9 @@ MidiSource::midi_read (const ReaderLock&                  lm,
 				time_samples = loop_range->squish (seb).samples();
 			}
 
-			const uint8_t status           = i->buffer()[0];
-			const bool    is_channel_event = (0x80 <= (status & 0xF0)) && (status <= 0xE0);
+			/* The low nibble is the channel, including for bends on 2–16. */
+			const uint8_t command          = i->buffer()[0] & 0xF0;
+			const bool    is_channel_event = (0x80 <= command) && (command <= 0xE0);
 
 			if (filter && is_channel_event) {
 				/* Copy event so the filter can modify the channel.  I'm not

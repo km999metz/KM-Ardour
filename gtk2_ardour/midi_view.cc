@@ -28,6 +28,7 @@
 #include <cmath>
 #include <algorithm>
 #include <ostream>
+#include <memory>
 
 #include <ytkmm/ytkmm.h>
 
@@ -3408,6 +3409,7 @@ MidiView::note_dropped (NoteBase *, timecnt_t const & d_qn, int8_t dnote, bool c
 	uint8_t highest_note_difference   = 0;
 
 	Temporal::Beats last_note_off;
+	std::unique_ptr<MidiCutBuffer> dragged;
 
 	std::shared_ptr<MidiTrack> mt  (midi_track());
 	MusicalKey const * key (mt->key());
@@ -3488,6 +3490,8 @@ MidiView::note_dropped (NoteBase *, timecnt_t const & d_qn, int8_t dnote, bool c
 		}
 
 		start_note_diff_command (_("copy notes"));
+		Notes original_notes;
+		std::map<uint8_t, uint8_t> pitch_map;
 
 		for (auto & copy_event : _copy_drag_events) {
 
@@ -3509,6 +3513,8 @@ MidiView::note_dropped (NoteBase *, timecnt_t const & d_qn, int8_t dnote, bool c
 
 			new_pitch = (conformed_pitch & 0x7f);
 
+			original_notes.insert (std::make_shared<NoteType> (*copy_event->note ()));
+			pitch_map[original_pitch] = static_cast<uint8_t> (new_pitch);
 			copy_event->note()->set_time (new_time);
 			last_note_off = std::max (last_note_off, copy_event->note()->end_time());
 
@@ -3528,12 +3534,20 @@ MidiView::note_dropped (NoteBase *, timecnt_t const & d_qn, int8_t dnote, bool c
 		}
 
 		_copy_drag_events.clear ();
+		if (!original_notes.empty ()) {
+			dragged.reset (new MidiCutBuffer (_editing_context.session ()));
+			dragged->set (original_notes);
+			dragged->capture_controllers (*_model, &pitch_map);
+		}
 	}
 
 
 	apply_note_diff (true /*subcommand, we don't want this to start a new commit*/, copy);
 
 	if (_midi_region) {
+		if (dragged) {
+			dragged->paste_controllers (*_model, *_midi_region->midi_source (), _editing_context.history (), d_qn.beats ());
+		}
 		Temporal::Beats lno (_midi_region->source_beats_to_absolute_time (last_note_off).beats());
 		if (lno > _midi_region->end_position().beats()) {
 			if (_midi_region->playlist()) {
@@ -4280,6 +4294,7 @@ MidiView::_duplicate_notes (int times)
 
 	list<Evoral::event_id_t> to_be_selected;
 
+	std::unique_ptr<MidiCutBuffer> phrase (selection_as_cut_buffer ());
 	start_note_diff_command (_("duplicate notes"));
 
 	for (auto const & n : _selection) {
@@ -4289,25 +4304,19 @@ MidiView::_duplicate_notes (int times)
 		to_be_selected.push_back (new_note->id());
 	}
 
-	bool need_commit = true;
-
+	apply_note_diff (true, true);
 	if (_midi_region) {
+		phrase->paste_controllers (*_model, *_midi_region->midi_source (), _editing_context.history (), delta);
 		Temporal::Beats lno (_midi_region->source_beats_to_absolute_time (last_note_time + delta).beats());
 		if (lno > _midi_region->end_position().beats()) {
-			apply_note_diff (true, true);
 			if (_midi_region->playlist()) {
 				_midi_region->playlist()->clear_owned_changes ();
 			}
 			_midi_region->trim_end (timepos_t (lno));
 			_editing_context.add_command (new StatefulDiffCommand (_midi_region));
-			_editing_context.commit_reversible_command ();
-			need_commit = false;
 		}
 	}
-
-	if (need_commit) {
-		apply_note_diff (false, true);
-	}
+	_editing_context.commit_reversible_command ();
 
 	clear_selection_internal ();
 	select_notes (to_be_selected, true);
@@ -4682,6 +4691,9 @@ MidiView::selection_as_cut_buffer () const
 
 	MidiCutBuffer* cb = new MidiCutBuffer (_editing_context.session());
 	cb->set (notes);
+	if (_model) {
+		cb->capture_controllers (*_model);
+	}
 
 	return cb;
 }
@@ -4729,7 +4741,7 @@ MidiView::paste_internal (timepos_t const & pos, unsigned paste_count, float tim
 		return;
 	}
 
-	if (mcb.empty()) {
+	if (mcb.notes ().empty () || times < 1.f) {
 		return;
 	}
 
@@ -4739,9 +4751,12 @@ MidiView::paste_internal (timepos_t const & pos, unsigned paste_count, float tim
 
 	const Temporal::Beats snap_beats    = get_grid_beats(pos);
 	const Temporal::Beats first_time    = (*mcb.notes().begin())->time();
-	const Temporal::Beats last_time     = (*mcb.notes().rbegin())->end_time();
+	Temporal::Beats last_time;
+	for (auto const& note : mcb.notes ()) {
+		last_time = std::max (last_time, note->end_time ());
+	}
 	const Temporal::Beats duration      = last_time - first_time;
-	const Temporal::Beats snap_duration = duration.round_to_multiple (snap_beats);
+	const Temporal::Beats snap_duration = snap_beats > Temporal::Beats () ? duration.round_to_multiple (snap_beats) : duration;
 	const Temporal::Beats paste_offset  = snap_duration * int32_t (paste_count);
 	const Temporal::Beats quarter_note  = _midi_region->absolute_time_to_source_beats (pos) + paste_offset;
 	Temporal::Beats       end_point;
@@ -4757,13 +4772,13 @@ MidiView::paste_internal (timepos_t const & pos, unsigned paste_count, float tim
 		for (auto const & note : mcb.notes()) {
 
 			std::shared_ptr<NoteType> copied_note (new NoteType (*(note.get())));
-			copied_note->set_time (quarter_note + copied_note->time() - first_time);
+			copied_note->set_time (quarter_note + duration * n + copied_note->time() - first_time);
 			copied_note->set_id (Evoral::next_event_id());
 
 			/* make all newly added notes selected */
 
 			note_diff_add_note (copied_note, true);
-			end_point = copied_note->end_time();
+			end_point = std::max (end_point, copied_note->end_time ());
 		}
 	}
 
@@ -4776,7 +4791,7 @@ MidiView::paste_internal (timepos_t const & pos, unsigned paste_count, float tim
 
 		DEBUG_TRACE (DEBUG::CutNPaste, string_compose ("Paste extended region from %1 to %2\n", region_end, end));
 
-		// XXXX _midi_region->clear_changes ();
+		_midi_region->clear_changes ();
 		/* we probably need to get the snap modifier somehow to make this correct for non-musical use */
 		_midi_region->set_length (_midi_region->position().distance (end));
 		_editing_context.add_command (new StatefulDiffCommand (_midi_region));
@@ -4787,6 +4802,9 @@ MidiView::paste_internal (timepos_t const & pos, unsigned paste_count, float tim
 
 	_model->apply_diff_command_as_subcommand (_editing_context.history(), _note_diff_command);
 	_note_diff_command = nullptr;
+	for (int n = 0; n < (int) times; ++n) {
+		mcb.paste_controllers (*_model, *_midi_region->midi_source (), _editing_context.history (), quarter_note + duration * n - first_time);
+	}
 }
 
 struct EventNoteTimeEarlyFirstComparator {

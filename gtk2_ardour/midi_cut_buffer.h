@@ -19,11 +19,18 @@
 
 #pragma once
 
+#include <map>
+#include <vector>
+
 #include "temporal/beats.h"
 
 #include "ardour/automatable_sequence.h"
 
+namespace PBD { class HistoryOwner; }
+
 namespace ARDOUR {
+	class MidiModel;
+	class MidiSource;
 	class Session;
 }
 
@@ -40,7 +47,17 @@ public:
 
 	void set (const Evoral::Sequence<TimeType>::Notes&);
 
+	void capture_controllers (ARDOUR::MidiModel&, std::map<uint8_t, uint8_t> const* pitch_map = nullptr);
+	void paste_controllers (ARDOUR::MidiModel&, ARDOUR::MidiSource&, PBD::HistoryOwner&, TimeType offset) const;
+
 private:
+	struct ControllerSpan {
+		TimeType end;
+		Evoral::ControlList::InterpolationStyle interpolation;
+		std::vector<std::pair<TimeType, double> > points;
+	};
+
+	std::map<Evoral::Parameter, ControllerSpan> _spans;
 	TimeType _origin;
 };
 

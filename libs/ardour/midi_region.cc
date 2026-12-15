@@ -41,6 +41,8 @@
 #include "ardour/file_source.h"
 #include "ardour/automation_control.h"
 #include "ardour/midi_cursor.h"
+#include "ardour/midi_channel_filter.h"
+#include "ardour/km_midi_expression.h"
 #include "ardour/midi_model.h"
 #include "ardour/midi_region.h"
 #include "ardour/midi_ring_buffer.h"
@@ -346,6 +348,43 @@ MidiRegion::render_range (Evoral::EventSink<samplepos_t>& dst,
 	/* This call reads events from a source and writes them to `dst' timed in session samples */
 
 	Source::ReaderLock lm (src->mutex());
+
+	/* A trimmed region still owns its source. Reconstruct the controller
+	 * values held across the cut, without inserting points in that source
+	 * (it may be shared). Never anticipate a gesture later in the take. */
+	if (read_start.beats () > Temporal::Beats () && src->model ()) {
+		auto const m = src->model ();
+		PBD::Mutex::Lock guard (m->control_lock ());
+		const samplepos_t at = (source_position () + read_start).samples ();
+		for (auto const& item : m->controls ()) {
+			auto const& param = item.first;
+			if (_filtered_parameters.count (param)) continue;
+			unsigned status;
+			switch (param.type ()) {
+			case MidiPitchBenderAutomation: status = 0xe0; break;
+			case MidiChannelPressureAutomation: status = 0xd0; break;
+			case MidiNotePressureAutomation: status = 0xa0; break;
+			case MidiCCAutomation:
+				/* Exclude bank selectors, paired data entry and mode commands. */
+				if (param.id () == 0 || param.id () == 32 || param.id () == 6 ||
+				    param.id () == 38 || (param.id () >= 96 && param.id () <= 101) ||
+				    param.id () >= 120) continue;
+				status = 0xb0;
+				break;
+			default: continue;
+			}
+			auto const list = item.second->list ();
+			if (!list) continue;
+			PBD::RWLock::ReaderLock lk (list->lock ());
+			if (list->empty () || list->front ()->when >= read_start || list->has_event_at (read_start)) continue;
+			const double v = list->unlocked_eval (read_start);
+			if (!std::isfinite (v) || v < 0 || v > (status == 0xe0 ? 16383 : 127)) continue;
+			auto msg = KMExpression::encode (status | param.channel (), param.id (), std::lround (v));
+			if (!filter || !filter->filter (msg.data, msg.size ())) {
+				dst.write (at, Evoral::MIDI_EVENT, msg.size (), msg.data);
+			}
+		}
+	}
 
 	src->midi_read (
 		lm, // source lock
