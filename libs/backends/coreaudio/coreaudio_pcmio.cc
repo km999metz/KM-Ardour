@@ -1204,10 +1204,10 @@ CoreAudioPCM::km_hc_design_fir (double rate,uint64_t target,int ch,double* coeff
 		const double hz=k*rate/KM_FFT;
 		int lo=0;
 		while(lo<7 && hz>ARDOUR::km_hc_freq[lo+1])++lo;
-		const double gain0=ARDOUR::km_hc_gain(target,ch,lo);
+		const double gain0=ARDOUR::km_hc_monitor_db(target,ch,lo);
 		double gain=gain0;
 		if(lo<7 && hz>ARDOUR::km_hc_freq[lo]) {
-			const double gain1=ARDOUR::km_hc_gain(target,ch,lo+1);
+			const double gain1=ARDOUR::km_hc_monitor_db(target,ch,lo+1);
 			const double mix=std::log(hz/ARDOUR::km_hc_freq[lo])/std::log(ARDOUR::km_hc_freq[lo+1]/ARDOUR::km_hc_freq[lo]);
 			gain=gain0+(gain1-gain0)*mix;
 		}
@@ -1224,7 +1224,8 @@ CoreAudioPCM::km_hc_design_fir (double rate,uint64_t target,int ch,double* coeff
 bool
 CoreAudioPCM::km_hc_play_trial (unsigned band, uint64_t gains,double rate)
 {
-	if (!ARDOUR::km_hc_valid_trial(band) || !_km_hc_route.load() || !ARDOUR::km_hc_valid_packed(gains) ||
+	if (!ARDOUR::km_hc_valid_trial(band) || !_km_hc_route.load() || !ARDOUR::km_hc_valid_target(gains) ||
+	    ARDOUR::km_hc_music_trial(band)!=ARDOUR::km_hc_music_target(gains) ||
 	    !std::isfinite(rate)||rate<18000.||rate>384000.||_km_hc_trial_state.load()==1) return false;
 	double coefficients[KM_TAPS];
 	for(int ch=0;ch<2;++ch) {
@@ -1254,15 +1255,17 @@ CoreAudioPCM::km_hc_render_trial (uint32_t nframes,double rate,bool allowed)
 	}
 	const unsigned code=_km_hc_trial_band.load();
 	if (!ARDOUR::km_hc_valid_trial(code)) {km_hc_cancel_trial();return false;}
-	const unsigned band=ARDOUR::km_hc_trial_band(code);
-	const int reference=ARDOUR::km_hc_trial_reference(code);
+	const bool music=ARDOUR::km_hc_music_trial(code);
+	const unsigned band=music?8:ARDOUR::km_hc_trial_band(code);
+	const int reference=music?0:ARDOUR::km_hc_trial_reference(code);
 	const uint32_t serial=_km_hc_trial_serial.load();
 	if ((band<8 && ARDOUR::km_hc_freq[band]>=.45*rate) ||
 	    (band==8 && ARDOUR::km_hc_freq[7]>=.45*rate)) {km_hc_cancel_trial();return false;}
 	if (_km_hc_trial_seen!=serial) {
 		_km_hc_trial_rate=rate; _km_hc_trial_pos=0;
 		_km_hc_trial_length=uint32_t(rate*ARDOUR::km_hc_trial_seconds);
-		for(unsigned i=0;i<8;++i) if(band==8||band==i)
+		if(music) _km_hc_music.configure(rate,code-28);
+		else for(unsigned i=0;i<8;++i) if(band==8||band==i)
 			_km_hc_trial_noise[i].configure(rate,ARDOUR::km_hc_freq[i],0x9e3779b9U*(i+1U)+serial);
 		for(int ch=0;ch<2;++ch) {
 			KMFIR& bank=_km_hc_trial_filters[ch];
@@ -1284,8 +1287,12 @@ CoreAudioPCM::km_hc_render_trial (uint32_t nframes,double rate,bool allowed)
 		if(_km_hc_trial_pos<_km_hc_trial_length && _km_hc_trial_state.load()==1 && _km_hc_trial_serial.load()==serial) {
 			const double env=std::max(0.,std::min(1.,std::min(_km_hc_trial_pos/ramp,(_km_hc_trial_length-1-_km_hc_trial_pos)/ramp)));
 			double mono=0.;
-			for(unsigned i=0;i<8;++i) if(band==8||band==i) mono+=_km_hc_trial_noise[i].next();
-			mono*=.025*(band==8?0.3535533905932738:1.);
+			if(music) {
+				mono=_km_hc_music.next(_km_hc_trial_pos);
+			} else {
+				for(unsigned i=0;i<8;++i) if(band==8||band==i) mono+=_km_hc_trial_noise[i].next();
+				mono*=.025*(band==8?0.3535533905932738:1.);
+			}
 			for(unsigned ch=0;ch<2;++ch) {
 				KMFIR& bank=_km_hc_trial_filters[ch];
 				bank.history[bank.pos]=mono;

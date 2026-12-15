@@ -91,5 +91,68 @@ int main() {
     for(int i=0;i<48000;++i) {double y=x.next();assert(std::isfinite(y)&&std::abs(y)<=1.);power+=y*y;}
     assert(power>1.);
   }
+  // Music EQ uses a separate key. It can be disabled without changing the
+  // original eight-band result or legacy slider strengths.
+  KMMusicProfile m;
+  m.enabled=true;
+  const std::string original=km_hc_store_calibration("",a,true,prior);
+  for(int level=0;level<=100;++level) for(int step=-12;step<=12;++step) {
+    m.tone=level;m.balance=step;
+    const auto d=m.store(original,a);
+    const auto back=KMMusicProfile::load(d,a);
+    assert(back.enabled && back.tone==level && back.balance==step);
+    assert(!KMMusicProfile::load(d,b).enabled);
+    const auto p=km_hc_monitor_target(strength_base,d,a,29,100);
+    assert(km_hc_music_target(p)&&km_hc_valid_target(p));
+    for(unsigned i=0;i<8;++i) {
+      const double l=km_hc_monitor_db(p,0,i),r=km_hc_monitor_db(p,1,i);
+      assert(std::abs(r-l-step*.25)<1.e-10);
+      assert(l<=12.&&r<=12.);
+    }
+    KMMusicProfile off=back;off.enabled=false;
+    assert(km_hc_monitor_target(strength_base,off.store(d,a),a,29,100)==km_hc_scale_strength(prior,29,100));
+  }
+  assert(!km_hc_valid_target(~uint64_t(0)));
+  assert(!KMMusicProfile::load(a+"-music2=0;",a).enabled);
+  m.balance=0;
+  for(unsigned g=0;g<4;++g) {
+    for(int delta=-4;delta<=4;++delta) {
+      m.cuts[g]=delta;
+      m.checked=true;
+      const auto back=KMMusicProfile::load(m.store(original,a),a);
+      assert(back.checked&&back.cuts[g]==delta);
+      const auto p=back.target(prior);
+      for(unsigned i=0;i<8;++i) {
+        assert(km_hc_monitor_db(p,1,i)-km_hc_monitor_db(p,0,i)==(i/2==g ? .5*delta : 0.));
+      }
+    }
+    m.cuts[g]=0;
+  }
+  KMMusicSearch search;
+  assert(search.respond(0)==KMMusicSearch::More);
+  assert(search.respond(-1)==KMMusicSearch::More&&search.current==1);
+  assert(search.respond(0)==KMMusicSearch::More);
+  assert(search.respond(0)==KMMusicSearch::Done);
+  KMMusicSearch inconsistent;
+  for(int n=0;n<14;++n)assert(inconsistent.respond(n%2?-1:1)==KMMusicSearch::More);
+  assert(inconsistent.respond(0)==KMMusicSearch::Failed);
+  for(int dir:{-1,1}) {
+    KMMusicSearch edge;
+    for(int i=0;i<4;++i) assert(edge.respond(dir)==KMMusicSearch::More);
+    assert(edge.respond(dir)==KMMusicSearch::Failed);
+  }
+  assert(!km_hc_valid_trial(33));
+  for(double sr:{44100.,48000.,96000.}) for(unsigned g=0;g<5;++g) {
+    assert(km_hc_music_trial(28+g) && km_hc_valid_trial(28+g));
+    KMMusicStimulus x,y;
+    x.configure(sr,g);y.configure(sr,g);
+    double energy=0.;
+    for(uint32_t i=0;i<sr*3;++i) {
+      const double v=x.next(i);
+      assert(std::isfinite(v)&&std::abs(v)<.1&&v==y.next(i));
+      energy+=v*v;
+    }
+    assert(energy>.01);
+  }
   std::cout<<"KM stereo calibration helper checks passed\n";
 }

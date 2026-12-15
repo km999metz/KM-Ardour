@@ -159,13 +159,108 @@ inline std::string km_hc_store_calibration(const std::string& data,const std::st
   if(save&&km_hc_valid_packed(packed)) out+=prefix+std::to_string(packed)+";";
   return out;
 }
+/* Music profiles coexist with the original eight-band records. A single
+ * atomic word still describes the entire stereo FIR. Only the runtime word
+ * has an F tag, impossible in a legacy record (every nibble <= 12). */
+struct KMMusicProfile {
+  bool enabled=false;
+  bool checked=false;
+  int tone=50;               // shared percent of the mean audiogram curve
+  int balance=0;             // quarter dB, positive moves right
+  int cuts[4]={0,0,0,0};     // half dB, positive moves right
+
+  // Keep the existing preference parser and its validation. Use decimal
+  // digits across nibbles for the two fields that need more than four bits.
+  uint64_t record() const {
+    uint64_t p=0;
+    for(unsigned i=0;i<4;++i) p=km_hc_set_gain(p,0,i,cuts[i]+4);
+    p=km_hc_set_gain(p,0,4,(balance+12)%10);
+    p=km_hc_set_gain(p,0,5,(balance+12)/10);
+    p=km_hc_set_gain(p,0,6,tone%10);
+    p=km_hc_set_gain(p,0,7,tone/10);
+    p=km_hc_set_gain(p,1,0,enabled?1:0);
+    return km_hc_set_gain(p,1,1,checked?1:0);
+  }
+  bool valid() const {
+    if(tone<0 || tone>100 || std::abs(balance)>12) return false;
+    for(int cut:cuts) if(std::abs(cut)>4) return false;
+    return true;
+  }
+  static KMMusicProfile load(const std::string& data,const std::string& key) {
+    KMMusicProfile m;
+    uint64_t p=0;
+    if(key.empty()||!km_hc_get_calibration(data,key+"-music2",p)) return m;
+    for(unsigned i=0;i<4;++i) m.cuts[i]=km_hc_gain(p,0,i)-4;
+    m.balance=km_hc_gain(p,0,4)+10*km_hc_gain(p,0,5)-12;
+    m.tone=km_hc_gain(p,0,6)+10*km_hc_gain(p,0,7);
+    m.enabled=km_hc_gain(p,1,0)==1;
+    m.checked=km_hc_gain(p,1,1)==1;
+    return m.valid()&&m.record()==p?m:KMMusicProfile();
+  }
+  std::string store(const std::string& data,const std::string& key) const {
+    if(key.empty()||!valid()) return data;
+    return km_hc_store_calibration(data,key+"-music2",true,record());
+  }
+  uint64_t target(uint64_t prior) const {
+    if(!valid() || !km_hc_valid_packed(prior)) return 0;
+    uint64_t p=(uint64_t(15)<<60)|(uint64_t(tone)<<53)|(uint64_t(balance+12)<<48);
+    for(unsigned i=0;i<4;++i) p|=uint64_t(cuts[i]+4)<<(32+4*i);
+    for(unsigned i=0;i<8;++i) {
+      const int mean=(km_hc_gain(prior,0,i)+km_hc_gain(prior,1,i)+1)/2;
+      p=km_hc_set_gain(p,0,i,mean);
+    }
+    return p;
+  }
+};
+inline bool km_hc_music_target(uint64_t p) {return (p>>60)==15;}
+inline bool km_hc_valid_target(uint64_t p) {
+  if(!km_hc_music_target(p)) return km_hc_valid_packed(p);
+  if(((p>>53)&127)>100 || ((p>>48)&31)>24) return false;
+  for(unsigned i=0;i<4;++i) if(km_hc_gain(p,1,i)>8) return false;
+  for(unsigned i=0;i<8;++i) if(km_hc_gain(p,0,i)>12) return false;
+  return true;
+}
+inline double km_hc_monitor_db(uint64_t p,unsigned ch,unsigned i) {
+  if(!km_hc_music_target(p)) return km_hc_gain(p,ch,i);
+  const double common=km_hc_gain(p,0,i)*double((p>>53)&127)*.01;
+  const double cut=.5*(km_hc_gain(p,1,i/2)-4);
+  const double trim=.25*(int((p>>48)&31)-12);
+  const double direction=ch==0?1.:-1.;
+  return common-std::max(0.,direction*cut)-std::max(0.,direction*trim);
+}
+inline uint64_t km_hc_monitor_target(uint64_t prior,const std::string& data,
+    const std::string& key,int left,int right) {
+  const KMMusicProfile m=KMMusicProfile::load(data,key);
+  if(m.enabled) return m.target(prior);
+  uint64_t legacy=prior;
+  if(!key.empty()) km_hc_get_calibration(data,key,legacy);
+  return km_hc_scale_strength(legacy,left,right);
+}
+
+// Never infer center from a reversal. Only two separate completed, centered
+// trials at the same setting count. A failed or skipped range stays neutral.
+struct KMMusicSearch {
+  int current=0,centers=0,steps=0;
+  enum Result { More, Done, Failed };
+  Result respond(int side) {
+    if(side< -1 || side>1 || ++steps>14) return Failed;
+    if(side==0) return ++centers==2?Done:More;
+    centers=0;
+    if(std::abs(current-side)>4) return Failed;
+    current-=side;
+    return More;
+  }
+};
+
 /* A calibration request carries an ordinary band (0..8) or a separate
  * strongly panned reference for that same band. Only ordinary trials are
  * eligible for a response; reference attenuation never changes saved gains. */
 inline unsigned km_hc_trial_code(unsigned band,int reference) {
   return band+(reference<0?9u:reference>0?18u:0u);
 }
-inline bool km_hc_valid_trial(unsigned code) {return code<27;}
+// 27 stays reserved. Codes 28..32 never select a panned reference.
+inline bool km_hc_music_trial(unsigned code) {return code>=28&&code<=32;}
+inline bool km_hc_valid_trial(unsigned code) {return code<27||km_hc_music_trial(code);}
 inline unsigned km_hc_trial_band(unsigned code) {return code%9;}
 inline int km_hc_trial_reference(unsigned code) {return code<9?0:code<18?-1:1;}
 inline double km_hc_trial_scale(int reference,unsigned channel) {
@@ -190,6 +285,31 @@ struct KMCalibrationNoise {
     const double y=b*(x-x2)-a1*y1-a2*y2;
     x2=x1;x1=x;y2=y1;y1=y;
     return std::max(-1.,std::min(1.,y*scale*.5));
+  }
+};
+// Deterministic, finite mono stimuli. The two low anchors exercise the
+// shared low shelf without claiming independent control of 63 and 125 Hz.
+struct KMMusicStimulus {
+  KMCalibrationNoise bands[10];
+  double rate=44100.;
+  unsigned group=0;
+  void configure(double sr,unsigned g) {
+    rate=sr; group=g;
+    for(unsigned i=0;i<10;++i)
+      bands[i].configure(sr,i<8?km_hc_freq[i]:(i==8?63.:125.),0x9e3779b9U*(i+1));
+  }
+  double next(uint32_t frame) {
+    if(group==0) return .012*(bands[8].next()+bands[9].next()+bands[0].next()+bands[1].next());
+    if(group<4) return .017*(bands[2*group].next()+bands[2*group+1].next());
+    // A short original kick, snare and hat pattern, identical each replay.
+    const double t=frame/rate;
+    const double beat=t-std::floor(t);
+    const double hat=t-.25*std::floor(4.*t);
+    const double kick=std::sin(6.283185307179586*(65.*beat+1.5*(1.-std::exp(-40.*beat))));
+    const double snare=beat<.5?0.:std::exp(-19.*(beat-.5));
+    return .032*kick*std::exp(-11.*beat)
+          +.015*(bands[0].next()+bands[2].next()+bands[4].next())*snare
+          +.012*(bands[6].next()+bands[7].next())*std::exp(-36.*hat);
   }
 };
 }

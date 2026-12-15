@@ -207,13 +207,12 @@ CoreAudioBackend::km_hc_refresh (std::string key)
 		_km_hc_profile_status.store(KMHearingCompensationState::InvalidProfile);
 		return;
 	}
-	packed=ARDOUR::km_hc_pack_gains(target);
+	std::string profile_key;
 	if (!_km_hc_active_output.empty() && Config->get_km_hc_headphone_devices()==_km_hc_active_output) {
-		uint64_t calibrated=0;
-		const std::string k=ARDOUR::km_hc_calibration_key(Config->get_km_hc_slot(),_km_hc_active_output,left,right,lt,rt);
-		if (ARDOUR::km_hc_get_calibration(Config->get_km_hc_calibration_data(),k,calibrated)) packed=calibrated;
+		profile_key=ARDOUR::km_hc_calibration_key(Config->get_km_hc_slot(),_km_hc_active_output,left,right,lt,rt);
 	}
-	packed=ARDOUR::km_hc_scale_strength(packed,Config->get_km_hc_left_strength(),Config->get_km_hc_right_strength());
+	packed=ARDOUR::km_hc_monitor_target(ARDOUR::km_hc_pack_gains(target),Config->get_km_hc_calibration_data(),
+	                                  profile_key,Config->get_km_hc_left_strength(),Config->get_km_hc_right_strength());
 	_km_hc_target.store (packed);
 	std::istringstream devices (Config->get_km_hc_headphone_devices ());
 	std::string name;
@@ -239,7 +238,8 @@ CoreAudioBackend::km_hc_play_calibration (const std::string& output, unsigned ba
 	std::lock_guard<std::mutex> lock (_km_hc_config_mutex);
 	if (!_pcmio || !Config || !Config->get_km_hc_enabled() || output.empty() ||
 	    output!=_km_hc_active_output || output!=Config->get_km_hc_headphone_devices() ||
-	    !ARDOUR::km_hc_valid_packed(gains) || !ARDOUR::km_hc_valid_trial(band)) return false;
+	    !ARDOUR::km_hc_valid_target(gains) || !ARDOUR::km_hc_valid_trial(band) ||
+	    ARDOUR::km_hc_music_trial(band)!=ARDOUR::km_hc_music_target(gains)) return false;
 	return _pcmio->km_hc_play_trial(band,gains,_samplerate);
 }
 

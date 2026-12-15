@@ -4,6 +4,46 @@ This is a custom build based on the upstream Ardour **9.10** tag
 (`820eaaa7f53daab5c4e48831018dc4bbd6ff625c`). It uses Ardour's normal
 session format and keeps the upstream license and credits.
 
+## Music EQ and stereo center
+
+Preferences > Hearing Compensation keeps the original correction until you
+select **Use Music EQ** or save a new guided calibration. With a valid
+audiogram, select and approve your headphone output. Bypass VSX and other
+spatial or EQ processing and keep a comfortable level. Music EQ starts at
+50% of the rounded average audiogram curve in both ears. Balance starts at
+zero and moves in 0.25 dB steps within ±3 dB by attenuating the other side.
+The original correction and strengths are preserved for direct comparison.
+
+**Calibrate music** starts a fresh candidate with four broad listening
+ranges and a final synthetic drum pattern. Use Play test, listen to the end,
+then answer. Each adjustment cuts one side by 0.5 dB per step within ±2 dB
+for that range. A reversal never counts as a centered answer. Confirm twice
+on separate plays at each setting, or skip a faint range to keep it neutral.
+Bass includes 63 and 125 Hz as well as 250 and 500 Hz. These share one low
+range because the monitor filter cannot independently resolve them. The drum
+check uses the separate balance control in 0.25 dB steps up to ±1 dB and
+requires two confirmations. Cancel, an inconclusive final check, or declining
+the save leaves the existing profile untouched. The linked tone amount and
+manual balance remain adjustable during playback. Resetting the two controls
+keeps the range corrections. Clear music calibration resets those as well.
+
+Use **Check music in mono** with the session's Monitor Section enabled to
+audition your own drums and vocals. End the check to restore stereo. Leaving
+the page also releases mono if this page engaged it. A pre-existing mono
+setting stays on. This check uses the existing monitor action. No track
+pan, audio clip or mix setting is written. Compare with compensation off.
+These are experimental listening controls. The displayed targets are filter
+inputs. Actual frequency response and perceived balance may differ.
+
+Both paths keep the existing output approval, trial limiter and recording
+and export exclusions. Music settings are local to the profile and output.
+Reverting to the original EQ reads the original records. The new tests
+exercise persistence, gain bounds and direction, repeated answers, failure,
+legacy rollback, and deterministic stimuli at 44.1, 48 and 96 kHz. Verify
+on Mac with headphones, including route changes, save/reopen, cancellation,
+mono restoration and bypass on export. Automated checks cannot verify
+perceived balance or interactions with a physical audio interface.
+
 ## MIDI performance copies and clip boundaries
 
 Whole timeline regions keep their MIDI sources, including bends, CC and
@@ -637,7 +677,7 @@ Keep the official-stack compiler, dependency manifest and packaging recipe
 unchanged. The feature branch adds only itself and `share/scripts/**` to
 the build workflow's push triggers for isolated validation.
 
-## Experimental stereo-center headphone calibration
+## Original stereo-center headphone calibration (historical)
 
 Preferences > Hearing Compensation > Calibrate stereo center starts a local
 adaptive center-localization check with the imported audiogram as a prior.

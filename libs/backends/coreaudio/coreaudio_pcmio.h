@@ -202,6 +202,7 @@ private:
 	KMFIR _km_hc_trial_filters[2];
 	static void km_hc_design_fir (double, uint64_t, int, double*);
 	ARDOUR::KMCalibrationNoise _km_hc_trial_noise[8];
+	ARDOUR::KMMusicStimulus _km_hc_music;
 	bool km_hc_render_trial (uint32_t, double, bool);
 	float    current_sample_rate_id (AudioDeviceID id, bool input);
 	uint32_t current_buffer_size_id (AudioDeviceID id);
