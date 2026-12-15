@@ -1883,9 +1883,15 @@ Editor::add_region_context_items (Menu_Helpers::MenuList& edit_items, std::share
 {
 	using namespace Menu_Helpers;
 
-	/* OK, stick the region submenu at the top of the list, and then add
-	   the standard items.
-	*/
+	/* Target the clicked clip even when several regions are selected.
+	   catch_vanishing_regionview clears clicked_regionview on removal. */
+	if (AudioRegionView* clip = dynamic_cast<AudioRegionView*> (clicked_regionview)) {
+		edit_items.push_back (MenuElem (_("Plugins"), [this, clip] () {
+			if (clicked_regionview == clip) {
+				clip->show_region_editor ();
+			}
+		}));
+	}
 
 	RegionSelection rs = get_regions_from_selection_and_entered ();
 

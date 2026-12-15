@@ -4,6 +4,19 @@ This is a custom build based on the upstream Ardour **9.10** tag
 (`820eaaa7f53daab5c4e48831018dc4bbd6ff625c`). It uses Ardour's normal
 session format and keeps the upstream license and credits.
 
+## Plugins on an audio clip
+
+Right-click an audio clip and choose **Plugins** at the top of the menu.
+This opens **Region Properties** for the clicked clip, even when several
+clips are selected. The **Region Effects** panel on the right shows its
+existing plugins. Double-click empty space in that panel to add one.
+
+To check on Mac, select two audio clips and right-click the second one.
+Verify its name and effects, add an effect, then confirm the first clip
+and the track's plugin list are unchanged. Reopen the menu and verify
+**Plugins** appears once, above the clip name or **Selected Regions**.
+MIDI clips and empty track space keep their existing menus.
+
 ## Clip position padlock
 
 The small padlock beside Audition and Feedback toggles the existing Lock
