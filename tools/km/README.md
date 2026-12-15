@@ -4,6 +4,11 @@ This is a custom build based on the upstream Ardour **9.10** tag
 (`820eaaa7f53daab5c4e48831018dc4bbd6ff625c`). It uses Ardour's normal
 session format and keeps the upstream license and credits.
 
+## Window menu
+
+Plugin Manager is the second entry, immediately after Audio/MIDI Setup.
+Both are above the first separator. I/O Plugins keeps its original position.
+
 ## Music EQ and stereo center
 
 Preferences > Hearing Compensation keeps the original correction until you

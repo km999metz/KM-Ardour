@@ -693,6 +693,7 @@
     </menu>
     <menu action = 'WindowMenu'>
       <menuitem action='toggle-audio-midi-setup'/>
+      <menuitem action='toggle-plugin-manager'/>
       <separator/>
       <menu action='EditorMenu'>
         <menuitem action='show-editor'/>
@@ -751,9 +752,8 @@
 #endif
 #endif
 
-      <separator/><!-- Plugin Related !-->
-      <menuitem action='toggle-plugin-manager'/>
 #ifndef MIXBUS
+      <separator/><!-- I/O plugins !-->
       <menuitem action='toggle-io-plugins'/>
 #endif
 
