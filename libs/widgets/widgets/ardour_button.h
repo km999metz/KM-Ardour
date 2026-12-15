@@ -72,6 +72,7 @@ class LIBWIDGETS_API ArdourButton : public CairoWidget , public Gtkmm2ext::Activ
 		TransportIcon    = 0x080,
 		NoConcave        = 0x100,
 		EnforceMinHeight = 0x200,
+		DimInactiveText  = 0x400,
 	};
 
 	static Tweaks default_tweaks;

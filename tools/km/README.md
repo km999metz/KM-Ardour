@@ -4,6 +4,13 @@ This is a custom build based on the upstream Ardour **9.10** tag
 (`820eaaa7f53daab5c4e48831018dc4bbd6ff625c`). It uses Ardour's normal
 session format and keeps the upstream license and credits.
 
+## Disabled plugin names
+
+In the editor and mixer, a plugin name turns gray when its green light
+goes out. Turning the plugin back on restores the usual text color.
+The label follows the light when you bypass several plugins together
+or reopen a session. Faders, sends and other controls are unchanged.
+
 ## Plugins on an audio clip
 
 Right-click an audio clip and choose **Plugins** at the top of the menu.

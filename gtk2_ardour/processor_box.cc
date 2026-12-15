@@ -1590,6 +1590,8 @@ PluginInsertProcessorEntry::PluginInsertProcessorEntry (ProcessorBox* b, std::sh
 	: ProcessorEntry (b, p, w)
 	, _plugin_insert (p)
 {
+	_button.set_tweaks (ArdourButton::Tweaks (_button.tweaks () | ArdourButton::DimInactiveText));
+
 	p->PluginIoReConfigure.connect (
 		_iomap_connection, invalidator (*this), std::bind (&PluginInsertProcessorEntry::iomap_changed, this), gui_context()
 		);

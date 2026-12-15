@@ -340,6 +340,10 @@ ArdourButton::render (Cairo::RefPtr<Cairo::Context> const& ctx, cairo_rectangle_
 	} else {
 		text_color = text_inactive_color;
 		led_color  = led_inactive_color;
+		if ((_tweaks & DimInactiveText) && (_elements & Indicator)) {
+			/* Keep the label readable on both dark and light button fills. */
+			text_color = Gtkmm2ext::color_to_luminance (fill_inactive_color) < 0.5 ? 0xb0b0b0ff : 0x454545ff;
+		}
 	}
 
 	if (use_custom_led_color) {
