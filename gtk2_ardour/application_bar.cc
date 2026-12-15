@@ -57,6 +57,7 @@
 #include "ardour/audioengine.h"
 #include "ardour/profile.h"
 #include "ardour/revision.h"
+#include "ardour/rc_configuration.h"
 #include "ardour/transport_master.h"
 #include "ardour/transport_master_manager.h"
 #include "ardour/triggerbox.h"
@@ -110,6 +111,37 @@ static const gchar *_record_mode_strings_[] = {
 };
 
 #define PX_SCALE(px) std::max((float)px, rintf((float)px * UIConfiguration::instance().get_ui_scale()))
+
+namespace {
+// All detached bars and the edit-mode selector share one source of truth.
+// On a cold launch in Lock mode the first unlock returns to Slide.
+ARDOUR::EditMode km_previous_edit_mode = ARDOUR::Slide;
+
+void
+km_update_clip_lock (ArdourButton* button, std::string const& parameter)
+{
+	if (parameter != "edit-mode") {
+		return;
+	}
+	const ARDOUR::EditMode mode = Config->get_edit_mode ();
+	if (mode != ARDOUR::Lock) {
+		km_previous_edit_mode = mode;
+	}
+	button->set_active (mode == ARDOUR::Lock);
+}
+
+void
+km_toggle_clip_lock ()
+{
+	const ARDOUR::EditMode current = Config->get_edit_mode ();
+	if (current == ARDOUR::Lock) {
+		Config->set_edit_mode (km_previous_edit_mode);
+	} else {
+		km_previous_edit_mode = current;
+		Config->set_edit_mode (ARDOUR::Lock);
+	}
+}
+} // namespace
 
 ApplicationBar::ApplicationBar ()
 	: _have_layout (false)
@@ -238,7 +270,20 @@ ApplicationBar::on_parent_changed (Gtk::Widget*)
 
 	/* Audition and Feedback remain compact above the wider Solo control. */
 	_table.attach (*alert_box, TCOL, 0, 2, FILL, SHRINK, hpadding, 0);
-	_table.attach (_solo_alert_button, TCOL, 2, 3, FILL, SHRINK, hpadding, vpadding);
+	_table.attach (_solo_alert_button, col, col + 2, 2, 3, FILL, SHRINK, hpadding, vpadding);
+	++col;
+	ArdourButton* const clip_lock = manage (new ArdourButton);
+	clip_lock->set_name ("transport option button");
+	clip_lock->set_icon (ArdourIcon::Lock);
+	clip_lock->set_size_request (PX_SCALE(24), PX_SCALE(24));
+	clip_lock->set_can_focus (false);
+	clip_lock->set_active_color (0xf0ad39ff);
+	clip_lock->signal_clicked.connect (sigc::ptr_fun (&km_toggle_clip_lock));
+	Gtkmm2ext::UI::instance ()->set_tip (*clip_lock, _("Lock clip positions in time. Move clips between tracks at the same time. Click again to unlock."));
+	_table.attach (*clip_lock, TCOL, 0, 2, SHRINK, SHRINK, hpadding, 0);
+	Config->ParameterChanged.connect (_forever_connections, MISSING_INVALIDATOR,
+	        std::bind (&km_update_clip_lock, clip_lock, std::placeholders::_1), gui_context ());
+	km_update_clip_lock (clip_lock, "edit-mode");
 	++col;
 	const int master_meter_start_col = col;
 

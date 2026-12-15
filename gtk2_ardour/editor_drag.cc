@@ -1616,6 +1616,12 @@ RegionMotionDrag::motion (GdkEvent* event, bool first_move)
 void
 RegionMoveDrag::motion (GdkEvent* event, bool first_move)
 {
+	// Lock applies to audio and MIDI, including button 2 and modifier drags.
+	// Use the fixed-time path for both the preview and the actual drop.
+	if (Config->get_edit_mode () == ARDOUR::Lock) {
+		_x_constrained = true;
+	}
+
 	if (first_move && _editor.should_ripple () && !_copy) {
 		collect_ripple_views ();
 	}
@@ -1711,6 +1717,9 @@ RegionMotionDrag::finished (GdkEvent*, bool)
 void
 RegionMoveDrag::finished (GdkEvent* ev, bool movement_occurred)
 {
+	if (Config->get_edit_mode () == ARDOUR::Lock) {
+		_x_constrained = true;
+	}
 	RegionMotionDrag::finished (ev, movement_occurred);
 
 	if (!movement_occurred) {
@@ -2593,7 +2602,7 @@ VideoTimeLineDrag::VideoTimeLineDrag (Editor& e, ArdourCanvas::Item* i)
 		if (!rv->region ()->video_locked ()) {
 			continue;
 		}
-		if (rv->region ()->locked ()) {
+		if (rv->region ()->locked () || Config->get_edit_mode () == ARDOUR::Lock) {
 			_stuck = true;
 		}
 		_views.push_back (AVDraggingView (rv));

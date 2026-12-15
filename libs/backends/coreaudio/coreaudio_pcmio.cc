@@ -1392,8 +1392,8 @@ CoreAudioPCM::km_hc_apply (uint32_t nframes, double rate, uint64_t known_target,
 		}
 		const double peak=std::max(std::abs(frame[0]),std::abs(frame[1]));
 		const double required=peak>ceiling?ceiling/peak:1.;
-		if(required<_km_hc_limiter_gain) _km_hc_limiter_gain=required;
-		else _km_hc_limiter_gain+=release*(1.-_km_hc_limiter_gain);
+		// Even while releasing, neither channel may overshoot the ceiling.
+		_km_hc_limiter_gain=std::min(required,_km_hc_limiter_gain+release*(1.-_km_hc_limiter_gain));
 		for(int ch=0;ch<2;++ch) {
 			const double output=frame[ch]*_km_hc_limiter_gain;
 			samples[ch][n]=std::isfinite(output)

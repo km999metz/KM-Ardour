@@ -502,6 +502,9 @@ Editor::nudge_forward (bool next, bool force_playhead)
 
 	if (!force_playhead && !rs.empty()) {
 
+		if (Config->get_edit_mode () == ARDOUR::Lock) {
+			return;
+		}
 		begin_reversible_command (_("nudge regions forward"));
 
 		for (RegionSelection::iterator i = rs.begin(); i != rs.end(); ++i) {
@@ -626,6 +629,9 @@ Editor::nudge_backward (bool next, bool force_playhead)
 
 	if (!force_playhead && !rs.empty()) {
 
+		if (Config->get_edit_mode () == ARDOUR::Lock) {
+			return;
+		}
 		begin_reversible_command (_("nudge regions backward"));
 
 		for (RegionSelection::iterator i = rs.begin(); i != rs.end(); ++i) {
@@ -749,6 +755,10 @@ Editor::nudge_backward (bool next, bool force_playhead)
 void
 Editor::nudge_forward_capture_offset ()
 {
+	if (Config->get_edit_mode () == ARDOUR::Lock) {
+		return;
+	}
+
 	RegionSelection rs = get_regions_from_selection_and_entered ();
 
 	if (!_session || rs.empty()) {
@@ -773,6 +783,10 @@ Editor::nudge_forward_capture_offset ()
 void
 Editor::nudge_backward_capture_offset ()
 {
+	if (Config->get_edit_mode () == ARDOUR::Lock) {
+		return;
+	}
+
 	RegionSelection rs = get_regions_from_selection_and_entered ();
 
 	if (!_session || rs.empty()) {
@@ -808,6 +822,10 @@ struct RegionSelectionPositionSorter {
 void
 Editor::sequence_regions ()
 {
+	if (Config->get_edit_mode () == ARDOUR::Lock) {
+		return;
+	}
+
 	timepos_t r_end;
 	timepos_t r_end_prev;
 
@@ -3629,6 +3647,10 @@ Editor::remove_region_sync ()
 void
 Editor::naturalize_region ()
 {
+	if (Config->get_edit_mode () == ARDOUR::Lock) {
+		return;
+	}
+
 	RegionSelection rs = get_regions_from_selection_and_entered ();
 
 	if (rs.empty()) {
@@ -3653,6 +3675,10 @@ Editor::naturalize_region ()
 void
 Editor::align_regions (RegionPoint what)
 {
+	if (Config->get_edit_mode () == ARDOUR::Lock) {
+		return;
+	}
+
 	RegionSelection const rs = get_regions_from_selection_and_edit_point ();
 
 	if (rs.empty()) {
@@ -3679,6 +3705,10 @@ struct RegionSortByTime {
 void
 Editor::align_regions_relative (RegionPoint point)
 {
+	if (Config->get_edit_mode () == ARDOUR::Lock) {
+		return;
+	}
+
 	RegionSelection const rs = get_regions_from_selection_and_edit_point ();
 
 	if (rs.empty()) {
@@ -3767,6 +3797,10 @@ Editor::align_regions_relative (RegionPoint point)
 void
 Editor::align_region (std::shared_ptr<Region> region, RegionPoint point, timepos_t const & position)
 {
+	if (Config->get_edit_mode () == ARDOUR::Lock) {
+		return;
+	}
+
 	begin_reversible_command (_("align region"));
 	align_region_internal (region, point, position);
 	commit_reversible_command ();
@@ -3775,6 +3809,10 @@ Editor::align_region (std::shared_ptr<Region> region, RegionPoint point, timepos
 void
 Editor::align_region_internal (std::shared_ptr<Region> region, RegionPoint point, timepos_t const & position)
 {
+	if (Config->get_edit_mode () == ARDOUR::Lock) {
+		return;
+	}
+
 	region->clear_changes ();
 
 	switch (point) {
@@ -5445,6 +5483,10 @@ Editor::clear_playlist (std::shared_ptr<Playlist> playlist)
 void
 Editor::nudge_track (bool use_edit, bool forwards)
 {
+	if (Config->get_edit_mode () == ARDOUR::Lock) {
+		return;
+	}
+
 	std::shared_ptr<Playlist> playlist;
 	timecnt_t distance;
 	timecnt_t next_distance;
@@ -7626,6 +7668,10 @@ Editor::remove_transient(ArdourCanvas::Item* item)
 void
 Editor::snap_regions_to_grid ()
 {
+	if (Config->get_edit_mode () == ARDOUR::Lock) {
+		return;
+	}
+
 	list <std::shared_ptr<Playlist > > used_playlists;
 
 	RegionSelection rs = get_regions_from_selection_and_entered ();
@@ -9235,6 +9281,10 @@ Editor::make_region_markers_global (bool as_cd_marker)
 void
 Editor::do_remove_gaps ()
 {
+	if (Config->get_edit_mode () == ARDOUR::Lock) {
+		return;
+	}
+
 	ArdourDialog d (_("Remove Gaps"), true, false);
 
 	Gtk::HBox hpacker1;
@@ -9327,6 +9377,10 @@ Editor::remove_gap_marker_callback (timepos_t at, timecnt_t distance)
 void
 Editor::remove_gaps (timecnt_t const & gap_threshold, timecnt_t const & leave_gap, bool markers_too)
 {
+	if (Config->get_edit_mode () == ARDOUR::Lock) {
+		return;
+	}
+
 	bool in_command = false;
 	TrackViewList ts = selection->tracks.filter_to_unique_playlists ();
 	XMLNode* locations_before (0);

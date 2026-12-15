@@ -36,6 +36,7 @@
 #include "widgets/ardour_spacer.h"
 #include "widgets/tooltips.h"
 
+#include "ardour/rc_configuration.h"
 #include "ardour/plugin_manager.h"
 #include "ardour/region.h"
 #include "ardour/region_fx_plugin.h"
@@ -397,6 +398,11 @@ RegionEditor::connect_editor_events ()
 void
 RegionEditor::position_clock_changed ()
 {
+	if (Config->get_edit_mode () == ARDOUR::Lock) {
+		_position_clock.set (_region->position (), true);
+		return;
+	}
+
 	bool                      in_command = false;
 	std::shared_ptr<Playlist> pl         = _region->playlist ();
 

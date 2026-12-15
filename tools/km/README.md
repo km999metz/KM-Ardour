@@ -4,6 +4,29 @@ This is a custom build based on the upstream Ardour **9.10** tag
 (`820eaaa7f53daab5c4e48831018dc4bbd6ff625c`). It uses Ardour's normal
 session format and keeps the upstream license and credits.
 
+## Clip position padlock
+
+The small padlock beside Audition and Feedback toggles the existing Lock
+edit mode. It lights when locked, follows the mode selector on every bar,
+and returns to the previous Slide or Ripple mode on release. If launched
+in Lock, it returns to Slide. This does not set or clear individual region
+locks. Normal and modifier drags keep audio and MIDI regions at their
+original time, including multi-selection and transfers between tracks.
+Region and track nudges, explicit position entry, align, sequence, snap to
+grid, gap removal and natural-position commands respect Lock. The playhead
+and Undo remain usable. This is a time lock, not a read-only session.
+Trimming, deleting and editing MIDI notes remain editing operations.
+
+On Mac, try off-grid regions on two tracks with opposite time domains.
+Check plain and middle-button drags, modifier drags, keyboard nudges and
+numeric start edits while locked. Verify vertical transfers retain time.
+Unlock and check ordinary moves, Undo and Redo. Also check the edit-mode
+selector, detached windows and pre-existing per-region locks.
+
+The headphone monitor limiter now caps its release at the gain required
+for the current stereo sample pair. Sustained peaks stay within the 0.98
+sample ceiling. This does not affect exports or the test playback cap.
+
 ## Window menu
 
 Plugin Manager is the second entry, immediately after Audio/MIDI Setup.
