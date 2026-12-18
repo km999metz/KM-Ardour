@@ -4,6 +4,42 @@ This is a custom build based on the upstream Ardour **9.10** tag
 (`820eaaa7f53daab5c4e48831018dc4bbd6ff625c`). It uses Ardour's normal
 session format and keeps the upstream license and credits.
 
+## VSX on Master during export
+
+Leave Steven Slate VSX enabled on Master while mixing. For offline and
+realtime exports, KM Ardour skips the audio processing of each Master
+insert identified as VSX (Audio Unit or VST3). This uses the plug-in's
+original name and manufacturer, so renaming an insert does not affect
+the check. LANDR and other Master processors keep their normal settings.
+VSX on other tracks or buses is unchanged.
+
+The bypass applies only while rendering, including preroll. It preserves
+the insert's channel mapping and compensates its reported latency. The
+plug-in light remains in its original state during export. Playback uses
+the original settings after completion or cancellation.
+
+On Mac, compare two otherwise identical unnormalized WAV renders with
+VSX active and manually disabled. Use a deterministic source with no
+randomized effects or dither and check alignment and the difference
+signal. Repeat for AU and VST3, offline and realtime, multiple ranges
+and a canceled render. Verify that changing VSX rooms affects playback
+before and after each test and that a disabled instance stays disabled.
+
+## Global Solo
+
+Solo one or more tracks and press **Solo** in the toolbar to clear them.
+Press it again to restore that set. The Monitor section's **Soloing**
+button shares the same selection. Clearing a different set replaces the
+previous one. The selection belongs to the open session and ignores
+deleted tracks. Individual Solo buttons and **Cancel Solo** keep their
+existing behavior.
+
+Run the focused C++ fixture tests from the repository root with
+`python3 tools/km/tests/vsx_export_check.py` and
+`python3 tools/km/tests/global_solo_check.py`. They exercise production
+methods with stand-ins for the session and plug-ins. Also check the live
+buttons on Mac with grouped tracks, reordered tracks and a session change.
+
 ## View last export graph
 
 Choose **Session > Export > View Last Export Graph** to reopen the saved

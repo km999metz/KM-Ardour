@@ -104,6 +104,9 @@ using namespace ArdourWidgets;
 void
 ARDOUR_UI::set_session (Session *s)
 {
+	if (_session != s) {
+		_last_global_solo.clear ();
+	}
 	SessionHandlePtr::set_session (s);
 
 	if (_basic_ui) {

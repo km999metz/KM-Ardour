@@ -22,6 +22,7 @@
 
 
 #include "pbd/error.h"
+#include "pbd/unwind.h"
 #include <glibmm/timer.h>
 
 #include <midi++/mmc.h>
@@ -31,6 +32,7 @@
 #include "ardour/export_handler.h"
 #include "ardour/export_status.h"
 #include "ardour/midi_track.h"
+#include "ardour/plugin_insert.h"
 #include "ardour/process_thread.h"
 #include "ardour/session.h"
 #include "ardour/track.h"
@@ -163,6 +165,16 @@ Session::start_audio_export (samplepos_t position, bool realtime, bool region_ex
 	{
 		PBD::Mutex::Lock lm (AudioEngine::instance()->process_lock ());
 		_butler->wait_until_finished ();
+
+		// Prepare each range outside the audio callback, including a fresh
+		// delay line when a monitor plug-in reports non-zero latency.
+		if (!region_export && _master_out) {
+			_master_out->foreach_processor ([] (std::weak_ptr<Processor> wp) {
+				if (auto insert = std::dynamic_pointer_cast<PluginInsert> (wp.lock ())) {
+					insert->prepare_master_export ();
+				}
+			});
+		}
 
 		/* This method may be called from a thread start_timespan_bg(),
 		 * or from the GUI thread. We need to set/update the tempo-map
@@ -299,6 +311,10 @@ Session::process_export (pframes_t nframes)
 void
 Session::process_export_fw (pframes_t nframes)
 {
+	// Both offline and realtime exports drive the graph here. Scope the
+	// flag to this callback, including preroll and all early returns.
+	PBD::Unwinder<bool> rendering (_rendering_export, true);
+
 	if (!_export_rolling) {
 		if (_realtime_export) {
 			fail_roll (nframes);

@@ -27,6 +27,7 @@
 #endif
 
 #include <string>
+#include <glib.h>
 
 #include "pbd/assert.h"
 #include "pbd/failed_constructor.h"
@@ -777,6 +778,55 @@ PluginInsert::flush ()
 }
 
 void
+PluginInsert::prepare_master_export ()
+{
+	// Use the scanned identity, never the editable insert label. The host
+	// must skip the DSP even when the plug-in doesn't detect a bounce.
+	if (_plugins.empty ()) {
+		return;
+	}
+	const PluginInfoPtr info = _plugins.front ()->get_info ();
+	if (!info || (info->type != ARDOUR::AudioUnit && info->type != ARDOUR::VST3)
+	    || g_ascii_strcasecmp (info->name.c_str (), "VSX") != 0
+	    || (g_ascii_strcasecmp (info->creator.c_str (), "Steven Slate") != 0
+	        && g_ascii_strcasecmp (info->creator.c_str (), "Steven Slate Audio") != 0)) {
+		return;
+	}
+
+	// Keep the latency already accounted for by the graph, without changing
+	// the plug-in's bypass control, automation or the session's saved state.
+	_vsx_export_delay.reset (new FixedDelay);
+	const samplecnt_t latency = effective_latency ();
+	if (latency > 0) {
+		_vsx_export_delay->set (_configured_out, latency);
+	}
+}
+
+bool
+PluginInsert::bypass_vsx_for_export () const
+{
+	return _vsx_export_delay && _session.rendering_export () && owner () && owner () == _session.master_out ().get ();
+}
+
+void
+PluginInsert::delay_export_audio (BufferSet& bufs, pframes_t nframes)
+{
+	if (!_vsx_export_delay->delay ()) {
+		return;
+	}
+	// FixedDelay accepts at most 8192 frames and buffers its input before
+	// writing back to the same audio channel.
+	for (pframes_t offset = 0; offset < nframes;) {
+		const pframes_t count = std::min<pframes_t> (8192, nframes - offset);
+		for (uint32_t ch = 0; ch < _configured_out.n_audio (); ++ch) {
+			AudioBuffer& audio = bufs.get_audio (ch);
+			_vsx_export_delay->delay (DataType::AUDIO, ch, audio, audio, count, offset, offset);
+		}
+		offset += count;
+	}
+}
+
+void
 PluginInsert::enable (bool yn)
 {
 	if (_bypass_port == UINT32_MAX) {
@@ -1290,6 +1340,11 @@ PluginInsert::silence (samplecnt_t nframes, samplepos_t start_sample)
 {
 	automation_run (start_sample, nframes, true); // evaluate automation only
 
+	if (bypass_vsx_for_export ()) {
+		_vsx_export_delay->flush ();
+		return;
+	}
+
 	if (!_pending_active) {
 		// XXX delaybuffers need to be offset by nframes
 		return;
@@ -1350,12 +1405,19 @@ PluginInsert::run (BufferSet& bufs, samplepos_t start_sample, samplepos_t end_sa
 
 	canderef = 1;
 	if (check_active () && _flush.compare_exchange_strong (canderef,  0)) {
+		if (_vsx_export_delay) {
+			_vsx_export_delay->flush ();
+		}
 		for (Plugins::iterator i = _plugins.begin(); i != _plugins.end(); ++i) {
 			(*i)->flush ();
 		}
 	}
 
-	if (_pending_active) {
+	if (_pending_active && bypass_vsx_for_export ()) {
+		bypass (bufs, nframes);
+		delay_export_audio (bufs, nframes);
+		automation_run (start_sample, nframes, true);
+	} else if (_pending_active) {
 #if defined MIXBUS && defined NDEBUG
 		if (!is_channelstrip ()) {
 			_timing_stats.start ();

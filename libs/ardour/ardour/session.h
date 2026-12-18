@@ -1274,6 +1274,11 @@ public:
 		return _exporting;
 	}
 
+	/** True only while the export callback is driving the processing graph. */
+	bool rendering_export () const {
+		return _rendering_export;
+	}
+
 	bool realtime_export() const {
 		return _realtime_export;
 	}
@@ -1619,6 +1624,7 @@ private:
 	samplepos_t post_export_position;
 
 	bool _exporting;
+	bool _rendering_export = false;
 	bool _export_rolling;
 	bool _realtime_export;
 	bool _region_export;

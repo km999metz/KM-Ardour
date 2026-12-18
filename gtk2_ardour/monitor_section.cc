@@ -131,7 +131,7 @@ MonitorSection::MonitorSection ()
 
 	Timers::blink_connect (sigc::mem_fun (*this, &MonitorSection::do_blink));
 
-	UI::instance()->set_tip (rude_solo_button, _("When active, something is soloed.\nClick to de-solo everything"));
+	UI::instance()->set_tip (rude_solo_button, _("Click to clear all solos. Click again to restore the last set."));
 
 	rude_iso_button.signal_button_press_event().connect (sigc::mem_fun(*this, &MonitorSection::cancel_isolate), false);
 	UI::instance()->set_tip (rude_iso_button, _("When active, something is solo-isolated.\nClick to de-isolate everything"));
@@ -1347,7 +1347,7 @@ MonitorSection::plugin_selector ()
 void
 MonitorSection::use_others_actions ()
 {
-	rude_solo_button.set_related_action (ActionManager::get_action (X_("Main"), X_("cancel-solo")));
+	rude_solo_button.set_related_action (ActionManager::get_action (X_("Main"), X_("toggle-global-solo")));
 }
 
 void

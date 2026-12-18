@@ -539,7 +539,7 @@ ApplicationBar::ui_actions_ready ()
 	_auto_return_button.set_related_action (act);
 
 	/* CANNOT sigc::bind these to clicked or toggled, must use pressed or released */
-	act = ActionManager::get_action (X_("Main"), X_("cancel-solo"));
+	act = ActionManager::get_action (X_("Main"), X_("toggle-global-solo"));
 	_solo_alert_button.set_related_action (act);
 
 	act = ActionManager::get_action (X_("Monitor Section"), X_("monitor-dim-all"));

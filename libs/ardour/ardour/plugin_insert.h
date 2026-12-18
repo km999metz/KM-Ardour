@@ -78,6 +78,7 @@ public:
 	void activate ();
 	void deactivate ();
 	void flush ();
+	void prepare_master_export ();
 
 	void enable (bool yn);
 	bool enabled () const;
@@ -300,6 +301,7 @@ private:
 	BufferSet _signal_analysis_outputs;
 
 	FixedDelay _delaybuffers;
+	std::unique_ptr<FixedDelay> _vsx_export_delay;
 
 	ChanCount _configured_in;
 	ChanCount _configured_internal; // with side-chain
@@ -360,6 +362,8 @@ private:
 	void automate_and_run (BufferSet& bufs, samplepos_t start, samplepos_t end, double speed, pframes_t nframes);
 	void connect_and_run (BufferSet& bufs, samplepos_t start, samplecnt_t end, double speed, pframes_t nframes, samplecnt_t offset, bool with_auto);
 	void bypass (BufferSet& bufs, pframes_t nframes);
+	bool bypass_vsx_for_export () const;
+	void delay_export_audio (BufferSet&, pframes_t);
 	void inplace_silence_unconnected (BufferSet&, const PinMappings&, samplecnt_t nframes, samplecnt_t offset) const;
 
 	void create_automatable_parameters ();

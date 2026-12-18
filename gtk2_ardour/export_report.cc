@@ -23,7 +23,6 @@
 #include <glib.h>
 #include <ytkmm/messagedialog.h>
 #include <ytkmm/scrolledwindow.h>
-#include <ytkmm/viewport.h>
 
 #include <pangomm/layout.h>
 #include <ytkmm/label.h>
@@ -177,9 +176,8 @@ ExportReport::view_last (Session* session)
 		tallest = std::max (tallest, image->get_height ());
 		ScrolledWindow* scroll = manage (new ScrolledWindow ());
 		scroll->set_policy (POLICY_AUTOMATIC, POLICY_AUTOMATIC);
-		Viewport* viewport = manage (new Viewport ());
-		viewport->add (*manage (new CimgArea (image)));
-		scroll->add (*viewport);
+		// ScrolledWindow adds a viewport for children without scroll adjustments.
+		scroll->add (*manage (new CimgArea (image)));
 		notebook.append_page (*scroll, Glib::ustring (name));
 		g_free (name);
 	}

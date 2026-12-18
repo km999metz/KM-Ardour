@@ -37,8 +37,10 @@
 #endif
 
 #include "ardour/monitor_processor.h"
+#include "ardour/rc_configuration.h"
 #include "ardour/session.h"
 #include "ardour/route.h"
+#include "ardour/solo_control.h"
 
 #include "actions.h"
 #include "ardour_ui.h"
@@ -61,8 +63,60 @@ using namespace Editing;
 void
 ARDOUR_UI::cancel_solo ()
 {
+	_last_global_solo.clear ();
 	if (_session) {
 		_session->cancel_all_solo ();
+	}
+}
+
+void
+ARDOUR_UI::toggle_global_solo ()
+{
+	if (!_session) {
+		return;
+	}
+
+	/* Transport's temporary Solo Selection owns its own lifetime. */
+	if (_session->solo_selection_active ()) {
+		cancel_solo ();
+		return;
+	}
+
+	const bool listen = Config->get_solo_control_is_listen_control ();
+	StripableList strips;
+	_session->get_stripables (strips);
+	std::set<PBD::ID> active;
+	auto restore = std::make_shared<AutomationControlList> ();
+
+	for (auto const& strip : strips) {
+		auto const solo = strip->solo_control ();
+		if (!solo) {
+			continue;
+		}
+		/* Only save explicit buttons. Ardour propagates solos to connected
+		 * buses and VCA slaves itself. Resolve IDs against live strips so
+		 * deleted tracks cannot be retained or restored by position. */
+		if (solo->self_soloed ()) {
+			active.insert (strip->id ());
+		} else if (_last_global_solo.count (strip->id ()) && solo->can_solo ()) {
+			restore->push_back (solo);
+		}
+	}
+
+	if (!active.empty () || _session->soloing () || _session->listening ()) {
+		_last_global_solo.swap (active);
+		_last_global_solo_was_listen = listen;
+		_session->cancel_all_solo ();
+		return;
+	}
+
+	_last_global_solo.clear ();
+	if (!restore->empty () && listen == _last_global_solo_was_listen) {
+		/* Neither disposition expands the saved controls. In Exclusive Solo,
+		 * ForGroup keeps a restored member from clearing its own siblings. */
+		auto const disposition = Config->get_exclusive_solo () && restore->size () > 1
+		                       ? PBD::Controllable::ForGroup : PBD::Controllable::NoGroup;
+		_session->set_controls (restore, 1.0, disposition);
 	}
 }
 

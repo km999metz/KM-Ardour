@@ -35,8 +35,10 @@
 #include <time.h>
 
 #include <list>
+#include <set>
 #include <cmath>
 
+#include "pbd/id.h"
 #include "pbd/xml++.h"
 #include <ytkmm/box.h>
 #include <ytkmm/frame.h>
@@ -546,6 +548,9 @@ private:
 	sigc::connection blink_connection;
 
 	void cancel_solo ();
+	void toggle_global_solo ();
+	std::set<PBD::ID> _last_global_solo;
+	bool _last_global_solo_was_listen = false;
 	void error_blink (bool);
 
 	void set_flat_buttons();
