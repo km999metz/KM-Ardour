@@ -4927,7 +4927,9 @@ Session::restore_history (string snapshot_name)
 						ut->add_command(c);
 					}
 
-				} else if (n->name() == "KMPluginEditSessionOnly" || n->name() == "KMRouteHistorySessionOnly") {
+				} else if (n->name() == "KMPluginEditSessionOnly" || n->name() == "KMRouteHistorySessionOnly" ||
+				           n->name() == "KMTransientSessionOnly" || n->name() == "KMFreezeSessionOnly" ||
+				           n->name() == "KMMonoRegionsSessionOnly" || n->name() == "KMClipFxSessionOnly") {
 					/* Live-object edits are valid only in the original open session. */
 					continue;
 				} else if (n->name() == "TempoCommand") {

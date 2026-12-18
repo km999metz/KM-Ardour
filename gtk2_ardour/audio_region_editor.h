@@ -77,6 +77,7 @@ private:
 
 	AudioRegionView*                     _arv;
 	std::shared_ptr<ARDOUR::AudioRegion> _audio_region;
+	bool _updating_gain = false;
 
 	Gtk::Label      _gain_label;
 	Gtk::Adjustment _gain_adjustment;

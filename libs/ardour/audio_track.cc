@@ -23,6 +23,7 @@
  * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
  */
 
+#include "pbd/command.h"
 #include "pbd/enumwriter.h"
 #include "pbd/error.h"
 
@@ -304,6 +305,140 @@ AudioTrack::bounceable (std::shared_ptr<Processor> endpoint, bool include_endpoi
 	return true;
 }
 
+/* Keep both actual playlists. Redo must never re-render a track or depend
+ * on the current session bounds. Save only the processors involved in the
+ * freeze, identified by ID so track deletion/undo does not leave stale refs. */
+class AudioTrack::FreezeCommand final : public PBD::Command
+{
+	struct SavedProcessor {
+		PBD::ID id;
+		XMLNode original;
+		bool active;
+	};
+
+public:
+	struct Snapshot {
+		Snapshot (AudioTrack& track, bool bypass)
+			: playlist (track.playlist ())
+			, state (track.freeze_state ())
+			, gain (track.gain_control ()->get_value ())
+			, automation (track.gain_control ()->automation_state ())
+			, armed (track._disk_writer->record_enabled ())
+			, bypassed (bypass)
+		{
+			for (auto const& p : track._freeze_record.processor_info) {
+				if (auto processor = track.processor_by_id (p->id)) {
+					processors.push_back ({p->id, p->state, processor->active ()});
+				}
+			}
+		}
+		std::shared_ptr<Playlist> playlist;
+		FreezeState state;
+		double gain;
+		AutoState automation;
+		bool armed;
+		bool bypassed;
+		std::vector<SavedProcessor> processors;
+	};
+
+	FreezeCommand (AudioTrack& track, Snapshot&& before, Snapshot&& after)
+		: PBD::Command (after.state == Frozen ? _("Freeze") : _("Unfreeze"))
+		, _session (track.session ())
+		, _id (track.id ())
+		, _before (std::move (before))
+		, _after (std::move (after))
+	{}
+
+	~FreezeCommand () override { drop_references (); }
+	void undo () override { apply (_after, _before); }
+	void operator() () override { apply (_before, _after); }
+	XMLNode& get_state () const override { return *new XMLNode ("KMFreezeSessionOnly"); }
+
+private:
+	void apply (Snapshot const& from, Snapshot& to)
+	{
+		auto track = std::dynamic_pointer_cast<AudioTrack> (_session.route_by_id (_id));
+		if (!track || _session.actively_recording () || track->playlist () != from.playlist ||
+		    _session.playlists ()->by_id (to.playlist->id ()) != to.playlist ||
+		    (track->freeze_state () == Frozen) != (from.state == Frozen)) {
+			return;
+		}
+		auto& record = track->_freeze_record;
+		if (from.state == Frozen && record.playlist != to.playlist) {
+			return;
+		}
+		bool const bypassed = track->fx_bypassed ();
+		if (bypassed) {
+			track->set_fx_bypassed (false);
+		}
+		if (to.state == Frozen) {
+			if (track->use_playlist (DataType::AUDIO, to.playlist, false) != 0) {
+				if (bypassed) {
+					track->set_fx_bypassed (true);
+				}
+				return;
+			}
+			record.playlist = from.playlist;
+			record.playlist->use ();
+			for (auto& saved : to.processors) {
+				if (auto processor = track->processor_by_id (saved.id)) {
+					auto info = new FreezeRecordProcessorInfo (saved.original, processor);
+					info->id = saved.id;
+					record.processor_info.push_back (info);
+					if (processor->active () != saved.active) {
+						saved.active ? processor->activate () : processor->deactivate ();
+					}
+				}
+			}
+		} else {
+			track->unfreeze ();
+		}
+		record.state = to.state;
+		track->gain_control ()->set_value (to.gain, Controllable::NoGroup);
+		track->gain_control ()->set_automation_state (to.automation);
+		track->_disk_writer->set_record_enabled (to.armed);
+		if (to.bypassed) {
+			track->set_fx_bypassed (true);
+		}
+		if (to.state == Frozen) {
+			track->FreezeChange ();
+		}
+		_session.set_dirty ();
+	}
+
+	Session& _session;
+	PBD::ID _id;
+	Snapshot _before;
+	Snapshot _after;
+};
+
+void
+AudioTrack::edit_freeze (std::function<void ()> const& perform)
+{
+	/* Run on the UI thread outside the worker. Do not leave a transaction
+	 * open while the progress dialog is pumping events. */
+	bool const bypassed = fx_bypassed ();
+	if (bypassed) {
+		set_fx_bypassed (false);
+	}
+	FreezeCommand::Snapshot before (*this, bypassed);
+	perform ();
+	if (before.state == freeze_state () || !before.playlist || !playlist ()) {
+		if (bypassed) {
+			set_fx_bypassed (true);
+		}
+		return;
+	}
+	bool const restore_bypass = bypassed && freeze_state () != Frozen;
+	FreezeCommand::Snapshot after (*this, restore_bypass);
+	if (restore_bypass) {
+		set_fx_bypassed (true);
+	}
+	auto command = new FreezeCommand (*this, std::move (before), std::move (after));
+	_session.begin_reversible_command (command->name ());
+	_session.commit_reversible_command (command);
+}
+
 void
 AudioTrack::freeze_me (InterThreadInfo& itt)
 {
@@ -313,7 +448,8 @@ AudioTrack::freeze_me (InterThreadInfo& itt)
 	string dir;
 	string region_name;
 
-	if ((_freeze_record.playlist = std::dynamic_pointer_cast<AudioPlaylist>(playlist())) == 0) {
+	auto original = std::dynamic_pointer_cast<AudioPlaylist> (playlist ());
+	if (!original || freeze_state () == Frozen) {
 		return;
 	}
 
@@ -323,7 +459,7 @@ AudioTrack::freeze_me (InterThreadInfo& itt)
 
 		string candidate;
 
-		candidate = string_compose ("<F%2>%1", _freeze_record.playlist->name(), n);
+		candidate = string_compose ("<F%2>%1", original->name(), n);
 
 		if (_session.playlists()->by_name (candidate) == 0) {
 			new_playlist_name = candidate;
@@ -336,7 +472,7 @@ AudioTrack::freeze_me (InterThreadInfo& itt)
 
 	if (n == (UINT_MAX-1)) {
 	  error << string_compose (X_("There are too many frozen versions of playlist \"%1\""
-			    " to create another one"), _freeze_record.playlist->name())
+			    " to create another one"), original->name())
 	       << endmsg;
 		return;
 	}
@@ -348,6 +484,10 @@ AudioTrack::freeze_me (InterThreadInfo& itt)
 		return;
 	}
 
+	if (itt.cancel) {
+		return;
+	}
+	_freeze_record.playlist = original;
 	_freeze_record.processor_info.clear ();
 
 	{

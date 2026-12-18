@@ -214,6 +214,10 @@ class LIBARDOUR_API AudioRegion : public Region, public AudioReadable
 	void get_transients (AnalysisFeatureList&);
 	void update_transient (samplepos_t old_position, samplepos_t new_position);
 
+	enum class TransientEdit { Place, Move, Remove };
+	/** Apply a user edit and return its undo command, or null if unchanged. */
+	PBD::Command* edit_transient (TransientEdit, samplepos_t where, samplepos_t to = 0);
+
 	AudioIntervalResult find_silence (Sample, samplecnt_t, samplecnt_t, InterThreadInfo&) const;
 
   private:

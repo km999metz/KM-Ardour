@@ -1531,17 +1531,26 @@ Editor::sensitize_the_right_region_actions (bool because_canvas_crossing)
 
 	_region_actions->get_action("split-region-at-transients")->set_sensitive (have_transients);
 
+	// Combine runs independently on each track. One clip on each of
+	// several tracks cannot produce a compound region.
+	bool can_combine = false;
+	if (selection->regions.size () > 1) {
+		std::set<TimeAxisView*> tracks;
+		for (auto* rv : selection->regions) {
+			if (!tracks.insert (&rv->get_time_axis_view ()).second) {
+				can_combine = true;
+				break;
+			}
+		}
+	}
+	_region_actions->get_action("combine-regions")->set_sensitive (can_combine);
+
 	if (rs.size() > 1) {
 		_region_actions->get_action("show-region-list-editor")->set_sensitive (false);
 		_region_actions->get_action("rename-region")->set_sensitive (false);
-		/* XXX need to check whether there is than 1 per
-		   playlist, because otherwise this makes no sense.
-		*/
-		_region_actions->get_action("combine-regions")->set_sensitive (true);
 	} else if (rs.size() == 1) {
 		_region_actions->get_action("add-range-markers-from-region")->set_sensitive (false);
 		_region_actions->get_action("close-region-gaps")->set_sensitive (false);
-		_region_actions->get_action("combine-regions")->set_sensitive (false);
 	}
 
 	if (!have_multichannel_audio) {
@@ -2012,11 +2021,13 @@ Editor::set_selection_from_region ()
 
 	/* select range (this will clear the region selection) */
 
+	begin_reversible_selection_op (X_("set range to selected regions"));
 	selection->set (selection->regions.start_time(), selection->regions.end_time());
 
 	/* and select the tracks */
 
 	selection->set (tvl);
+	commit_reversible_selection_op ();
 
 	if (!get_smart_mode () || !(current_mouse_mode() == Editing::MouseObject) ) {
 		set_mouse_mode (Editing::MouseRange, false);

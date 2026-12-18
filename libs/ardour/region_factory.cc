@@ -331,6 +331,37 @@ RegionFactory::map_remove (std::weak_ptr<Region> w)
 	}
 }
 
+bool
+RegionFactory::km_register_mono_region (std::shared_ptr<Region> const& r, bool present)
+{
+	/* The undo command retains the existing object, including its source and
+	 * signal connections. Calling map_add on every redo would duplicate them. */
+	if (!r || r->playlist () || !r->whole_file () || r->sources ().size () != 1 || r->master_sources ().empty ()) {
+		return false;
+	}
+
+	PBD::Mutex::Lock lm (region_map_lock);
+	auto const i = region_map.find (r->id ());
+	if (present) {
+		if (i != region_map.end ()) {
+			return false;
+		}
+		region_map.emplace (r->id (), r);
+		add_to_region_name_maps (r);
+	} else {
+		if (i == region_map.end () || i->second != r) {
+			return false;
+		}
+		region_map.erase (i);
+		PBD::Mutex::Lock names (region_name_maps_mutex);
+		auto const n = region_name_map.find (r->name ());
+		if (n != region_name_map.end () && n->second == r->id ()) {
+			region_name_map.erase (n);
+		}
+	}
+	return true;
+}
+
 std::shared_ptr<Region>
 RegionFactory::region_by_id (const PBD::ID& id)
 {

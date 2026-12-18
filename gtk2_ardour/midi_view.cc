@@ -2632,7 +2632,13 @@ MidiView::add_patch_change (timecnt_t const & t, Evoral::PatchChange<Temporal::B
 		        (_midi_region->source_relative_position (_midi_region->position() + t).beats(),
 		         patch.channel(), patch.program(), patch.bank())));
 
-	_model->apply_diff_command_as_commit (_editing_context.history(), c);
+	// The timeline command may add this patch to several clips at once.
+	PBD::HistoryOwner& history = _editing_context.history ();
+	if (history.current_reversible_command ()) {
+		_model->apply_diff_command_as_subcommand (history, c);
+	} else {
+		_model->apply_diff_command_as_commit (history, c);
+	}
 
 	display_patch_changes ();
 }

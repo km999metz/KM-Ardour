@@ -83,6 +83,58 @@ using namespace ArdourCanvas;
 
 static double const handle_size = 10; /* height of fade handles */
 
+namespace {
+
+// Draw a small two-pin plug in the left margin, independently of the
+// clip name. A contrasting backplate keeps it legible over waveforms.
+class ClipPlug final : public ArdourCanvas::Rectangle
+{
+public:
+	explicit ClipPlug (ArdourCanvas::Item* parent)
+		: ArdourCanvas::Rectangle (parent)
+	{
+		set_ignore_events (true);
+		set_outline (false);
+	}
+
+	void render (ArdourCanvas::Rect const&, Cairo::RefPtr<Cairo::Context> context) const override
+	{
+		auto const box = item_to_window (get (), false);
+		cairo_t* cr = context->cobj ();
+		cairo_save (cr);
+		cairo_translate (cr, round (box.x0), round (box.y0));
+		cairo_scale (cr, (box.x1 - box.x0) / 13., (box.y1 - box.y0) / 16.);
+		cairo_new_path (cr);
+		cairo_move_to (cr, 3, 0);
+		cairo_line_to (cr, 10, 0);
+		cairo_curve_to (cr, 12, 0, 13, 1, 13, 3);
+		cairo_line_to (cr, 13, 13);
+		cairo_curve_to (cr, 13, 15, 12, 16, 10, 16);
+		cairo_line_to (cr, 3, 16);
+		cairo_curve_to (cr, 1, 16, 0, 15, 0, 13);
+		cairo_line_to (cr, 0, 3);
+		cairo_curve_to (cr, 0, 1, 1, 0, 3, 0);
+		cairo_set_source_rgba (cr, .06, .07, .09, .93);
+		cairo_fill (cr);
+
+		cairo_set_source_rgb (cr, 1., .84, .29);
+		cairo_rectangle (cr, 3, 2, 2, 4);
+		cairo_rectangle (cr, 8, 2, 2, 4);
+		cairo_rectangle (cr, 2, 6, 9, 1.5);
+		cairo_move_to (cr, 3, 7.5);
+		cairo_line_to (cr, 10, 7.5);
+		cairo_curve_to (cr, 10, 10, 9, 11, 7.5, 11.5);
+		cairo_line_to (cr, 7.5, 14);
+		cairo_line_to (cr, 5.5, 14);
+		cairo_line_to (cr, 5.5, 11.5);
+		cairo_curve_to (cr, 4, 11, 3, 10, 3, 7.5);
+		cairo_fill (cr);
+		cairo_restore (cr);
+	}
+};
+
+} // namespace
+
 Cairo::RefPtr<Cairo::Pattern> AudioRegionView::pending_peak_pattern;
 
 static Cairo::RefPtr<Cairo::Pattern> create_pending_peak_pattern() {
@@ -287,8 +339,41 @@ AudioRegionView::init (bool wfd)
 
 	get_canvas_frame()->set_data ("linemerger", (LineMerger*) this);
 	_fx_line->canvas_group().raise_to_top ();
+	sync_clip_plug ();
 
 	/* XXX sync mark drag? */
+}
+
+void
+AudioRegionView::sync_clip_plug ()
+{
+	if (!_region->has_region_fx ()) {
+		delete _clip_plug;
+		_clip_plug = nullptr;
+		return;
+	}
+	if (!_clip_plug) {
+		_clip_plug = new ClipPlug (group);
+		position_clip_plug ();
+	}
+}
+
+void
+AudioRegionView::position_clip_plug ()
+{
+	if (!_clip_plug) {
+		return;
+	}
+	// Stay inside the clip and the existing gutter before the label.
+	double const scale = std::min ({1., (NAME_X_OFFSET - 2.) / 13., (_width - 2.) / 13., (_height - 2.) / 16.});
+	if (scale < .625) {
+		_clip_plug->hide ();
+		return;
+	}
+	double const y = _height >= 20 ? 2. : 1.;
+	_clip_plug->set (ArdourCanvas::Rect (1, y, 1 + 13 * scale, y + 16 * scale));
+	_clip_plug->show ();
+	_clip_plug->raise_to_top ();
 }
 
 AudioRegionView::~AudioRegionView ()
@@ -322,6 +407,9 @@ AudioRegionView::region_changed (const PropertyChange& what_changed)
 	ENSURE_GUI_THREAD (*this, &AudioRegionView::region_changed, what_changed);
 
 	RegionView::region_changed (what_changed);
+	if (what_changed.contains (ARDOUR::Properties::region_fx_changed)) {
+		sync_clip_plug ();
+	}
 
 	if (what_changed.contains (ARDOUR::Properties::scale_amplitude)) {
 		region_scale_amplitude_changed ();
@@ -504,6 +592,7 @@ AudioRegionView::reset_width_dependent_items (double pixel_width)
 
 	RegionView::reset_width_dependent_items(pixel_width);
 	assert(_pixel_width == pixel_width);
+	position_clip_plug ();
 
 	pending_peak_data->set_x1(pixel_width);
 
@@ -641,6 +730,7 @@ AudioRegionView::set_height (gdouble height)
 	}
 
 	setup_fade_handle_positions();
+	position_clip_plug ();
 }
 
 void
@@ -1469,6 +1559,7 @@ AudioRegionView::create_one_wave (uint32_t which, bool direct)
 
 		/* ensure trim handles stay on top when waveviews are added after init */
 		if (!direct) {
+			if (_clip_plug) _clip_plug->raise_to_top ();
 			if (frame_handle_start) frame_handle_start->raise_to_top();
 			if (frame_handle_end) frame_handle_end->raise_to_top();
 		}
@@ -1920,7 +2011,10 @@ AudioRegionView::update_transient(float /*old_pos*/, float new_pos)
 			samplepos_t position = _region->position_sample();
 			samplepos_t old_sample = (*l).first;
 			samplepos_t new_sample = trackview.editor().pixel_to_sample (new_pos) + position;
-			_region->update_transient (old_sample, new_sample);
+			if (auto* cmd = audio_region ()->edit_transient (AudioRegion::TransientEdit::Move, old_sample, new_sample)) {
+				trackview.session ()->begin_reversible_command (_("move transient"));
+				trackview.session ()->commit_reversible_command (cmd);
+			}
 			break;
 		}
 	}
@@ -1939,7 +2033,10 @@ AudioRegionView::remove_transient (float pos)
 	for (l = feature_lines.begin(); l != feature_lines.end(); ++l) {
 		float *line_pos = (float*) (*l).second->get_data ("position");
 		if (rint(pos) == rint(*line_pos)) {
-			_region->remove_transient ((*l).first);
+			if (auto* cmd = audio_region ()->edit_transient (AudioRegion::TransientEdit::Remove, (*l).first)) {
+				trackview.session ()->begin_reversible_command (_("remove transient"));
+				trackview.session ()->commit_reversible_command (cmd);
+			}
 			break;
 		}
 	}

@@ -1883,19 +1883,9 @@ Editor::add_region_context_items (Menu_Helpers::MenuList& edit_items, std::share
 {
 	using namespace Menu_Helpers;
 
-	/* Target the clicked clip even when several regions are selected.
-	   catch_vanishing_regionview clears clicked_regionview on removal. */
-	if (AudioRegionView* clip = dynamic_cast<AudioRegionView*> (clicked_regionview)) {
-		edit_items.push_back (MenuElem (_("Plugins"), [this, clip] () {
-			if (clicked_regionview == clip) {
-				clip->show_region_editor ();
-			}
-		}));
-	}
-
-	RegionSelection rs = get_regions_from_selection_and_entered ();
-
-	string menu_item_name = (rs.size() == 1) ? rs.front()->region()->name() : _("Selected Regions");
+	// The first row always identifies the clicked track, even after a split
+	// or when the selection spans more than one track.
+	const string menu_item_name = track->name ();
 
 	if (_popup_region_menu_item == 0) {
 		_popup_region_menu_item = new MenuItem (menu_item_name, false);
@@ -1916,6 +1906,24 @@ Editor::add_region_context_items (Menu_Helpers::MenuList& edit_items, std::share
 	const timepos_t position = get_preferred_edit_position (EDIT_IGNORE_NONE, true);
 
 	edit_items.push_back (*_popup_region_menu_item);
+
+	/* Target the clicked clip even when several regions are selected.
+	   catch_vanishing_regionview clears clicked_regionview on removal. */
+	if (AudioRegionView* clip = dynamic_cast<AudioRegionView*> (clicked_regionview)) {
+		edit_items.push_back (MenuElem (_("Plugins"), [this, clip] () {
+			if (clicked_regionview == clip) {
+				clip->show_region_editor ();
+			}
+		}));
+	}
+
+	// Use the same actions as the Region menu for selection, checkmark and undo.
+	edit_items.push_back (*manage (_region_actions->get_action ("toggle-region-mute")->create_menu_item ()));
+	MenuItem* color_item = manage (_region_actions->get_action ("choose-region-color")->create_menu_item ());
+	color_item->set_label (_("Color"));
+	edit_items.push_back (*color_item);
+	edit_items.push_back (*manage (_region_actions->get_action ("combine-regions")->create_menu_item ()));
+
 	if (Config->get_layer_model() == Manual && track->playlist()->count_regions_at (position) > 1 && (layering_order_editor == 0 || !layering_order_editor->get_visible ())) {
 		edit_items.push_back (*manage (_region_actions->get_action ("choose-top-region-context-menu")->create_menu_item ()));
 	}

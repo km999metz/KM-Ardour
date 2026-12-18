@@ -97,6 +97,8 @@ public:
 	static void remove_regions_using_source (std::shared_ptr<Source>);
 
 	static void map_remove (std::weak_ptr<Region>);
+	/* In-session undo/redo of previously registered, unattached mono regions. */
+	static bool km_register_mono_region (std::shared_ptr<Region> const&, bool);
 	static void delete_all_regions ();
 
 	static const RegionMap& regions ()

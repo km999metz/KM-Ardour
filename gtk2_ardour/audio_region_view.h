@@ -225,6 +225,9 @@ protected:
 	void redisplay (bool) {}
 
 private:
+	ArdourCanvas::Rectangle* _clip_plug = nullptr; // owned by the canvas group
+	void sync_clip_plug ();
+	void position_clip_plug ();
 	void setup_fade_handle_positions ();
 
 	void parameter_changed (std::string const &);

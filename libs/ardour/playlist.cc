@@ -1698,6 +1698,10 @@ Playlist::region_changed (const PropertyChange& what_changed, std::shared_ptr<Re
 
 	our_interests.add (Properties::muted);
 	our_interests.add (Properties::layer);
+	// Undo restores the index from which the visible layer is computed.
+	if (in_undo) {
+		our_interests.add (Properties::layering_index);
+	}
 	our_interests.add (Properties::opaque);
 	our_interests.add (Properties::contents);
 	our_interests.add (Properties::time_domain);
@@ -2794,14 +2798,15 @@ Playlist::nudge_after (timepos_t const & start, timecnt_t const & distance, bool
 	RegionList::iterator i;
 	bool                 moved = false;
 
-	_nudging = true;
-
 	{
-		RegionWriteLock rlock (const_cast<Playlist *> (this));
+		RegionWriteLock rlock (this);
+		// Restore normal processing before the lock releases the deferred
+		// changes, including when there were no eligible regions.
+		PBD::Unwinder<bool> nudging (_nudging, true);
 
 		for (i = regions.begin(); i != regions.end(); ++i) {
 
-			if ((*i)->position() >= start) {
+			if ((*i)->position() >= start && (*i)->can_move ()) {
 
 				timepos_t new_pos;
 
@@ -2818,19 +2823,20 @@ Playlist::nudge_after (timepos_t const & start, timecnt_t const & distance, bool
 					if ((*i)->position() > distance) {
 						new_pos = (*i)->position().earlier (distance);
 					} else {
-						new_pos = timepos_t ((*i)->position().time_domain());;
+						new_pos = timepos_t ((*i)->position().time_domain());
 					}
 				}
 
-				rlock.thawlist.add (*i);
-				(*i)->set_position (new_pos);
-				moved = true;
+				if (new_pos != (*i)->position ()) {
+					rlock.thawlist.add (*i);
+					(*i)->set_position (new_pos);
+					moved = true;
+				}
 			}
 		}
 	}
 
 	if (moved) {
-		_nudging = false;
 		notify_contents_changed ();
 	}
 }

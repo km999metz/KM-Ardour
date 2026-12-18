@@ -21,6 +21,8 @@
 
 #pragma once
 
+#include <functional>
+
 #include "ardour/interthread_info.h"
 #include "ardour/track.h"
 
@@ -41,6 +43,7 @@ class LIBARDOUR_API AudioTrack : public Track
 
 	void freeze_me (InterThreadInfo&);
 	void unfreeze ();
+	void edit_freeze (std::function<void ()> const&);
 
 	bool bounceable (std::shared_ptr<Processor>, bool include_endpoint) const;
 
@@ -56,6 +59,7 @@ class LIBARDOUR_API AudioTrack : public Track
 	XMLNode& state (bool save_template) const;
 
   private:
+	class FreezeCommand;
 	int  deprecated_use_diskstream_connections ();
 	void set_state_part_two ();
 	void set_state_part_three ();

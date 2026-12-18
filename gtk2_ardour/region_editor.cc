@@ -23,6 +23,9 @@
  */
 
 #include <cmath>
+#include <map>
+#include <memory>
+#include <vector>
 
 #include <ytkmm/listviewtext.h>
 #include <ytkmm/stock.h>
@@ -597,6 +600,130 @@ drag_targets ()
 	return tmp;
 }
 
+namespace {
+/* Keep the actual effect order and the state of removed instances, never a
+ * snapshot of unrelated edits to the clip. Capture controls outside the FX lock. */
+class ClipFxCommand final : public PBD::Command
+{
+	using Chain = std::vector<PBD::ID>;
+	struct Edit {
+		std::weak_ptr<Region> region;
+		Chain before, after;
+		std::map<PBD::ID, std::unique_ptr<XMLNode>> removed;
+	};
+	static Region::RegionFxList plugins (Region& region) {
+		Region::RegionFxList result;
+		region.foreach_plugin ([&] (std::weak_ptr<RegionFxPlugin> weak) {
+			if (auto fx = weak.lock ()) {
+				result.push_back (fx);
+			}
+		});
+		return result;
+	}
+	static Chain order (Region& region) {
+		Chain ids;
+		for (auto const& fx : plugins (region)) {
+			ids.push_back (fx->id ());
+		}
+		return ids;
+	}
+
+public:
+	ClipFxCommand (std::shared_ptr<Region> const& region, std::string const& label)
+		: PBD::Command (label) { watch (region); }
+	~ClipFxCommand () override { drop_references (); }
+	XMLNode& get_state () const override { return *new XMLNode ("KMClipFxSessionOnly"); }
+	void undo () override { apply (true); }
+	void operator() () override { apply (false); }
+
+	void watch (std::shared_ptr<Region> const& region) {
+		_edits.emplace_back ();
+		_edits.back ().region = region;
+		_edits.back ().before = order (*region);
+	}
+	void removing (std::shared_ptr<RegionFxPlugin> const& fx) {
+		_edits.back ().removed[fx->id ()].reset (&fx->get_state ());
+	}
+
+	static void commit (std::unique_ptr<ClipFxCommand> edit) {
+		auto owner = edit->_edits.front ().region.lock ();
+		if (!owner) {
+			return;
+		}
+		bool changed = false;
+		for (auto& e : edit->_edits) {
+			auto region = e.region.lock ();
+			if (!region) {
+				return;
+			}
+			e.after = order (*region);
+			changed |= e.before != e.after;
+		}
+		if (changed) {
+			owner->session ().begin_reversible_command (edit->name ());
+			owner->session ().commit_reversible_command (edit.release ());
+		}
+	}
+
+private:
+	void apply (bool undo) {
+		using Item = std::pair<std::shared_ptr<Region>, std::shared_ptr<RegionFxPlugin>>;
+		std::vector<Item> additions, removals;
+		std::vector<std::pair<std::shared_ptr<Region>, Region::RegionFxList>> sorted;
+		for (auto& e : _edits) {
+			auto region = e.region.lock ();
+			if (!region || order (*region) != (undo ? e.after : e.before)) {
+				return;
+			}
+			std::map<PBD::ID, std::shared_ptr<RegionFxPlugin>> current;
+			for (auto const& fx : plugins (*region)) {
+				current.emplace (fx->id (), fx);
+			}
+			sorted.emplace_back (region, Region::RegionFxList ());
+			for (auto const& id : (undo ? e.before : e.after)) {
+				auto i = current.find (id);
+				if (i != current.end ()) {
+					sorted.back ().second.push_back (i->second);
+					current.erase (i);
+				} else {
+					auto state = e.removed.find (id);
+					auto fx = std::make_shared<RegionFxPlugin> (region->session (), region->time_domain ());
+					if (state == e.removed.end () || fx->set_state (*state->second, Stateful::current_state_version) ||
+					    !fx->plugin () || fx->id () != id) {
+						return;
+					}
+					additions.emplace_back (region, fx);
+					sorted.back ().second.push_back (fx);
+				}
+			}
+			for (auto const& i : current) {
+				e.removed[i.first].reset (&i.second->get_state ());
+				removals.emplace_back (region, i.second);
+			}
+		}
+		/* Restore a moved effect before removing its other copy. */
+		for (auto i = additions.begin (); i != additions.end (); ++i) {
+			if (!i->first->add_plugin (i->second)) {
+				for (auto j = additions.begin (); j != i; ++j) {
+					j->first->remove_plugin (j->second);
+				}
+				return;
+			}
+		}
+		for (auto const& i : removals) {
+			i.first->remove_plugin (i.second);
+		}
+		for (auto const& i : sorted) {
+			if (plugins (*i.first) != i.second) {
+				i.first->reorder_plugins (i.second);
+			}
+		}
+	}
+
+	std::list<Edit> _edits;
+};
+} // namespace
+
 void
 RegionEditor::RegionFxBox::load_bindings ()
 {
@@ -664,6 +791,7 @@ RegionEditor::RegionFxBox::RegionFxBox (std::shared_ptr<ARDOUR::Region> r)
 bool
 RegionEditor::RegionFxBox::use_plugins (SelectedPlugins const& plugins)
 {
+	auto edit = std::make_unique<ClipFxCommand> (_region, _("Add clip effects"));
 	int errors = 0;
 	{
 		PBD::Unwinder<bool> uw (_no_redisplay, true);
@@ -672,11 +800,12 @@ RegionEditor::RegionFxBox::use_plugins (SelectedPlugins const& plugins)
 			if (_placement >= 0) {
 				pos = _region->nth_plugin (_placement++);
 			}
-			if (!_region->add_plugin (std::shared_ptr<RegionFxPlugin> (new RegionFxPlugin (_region->session (), _region->time_domain (), p)), pos)) {
+			if (!p || !_region->add_plugin (std::shared_ptr<RegionFxPlugin> (new RegionFxPlugin (_region->session (), _region->time_domain (), p)), pos)) {
 				++errors;
 			}
 		}
 	}
+	ClipFxCommand::commit (std::move (edit));
 	redisplay_plugins ();
 	if (errors) {
 		notify_plugin_load_fail (errors);
@@ -755,7 +884,7 @@ RegionEditor::RegionFxBox::fxe_button_press_event (GdkEventButton* ev, RegionFxE
 						continue;
 					}
 					std::shared_ptr<ARDOUR::AutomationControl> c (std::dynamic_pointer_cast<ARDOUR::AutomationControl> (child->region_fx_plugin ()->control (param)));
-					if (c && c->flags () & (Controllable::HiddenControl | Controllable::NotAutomatable)) {
+					if (!c || !c->alist () || (c->flags () & (Controllable::HiddenControl | Controllable::NotAutomatable))) {
 						continue;
 					}
 
@@ -765,11 +894,16 @@ RegionEditor::RegionFxBox::fxe_button_press_event (GdkEventButton* ev, RegionFxE
 					ac_items.push_back (CheckMenuElem (label));
 					Gtk::CheckMenuItem* cmi = static_cast<Gtk::CheckMenuItem*> (&ac_items.back ());
 					cmi->set_active (play);
-					cmi->signal_activate ().connect ([wac, play] () {
+					cmi->signal_activate ().connect ([wac, play, region = _region] () {
 						std::shared_ptr<ARDOUR::AutomationControl> ac = wac.lock ();
-						if (ac) {
-							ac->set_automation_state (play ? ARDOUR::Off : Play);
+						if (!ac || !ac->alist () || (ac->automation_state () == Play) != play) {
+							return;
 						}
+						auto list = ac->alist ();
+						XMLNode& before (list->get_state ());
+						ac->set_automation_state (play ? ARDOUR::Off : Play);
+						region->session ().begin_reversible_command (_("Toggle clip effect automation"));
+						region->session ().commit_reversible_command (new MementoCommand<AutomationList> (*list, &before, &list->get_state ()));
 					});
 				}
 
@@ -836,8 +970,17 @@ RegionEditor::RegionFxBox::fxe_button_release_event (GdkEventButton* ev, RegionF
 void
 RegionEditor::RegionFxBox::delete_selected ()
 {
+	Region::RegionFxList selected;
 	for (auto const& i : _display.selection (true)) {
-		queue_delete_region_fx (std::weak_ptr<RegionFxPlugin> (i->region_fx_plugin ()));
+		selected.push_back (i->region_fx_plugin ());
+	}
+	if (!selected.empty ()) {
+		auto edit = std::make_unique<ClipFxCommand> (_region, _("Delete clip effects"));
+		for (auto const& fx : selected) {
+			edit->removing (fx);
+		}
+		delete_dragged_plugins (selected);
+		ClipFxCommand::commit (std::move (edit));
 	}
 }
 
@@ -923,7 +1066,9 @@ RegionEditor::RegionFxBox::reordered ()
 	for (auto const& i : _display.children ()) {
 		fxl.push_back (i->region_fx_plugin ());
 	}
+	auto edit = std::make_unique<ClipFxCommand> (_region, _("Reorder clip effects"));
 	_region->reorder_plugins (fxl);
+	ClipFxCommand::commit (std::move (edit));
 }
 
 void
@@ -939,7 +1084,10 @@ RegionEditor::RegionFxBox::idle_delete_region_fx (std::weak_ptr<RegionFxPlugin> 
 	if (!fx) {
 		return false;
 	}
+	auto edit = std::make_unique<ClipFxCommand> (_region, _("Delete clip effect"));
+	edit->removing (fx);
 	_region->remove_plugin (fx);
+	ClipFxCommand::commit (std::move (edit));
 	return false;
 }
 
@@ -966,6 +1114,7 @@ RegionEditor::RegionFxBox::find_drop_position (RegionFxEntry* pos)
 void
 RegionEditor::RegionFxBox::plugin_drop (Gtk::SelectionData const& data, RegionFxEntry* pos, Glib::RefPtr<Gdk::DragContext> const& context)
 {
+	auto edit = std::make_unique<ClipFxCommand> (_region, _("Add clip effects"));
 	uint32_t                        errors = 0;
 	std::shared_ptr<RegionFxPlugin> at     = find_drop_position (pos);
 	if (data.get_target () == "x-ardour/plugin.info") {
@@ -976,7 +1125,7 @@ RegionEditor::RegionFxBox::plugin_drop (Gtk::SelectionData const& data, RegionFx
 		tv->get_object_drag_data (nfos, &source);
 		for (auto const& i : nfos) {
 			PluginPtr p = (i)->load (_region->session ());
-			if (!_region->add_plugin (std::shared_ptr<RegionFxPlugin> (new RegionFxPlugin (_region->session (), _region->time_domain (), p)), at)) {
+			if (!p || !_region->add_plugin (std::shared_ptr<RegionFxPlugin> (new RegionFxPlugin (_region->session (), _region->time_domain (), p)), at)) {
 				++errors;
 			}
 		}
@@ -1002,6 +1151,7 @@ RegionEditor::RegionFxBox::plugin_drop (Gtk::SelectionData const& data, RegionFx
 			}
 		}
 	}
+	ClipFxCommand::commit (std::move (edit));
 	if (errors) {
 		notify_plugin_load_fail (errors);
 	}
@@ -1059,24 +1209,31 @@ RegionEditor::RegionFxBox::object_drop (Gtkmm2ext::DnDVBox<RegionFxEntry>* sourc
 		fxl.push_back (i->region_fx_plugin ());
 	}
 
+	auto other = static_cast<RegionFxBox*> (source->get_data ("regionfxbox"));
+	bool const move = context->get_selected_action () == Gdk::ACTION_MOVE && other && other->_region != _region;
+	auto edit = std::make_unique<ClipFxCommand> (_region, move ? _("Move clip effects") : _("Copy clip effects"));
+	Region::RegionFxList copied;
 	for (auto const& i : fxl) {
 		XMLNode& state = i->get_state ();
 		state.remove_property ("count");
 		PBD::Stateful::ForceIDRegeneration force_ids;
 		std::shared_ptr<RegionFxPlugin>    rfx (new RegionFxPlugin (_region->session (), _region->time_domain ()));
-		rfx->set_state (state, Stateful::current_state_version);
-		if (!_region->add_plugin (rfx, at)) {
+		if (rfx->set_state (state, Stateful::current_state_version) || !rfx->plugin () || !_region->add_plugin (rfx, at)) {
 			++errors;
+		} else {
+			copied.push_back (i);
 		}
 		delete &state;
 	}
 
-	if ((context->get_suggested_action () == Gdk::ACTION_MOVE) && source) {
-		RegionFxBox* other = reinterpret_cast<RegionFxBox*> (source->get_data ("regionfxbox"));
-		if (other) {
-			other->delete_dragged_plugins (fxl);
+	if (move && !copied.empty ()) {
+		edit->watch (other->_region);
+		for (auto const& fx : copied) {
+			edit->removing (fx);
 		}
+		other->delete_dragged_plugins (copied);
 	}
+	ClipFxCommand::commit (std::move (edit));
 	if (errors) {
 		notify_plugin_load_fail (errors);
 	}

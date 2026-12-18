@@ -19,6 +19,7 @@
  * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
  */
 
+#include <set>
 #include <ytkmm/table.h>
 #include <ytkmm/stock.h>
 #include <ytkmm/alignment.h>
@@ -132,13 +133,35 @@ RegionLayeringOrderEditor::row_selected ()
 	vector<RegionView*> eq;
 	editor.get_equivalent_regions (rv, eq, Properties::group_select.property_id);
 
-	/* XXX this should be reversible, really */
-
-	for (vector<RegionView*>::iterator i = eq.begin(); i != eq.end(); ++i) {
-		std::shared_ptr<Playlist> pl = (*i)->region()->playlist();
-		if (pl) {
-			pl->raise_region_to_top ((*i)->region());
+	/* Raising a region can change the indices of all its neighbours.
+	 * As in Editor::do_layer_operation, collect every affected playlist. */
+	std::set<std::shared_ptr<Playlist>> playlists;
+	for (auto const& view : eq) {
+		if (auto pl = view->region ()->playlist ()) {
+			playlists.insert (pl);
 		}
+	}
+	if (playlists.empty ()) {
+		return;
+	}
+	editor.begin_reversible_command (_("Choose Top Region"));
+	for (auto const& pl : playlists) {
+		pl->clear_owned_changes ();
+	}
+	for (auto const& view : eq) {
+		if (auto pl = view->region ()->playlist ()) {
+			pl->raise_region_to_top (view->region ());
+		}
+	}
+	std::vector<PBD::Command*> changes;
+	for (auto const& pl : playlists) {
+		pl->rdiff (changes);
+	}
+	if (changes.empty ()) {
+		editor.abort_reversible_command ();
+	} else {
+		editor.add_commands (changes);
+		editor.commit_reversible_command ();
 	}
 }
 

@@ -2910,10 +2910,11 @@ Editor::rename_region ()
 {
 	RegionSelection rs = get_regions_from_selection_and_entered ();
 
-	if (rs.empty()) {
+	if (!_session || rs.empty()) {
 		return;
 	}
 
+	auto const region = rs.front ()->region ();
 	ArdourDialog d (_("Rename Region"), true, false);
 	Entry entry;
 	Label label (_("New name:"));
@@ -2931,7 +2932,7 @@ Editor::rename_region ()
 
 	d.set_size_request (300, -1);
 
-	entry.set_text (rs.front()->region()->name());
+	entry.set_text (region->name ());
 	entry.select_region (0, -1);
 
 	entry.signal_activate().connect (sigc::bind (sigc::mem_fun (d, &Dialog::response), RESPONSE_OK));
@@ -2950,14 +2951,22 @@ Editor::rename_region ()
 
 	std::string str = entry.get_text();
 	strip_whitespace_edges (str);
-	if (!str.empty()) {
-		if (!rs.front()->region()->set_name (str)) {
-			ArdourMessageDialog msg (_("Rename failed. Check for characters such as '/' or ':'"));
-			msg.run ();
-		} else {
-			_regions->redisplay ();
-		}
+	if (str.empty () || str == region->name ()) {
+		return;
 	}
+
+	begin_reversible_command (_("rename region"));
+	region->clear_changes ();
+	if (!region->set_name (str)) {
+		abort_reversible_command ();
+		ArdourMessageDialog msg (_("Rename failed. Check for characters such as '/' or ':'"));
+		msg.run ();
+		return;
+	}
+	_session->add_command (new StatefulDiffCommand (region));
+	commit_reversible_command ();
+	_session->set_dirty ();
+	_regions->redisplay ();
 }
 
 /** Start an audition of the first selected region */
@@ -3131,12 +3140,52 @@ Editor::create_region_from_selection (vector<std::shared_ptr<Region> >& new_regi
 	}
 }
 
+namespace {
+
+/* Make Mono Regions adds standalone Source-list entries. The channel media
+ * belongs to the original region and must remain intact across undo/redo. */
+class KMMonoRegionListCommand final : public PBD::Command
+{
+public:
+	KMMonoRegionListCommand (Session& session, EditorSources& sources, vector<std::shared_ptr<Region>> const& regions)
+		: _session (session), _sources (sources), _regions (regions) {}
+	~KMMonoRegionListCommand () override { drop_references (); }
+
+	void undo () override { apply (false); }
+	void operator() () override { apply (true); }
+	XMLNode& get_state () const override { return *new XMLNode (X_("KMMonoRegionsSessionOnly")); }
+
+private:
+	void apply (bool present)
+	{
+		bool changed = false;
+		for (auto const& r : _regions) {
+			if (RegionFactory::km_register_mono_region (r, present)) {
+				changed = true;
+			}
+		}
+		if (changed) {
+			_sources.redisplay ();
+			_session.set_dirty ();
+		}
+	}
+
+	Session& _session;
+	EditorSources& _sources;
+	vector<std::shared_ptr<Region>> _regions;
+};
+
+} // namespace
+
 void
 Editor::split_multichannel_region ()
 {
-	RegionSelection rs = get_regions_from_selection_and_entered ();
+	if (!_session || !_sources) {
+		return;
+	}
 
-	if (rs.empty()) {
+	RegionSelection rs = get_regions_from_selection_and_entered ();
+	if (rs.empty ()) {
 		return;
 	}
 
@@ -3145,6 +3194,14 @@ Editor::split_multichannel_region ()
 	for (list<RegionView*>::iterator x = rs.begin(); x != rs.end(); ++x) {
 		(*x)->region()->separate_by_channel (v);
 	}
+
+	if (v.empty ()) {
+		return;
+	}
+	// No selection memento. Only the live session has these objects.
+	_session->begin_reversible_command (_("Make Mono Regions"));
+	_session->commit_reversible_command (new KMMonoRegionListCommand (*_session, *_sources, v));
+	_session->set_dirty ();
 }
 
 void
@@ -4062,11 +4119,13 @@ Editor::trim_to_region(bool forward)
 void
 Editor::unfreeze_route ()
 {
-	if (clicked_routeview == 0 || !clicked_routeview->is_track()) {
+	if (!_session || !clicked_routeview) {
 		return;
 	}
-
-	clicked_routeview->track()->unfreeze ();
+	auto track = clicked_routeview->audio_track ();
+	if (track && track->freeze_state () == AudioTrack::Frozen) {
+		track->edit_freeze ([track] { track->unfreeze (); });
+	}
 }
 
 void*
@@ -4146,26 +4205,19 @@ Editor::freeze_route ()
 		}
 	}
 
-	/* Freeze the normal signal chain, including its original active states. */
-	if (clicked_routeview->track ()->fx_bypassed ()) {
-		clicked_routeview->track ()->set_fx_bypassed (false);
-	}
-
-	InterThreadInfo itt;
-	current_interthread_info = &itt;
-
-	InterthreadProgressWindow ipw (current_interthread_info, _("Freeze"), _("Cancel Freeze"));
-
-	pthread_create_and_store (X_("freezer"), &itt.thread, _freeze_thread, this, 0);
-
-	CursorRAII cr (*this, _cursors->wait);
-
-	while (!itt.done && !itt.cancel) {
-		gtk_main_iteration ();
-	}
-
-	pthread_join (itt.thread, 0);
-	current_interthread_info = 0;
+	auto track = clicked_routeview->audio_track ();
+	track->edit_freeze ([this] {
+		InterThreadInfo itt;
+		current_interthread_info = &itt;
+		InterthreadProgressWindow ipw (current_interthread_info, _("Freeze"), _("Cancel Freeze"));
+		pthread_create_and_store (X_("freezer"), &itt.thread, _freeze_thread, this, 0);
+		CursorRAII cr (*this, _cursors->wait);
+		while (!itt.done && !itt.cancel) {
+			gtk_main_iteration ();
+		}
+		pthread_join (itt.thread, 0);
+		current_interthread_info = 0;
+	});
 }
 
 void
@@ -5483,55 +5535,58 @@ Editor::clear_playlist (std::shared_ptr<Playlist> playlist)
 void
 Editor::nudge_track (bool use_edit, bool forwards)
 {
-	if (Config->get_edit_mode () == ARDOUR::Lock) {
+	if (!_session || Config->get_edit_mode () == ARDOUR::Lock) {
 		return;
 	}
 
-	std::shared_ptr<Playlist> playlist;
-	timecnt_t distance;
 	timecnt_t next_distance;
-	timepos_t start;
-
-	if (use_edit) {
-		start = get_preferred_edit_position();
-	}
-
-	if ((distance = get_nudge_distance (start, next_distance)) == 0) {
+	const timepos_t start = use_edit ? get_preferred_edit_position (EDIT_IGNORE_NONE, true) : timepos_t ();
+	const timecnt_t distance = get_nudge_distance (start, next_distance);
+	if (distance.is_zero ()) {
 		return;
 	}
 
-	if (selection->tracks.empty()) {
+	// Selecting a clip can clear the track selection. Never nudge a stale
+	// selection on other tracks when the user right-clicks here.
+	TrackViewList tracks;
+	if (clicked_routeview && !selection->tracks.contains (clicked_routeview)) {
+		tracks.push_back (clicked_routeview);
+	} else {
+		tracks = selection->tracks.filter_to_unique_playlists ();
+	}
+	if (tracks.empty ()) {
 		return;
 	}
 
-	TrackViewList ts = selection->tracks.filter_to_unique_playlists ();
-	bool in_command = false;
-
-	for (TrackViewList::iterator i = ts.begin(); i != ts.end(); ++i) {
-
-		if ((playlist = (*i)->playlist()) == 0) {
+	// RangesMoved can add automation commands during the first move.
+	// Open one transaction before touching any of the selected playlists.
+	begin_reversible_command (use_edit
+		? (forwards ? _("Nudge Track After Edit Point Later") : _("Nudge Track After Edit Point Earlier"))
+		: (forwards ? _("Nudge Entire Track Later") : _("Nudge Entire Track Earlier")));
+	for (auto* view : tracks) {
+		auto playlist = view->playlist ();
+		if (!playlist) {
 			continue;
 		}
 
 		playlist->clear_changes ();
 		playlist->clear_owned_changes ();
-
 		playlist->nudge_after (start, distance, forwards);
 
-		if (!in_command) {
-			begin_reversible_command (_("nudge track"));
-			in_command = true;
-		}
+		// Capture actual positions in each region's own time domain. An
+		// inverse nudge would lose offsets clamped at the session origin.
 		vector<Command*> cmds;
-
 		playlist->rdiff (cmds);
 		_session->add_commands (cmds);
-
-		_session->add_command (new StatefulDiffCommand (playlist));
+		if (playlist->changed ()) {
+			_session->add_command (new StatefulDiffCommand (playlist));
+		}
 	}
 
-	if (in_command) {
+	if (_session->collected_undo_commands ()) {
 		commit_reversible_command ();
+	} else {
+		abort_reversible_command ();
 	}
 }
 
@@ -5568,6 +5623,10 @@ Editor::remove_last_capture ()
 void
 Editor::tag_regions (RegionList regions)
 {
+	if (!_session || regions.empty ()) {
+		return;
+	}
+
 	ArdourDialog d (_("Tag Last Capture"), true, false);
 	Entry entry;
 	Label label (_("Tag:"));
@@ -5605,11 +5664,25 @@ Editor::tag_regions (RegionList regions)
 	std::string tagstr = entry.get_text();
 	strip_whitespace_edges (tagstr);
 
-	if (!tagstr.empty()) {
-		for (RegionList::iterator r = regions.begin(); r != regions.end(); r++) {
-			(*r)->set_tags(tagstr);
+	if (tagstr.empty ()) {
+		return;
+	}
+	bool changed = false;
+	for (auto const& region : regions) {
+		if (region->tags () == tagstr) {
+			continue;
 		}
-
+		if (!changed) {
+			begin_reversible_command (_("tag regions"));
+			changed = true;
+		}
+		region->clear_changes ();
+		region->set_tags (tagstr);
+		_session->add_command (new StatefulDiffCommand (region));
+	}
+	if (changed) {
+		commit_reversible_command ();
+		_session->set_dirty ();
 		_regions->redisplay ();
 	}
 }
@@ -6066,7 +6139,7 @@ Editor::insert_patch_change (bool from_context)
 {
 	RegionSelection rs = get_regions_from_selection_and_entered ();
 
-	if (rs.empty ()) {
+	if (!_session || rs.empty ()) {
 		return;
 	}
 
@@ -6076,7 +6149,16 @@ Editor::insert_patch_change (bool from_context)
 	   there may be more than one, but the PatchChangeDialog can only offer
 	   one set of patch menus.
 	*/
-	MidiRegionView* first = dynamic_cast<MidiRegionView*> (rs.front ());
+	MidiRegionView* first = nullptr;
+	for (auto* view : rs) {
+		first = dynamic_cast<MidiRegionView*> (view);
+		if (first) {
+			break;
+		}
+	}
+	if (!first) {
+		return;
+	}
 
 	Evoral::PatchChange<Temporal::Beats> empty (Temporal::Beats(), 0, 0, 0);
 	PatchChangeDialog d (_session, empty, first->instrument_info(), Gtk::Stock::ADD);
@@ -6088,6 +6170,7 @@ Editor::insert_patch_change (bool from_context)
 			return;
 	}
 
+	begin_reversible_command (_("Insert Patch Change"));
 	for (RegionSelection::iterator i = rs.begin (); i != rs.end(); ++i) {
 		MidiRegionView* const mrv = dynamic_cast<MidiRegionView*> (*i);
 		if (mrv) {
@@ -6095,6 +6178,11 @@ Editor::insert_patch_change (bool from_context)
 				mrv->add_patch_change (mrv->region()->position().distance (p), d.patch ());
 			}
 		}
+	}
+	if (_session->collected_undo_commands ()) {
+		commit_reversible_command ();
+	} else {
+		abort_reversible_command ();
 	}
 }
 
@@ -7642,13 +7730,17 @@ Editor::place_transient()
 
 	timepos_t where = get_preferred_edit_position();
 
-	begin_reversible_command (_("place transient"));
-
-	for (RegionSelection::iterator r = rs.begin(); r != rs.end(); ++r) {
-		(*r)->region()->add_transient (where.samples());
+	/* Transient points are session-local. A selection memento would leave
+	 * a spurious Undo entry when reopening the session without the points. */
+	_session->begin_reversible_command (_("place transient"));
+	for (auto const& rv : rs) {
+		if (auto region = std::dynamic_pointer_cast<AudioRegion> (rv->region ())) {
+			if (auto* cmd = region->edit_transient (AudioRegion::TransientEdit::Place, where.samples ())) {
+				_session->add_command (cmd);
+			}
+		}
 	}
-
-	commit_reversible_command ();
+	_session->commit_reversible_command ();
 }
 
 void
@@ -8825,6 +8917,10 @@ Editor::combine_regions ()
 		}
 	}
 
+	if (!_session->collected_undo_commands ()) {
+		abort_reversible_command ();
+		return;
+	}
 	selection->clear_regions ();
 	for (vector<RegionView*>::iterator i = new_selection.begin(); i != new_selection.end(); ++i) {
 		selection->add (*i);

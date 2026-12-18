@@ -73,18 +73,59 @@ goes out. Turning the plugin back on restores the usual text color.
 The label follows the light when you bypass several plugins together
 or reopen a session. Faders, sends and other controls are unchanged.
 
-## Plugins on an audio clip
+## Clip context menu
 
-Right-click an audio clip and choose **Plugins** at the top of the menu.
-This opens **Region Properties** for the clicked clip, even when several
-clips are selected. The **Region Effects** panel on the right shows its
-existing plugins. Double-click empty space in that panel to add one.
+Right-click an audio clip to see the track name, **Plugins**, **Mute**,
+**Color** and **Combine** in that order. The track name opens the existing region
+submenu. **Plugins** opens **Region Properties** for the clicked audio
+clip, including when several clips are selected. Double-click empty
+space in **Region Effects** to add an effect. **Mute** and **Color**
+use the existing clip selection and support Undo. **Combine** is enabled
+when at least two selected clips share a track. It uses the same undoable
+action as **Region > Edit > Combine**. MIDI clips have the
+same shortcuts except for the audio-only **Plugins** command.
 
-To check on Mac, select two audio clips and right-click the second one.
-Verify its name and effects, add an effect, then confirm the first clip
-and the track's plugin list are unchanged. Reopen the menu and verify
-**Plugins** appears once, above the clip name or **Selected Regions**.
-MIDI clips and empty track space keep their existing menus.
+A yellow electrical plug at the upper left identifies an audio clip
+with one or more effects attached directly to it. Track and bus effects
+do not light it. The symbol stays visible with clip names hidden, scales
+down for short clips and hides when there is too little room to draw it.
+It passes clicks through to the existing clip controls.
+
+On Mac, open the menu over split clips and clips on different tracks.
+Check the first row follows the track name and its submenu still opens.
+Check the Mute checkmark, color picker, Undo and multi-selection. Try
+Combine with a single clip, two on one track, and one on each of two tracks.
+Verify Plugins targets the clicked clip and that repeated clicks do
+not duplicate menu items. Right-clicking empty track space is unchanged.
+Check the symbol by adding two effects, removing the first, then the last.
+Try zooming, resizing the track and reopening a session containing clip FX.
+Undo and redo adding, deleting, reordering and dragging effects between
+clips. Check the order, settings, automation and the plug on both clips.
+
+## Undo from the clip menu
+
+Each of the four track Nudge commands creates one named Undo step for
+all the affected playlists and any automation following the clips. A
+right-click outside the selected tracks targets the clicked track.
+An empty move or a locked clip alone creates no history entry.
+
+Use Undo and Redo for rename, tags, Choose Top Region, MIDI patch
+insertion and changes to clip gain or polarity. Clip effect chain edits,
+Fade Before FX, transient edits, Make Mono Regions and Freeze or Unfreeze
+depend on live objects and are reversible during the open session.
+Redo reuses the frozen render. Undo preserves the media
+files. Range selection uses Undo Selection. Playback, opening a dialog,
+external file output and the optional asynchronous Bounce to Trigger Slot
+are outside timeline edit history.
+
+Run the focused Python checks in `tools/km/tests` for clip_menu,
+clip_edit_undo, track_nudge, mono_regions and freeze_undo. Each script
+ends in `_check.py` and compiles the affected methods in a C++17 fixture.
+In the Mac app, right-click a MIDI clip with no track selected, then
+try all four Nudge commands with audio, locked clips, overlapping clips,
+grouped tracks and automation following regions. Check the menu label,
+undo to the original positions and redo. Also test earlier movement at
+time zero, canceled Freeze, and Undo after reopening a saved session.
 
 ## Clip position padlock
 

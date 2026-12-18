@@ -2118,6 +2118,78 @@ AudioRegion::audio_source (uint32_t n) const
 	return std::dynamic_pointer_cast<AudioSource>(source(n));
 }
 
+PBD::Command*
+AudioRegion::edit_transient (TransientEdit edit, samplepos_t where, samplepos_t to)
+{
+	/* Region XML and property diffs omit the actual point lists. Keep only
+	 * the affected lists in memory and exchange them on undo and redo. */
+	struct TransientCommand final : PBD::Command {
+		explicit TransientCommand (AudioRegion& r)
+			: region (std::static_pointer_cast<AudioRegion> (r.shared_from_this ()))
+			, points (r._user_transients)
+			, start (r._transient_user_start)
+			, valid (r._valid_transients)
+		{}
+
+		~TransientCommand () override { drop_references (); }
+		XMLNode& get_state () const override { return *new XMLNode ("KMTransientSessionOnly"); }
+		void undo () override { (*this) (); }
+		void operator() () override {
+			if (auto r = region.lock ()) {
+				if (edit_points) {
+					r->_user_transients.swap (points);
+					std::swap (r->_transient_user_start, start);
+					bool const was_valid = r->_valid_transients;
+					r->_valid_transients = valid;
+					valid = was_valid;
+				}
+				if (edit_onsets) {
+					r->_onsets.swap (onsets);
+				}
+				r->send_change (PropertyChange (Properties::valid_transients));
+			}
+		}
+
+		std::weak_ptr<AudioRegion> region;
+		AnalysisFeatureList points, onsets;
+		samplepos_t start;
+		bool valid;
+		bool edit_points = false;
+		bool edit_onsets = false;
+	};
+
+	if (edit == TransientEdit::Place) {
+		auto const p = where - position_sample () - (_transient_user_start - start_sample ());
+		if (where < first_sample () || where >= last_sample () ||
+		    std::find (_user_transients.begin (), _user_transients.end (), p) != _user_transients.end ()) {
+			return nullptr;
+		}
+	} else if (edit == TransientEdit::Move && where == to) {
+		return nullptr;
+	}
+
+	auto command = std::make_unique<TransientCommand> (*this);
+	if (edit == TransientEdit::Place) {
+		add_transient (where);
+	} else {
+		command->onsets = _onsets;
+		if (edit == TransientEdit::Move) {
+			update_transient (where, to);
+		} else {
+			remove_transient (where);
+		}
+		command->edit_onsets = command->onsets != _onsets;
+		if (!command->edit_onsets) {
+			command->onsets.clear ();
+		}
+	}
+	command->edit_points = command->points != _user_transients;
+	if (!command->edit_points) {
+		command->points.clear ();
+	}
+	return command->edit_points || command->edit_onsets ? command.release () : nullptr;
+}
+
 void
 AudioRegion::clear_transients () // yet unused
 {
@@ -2138,14 +2210,14 @@ AudioRegion::add_transient (samplepos_t where)
 		_transient_user_start = start_sample();
 		_valid_transients = true;
 	}
-	sampleoffset_t offset = _transient_user_start - start_sample();;
+	sampleoffset_t offset = _transient_user_start - start_sample();
 
 	if (where < offset) {
 		if (offset <= 0) {
 			return;
 		}
 		// region start changed (extend to front), shift points and offset
-		for (AnalysisFeatureList::iterator x = _transients.begin(); x != _transients.end(); ++x) {
+		for (AnalysisFeatureList::iterator x = _user_transients.begin(); x != _user_transients.end(); ++x) {
 			(*x) += offset;
 		}
 		_transient_user_start -= offset;
@@ -2164,7 +2236,7 @@ AudioRegion::update_transient (samplepos_t old_position, samplepos_t new_positio
 	if (!_onsets.empty ()) {
 		const samplepos_t p = old_position - position_sample();
 		AnalysisFeatureList::iterator x = std::find (_onsets.begin (), _onsets.end (), p);
-		if (x != _transients.end ()) {
+		if (x != _onsets.end ()) {
 			(*x) = new_position - position_sample();
 			changed = true;
 		}
@@ -2174,7 +2246,7 @@ AudioRegion::update_transient (samplepos_t old_position, samplepos_t new_positio
 		const sampleoffset_t offset = position_sample() + _transient_user_start - start_sample();
 		const samplepos_t p = old_position - offset;
 		AnalysisFeatureList::iterator x = std::find (_user_transients.begin (), _user_transients.end (), p);
-		if (x != _transients.end ()) {
+		if (x != _user_transients.end ()) {
 			(*x) = new_position - offset;
 			changed = true;
 		}

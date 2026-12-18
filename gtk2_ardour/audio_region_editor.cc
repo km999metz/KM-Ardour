@@ -27,12 +27,14 @@
 #include "pbd/memento_command.h"
 #include "pbd/pthread_utils.h"
 #include "pbd/stateful_diff_command.h"
+#include "pbd/unwind.h"
 
 #include "temporal/tempo.h"
 
 #include "ardour/audioregion.h"
 #include "ardour/dB.h"
 #include "ardour/region_fx_plugin.h"
+#include "ardour/session.h"
 #include "ardour/session_event.h"
 
 #include "audio_region_editor.h"
@@ -184,6 +186,7 @@ AudioRegionEditor::region_changed (const PBD::PropertyChange& what_changed)
 void
 AudioRegionEditor::gain_changed ()
 {
+	PBD::Unwinder<bool> updating (_updating_gain, true);
 	const gain_t scale_amplitude = _audio_region->scale_amplitude ();
 
 	float const region_gain_dB = accurate_coefficient_to_dB (fabsf (scale_amplitude));
@@ -196,12 +199,19 @@ AudioRegionEditor::gain_changed ()
 void
 AudioRegionEditor::gain_adjustment_changed ()
 {
+	if (_updating_gain) {
+		return;
+	}
 	float gain = dB_to_coefficient (_gain_adjustment.get_value ());
 	if (_polarity_toggle.get_active ()) {
 		gain *= -1;
 	}
 	if (_audio_region->scale_amplitude () != gain) {
+		auto& session = _audio_region->session ();
+		session.begin_reversible_command (_("Change clip gain or polarity"));
+		_audio_region->clear_changes ();
 		_audio_region->set_scale_amplitude (gain);
+		session.commit_reversible_command (new StatefulDiffCommand (_audio_region));
 	}
 }
 
@@ -214,7 +224,33 @@ AudioRegionEditor::fade_before_fx_changed ()
 void
 AudioRegionEditor::fade_before_fx_toggle_changed ()
 {
-	_audio_region->set_fade_before_fx (_fade_before_fx_toggle.get_active ());
+	bool const enabled = _fade_before_fx_toggle.get_active ();
+	if (_audio_region->fade_before_fx () == enabled) {
+		return;
+	}
+	/* Use the setter on replay to invalidate the audio cache and refresh
+	 * the pre/post-FX indicators along with the checkbox. */
+	class FadeOrder final : public PBD::Command {
+	public:
+		FadeOrder (std::shared_ptr<AudioRegion> const& region, bool value)
+			: _region (region), _value (value) {}
+		~FadeOrder () override { drop_references (); }
+		void undo () override { apply (!_value); }
+		void operator() () override { apply (_value); }
+		XMLNode& get_state () const override { return *new XMLNode ("KMClipFxSessionOnly"); }
+	private:
+		void apply (bool value) {
+			if (auto region = _region.lock ()) {
+				region->set_fade_before_fx (value);
+			}
+		}
+		std::weak_ptr<AudioRegion> _region;
+		bool _value;
+	};
+	auto& session = _audio_region->session ();
+	session.begin_reversible_command (_("Change clip fade order"));
+	_audio_region->set_fade_before_fx (enabled);
+	session.commit_reversible_command (new FadeOrder (_audio_region, enabled));
 }
 
 void
