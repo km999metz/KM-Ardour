@@ -35,6 +35,8 @@
 #endif
         <menuitem action='StemExport'/>
         <menuitem action='ExportVideo'/>
+        <separator/>
+        <menuitem action='ViewLastExportGraph'/>
       </menu>
 
       <separator/>

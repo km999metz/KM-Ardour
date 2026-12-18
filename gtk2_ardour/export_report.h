@@ -191,6 +191,7 @@ public:
 	ExportReport (ARDOUR::Session*, StatusPtr);
 	ExportReport (const std::string & title, const ARDOUR::AnalysisResults & ar);
 	int run ();
+	static void view_last (ARDOUR::Session*);
 
 	void on_response (int response_id) {
 		Gtk::Dialog::on_response (response_id);

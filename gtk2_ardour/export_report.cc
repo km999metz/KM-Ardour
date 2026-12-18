@@ -18,6 +18,12 @@
  */
 
 #include <algorithm>
+#include <cstring>
+#include <memory>
+#include <glib.h>
+#include <ytkmm/messagedialog.h>
+#include <ytkmm/scrolledwindow.h>
+#include <ytkmm/viewport.h>
 
 #include <pangomm/layout.h>
 #include <ytkmm/label.h>
@@ -52,6 +58,149 @@
 using namespace Gtk;
 using namespace ARDOUR;
 
+namespace {
+
+/* One atomic cache per session snapshot, independent of the optional PNG
+ * sidecar preference. Retain the rendered graphs, not audio or live objects. */
+std::string
+last_graph_path (Session* session)
+{
+	char* digest = g_compute_checksum_for_string (G_CHECKSUM_SHA256, session->snap_name().c_str(), -1);
+	std::string name = std::string (".km-last-export-graph-") + digest;
+	g_free (digest);
+	return Glib::build_filename (session->path(), name);
+}
+
+cairo_status_t
+append_graph_png (void* closure, const unsigned char* data, unsigned int size)
+{
+	g_byte_array_append (static_cast<GByteArray*> (closure), data, size);
+	return CAIRO_STATUS_SUCCESS;
+}
+
+struct GraphPngReader {
+	const unsigned char* data;
+	gsize remaining;
+};
+
+cairo_status_t
+read_graph_png (void* closure, unsigned char* data, unsigned int size)
+{
+	GraphPngReader* reader = static_cast<GraphPngReader*> (closure);
+	if (size > reader->remaining) {
+		return CAIRO_STATUS_READ_ERROR;
+	}
+	std::memcpy (data, reader->data, size);
+	reader->data += size;
+	reader->remaining -= size;
+	return CAIRO_STATUS_SUCCESS;
+}
+
+std::string
+graph_group (int page)
+{
+	return string_compose ("Graph%1", page);
+}
+
+bool
+cache_graph (GKeyFile* cache, int page, const std::string& path, Cairo::RefPtr<Cairo::ImageSurface> surface)
+{
+	GByteArray* png = g_byte_array_new ();
+	cairo_status_t status = cairo_surface_write_to_png_stream (surface->cobj(), append_graph_png, png);
+	if (status == CAIRO_STATUS_SUCCESS) {
+		char* encoded = g_base64_encode (png->data, png->len);
+		const std::string group = graph_group (page);
+		g_key_file_set_string (cache, group.c_str(), "name", Glib::path_get_basename (path).c_str());
+		g_key_file_set_string (cache, group.c_str(), "png", encoded);
+		g_free (encoded);
+	}
+	g_byte_array_unref (png);
+	return status == CAIRO_STATUS_SUCCESS;
+}
+
+void
+save_graph_cache (GKeyFile* cache, Session* session, int count)
+{
+	g_key_file_set_integer (cache, "Report", "pages", count);
+	gsize length = 0;
+	char* data = g_key_file_to_data (cache, &length, 0);
+	if (!data || !g_file_set_contents (last_graph_path (session).c_str(), data, length, 0)) {
+		PBD::warning << _("Could not save the last export graph.") << endmsg;
+	}
+	g_free (data);
+}
+
+} // namespace
+
+void
+ExportReport::view_last (Session* session)
+{
+	std::unique_ptr<GKeyFile, decltype (&g_key_file_free)> cache (g_key_file_new (), g_key_file_free);
+	const bool loaded = g_key_file_load_from_file (cache.get(), last_graph_path (session).c_str(), G_KEY_FILE_NONE, 0);
+	const int count = loaded ? g_key_file_get_integer (cache.get(), "Report", "pages", 0) : 0;
+
+	ArdourDialog dialog (_("Last Export Graph"));
+	Notebook notebook;
+	notebook.set_scrollable ();
+	dialog.set_resizable (true);
+	int widest = 0;
+	int tallest = 0;
+	bool valid = count > 0;
+
+	for (int page = 0; valid && page < count; ++page) {
+		const std::string group = graph_group (page);
+		char* name = g_key_file_get_string (cache.get(), group.c_str(), "name", 0);
+		char* encoded = g_key_file_get_string (cache.get(), group.c_str(), "png", 0);
+		if (!name || !encoded) {
+			g_free (name);
+			g_free (encoded);
+			valid = false;
+			break;
+		}
+
+		gsize size = 0;
+		guchar* data = g_base64_decode (encoded, &size);
+		GraphPngReader reader = { data, size };
+		cairo_surface_t* raw = cairo_image_surface_create_from_png_stream (read_graph_png, &reader);
+		g_free (encoded);
+		g_free (data);
+
+		if (cairo_surface_status (raw) != CAIRO_STATUS_SUCCESS) {
+			cairo_surface_destroy (raw);
+			g_free (name);
+			valid = false;
+			break;
+		}
+
+		Cairo::RefPtr<Cairo::ImageSurface> image (new Cairo::ImageSurface (raw, true));
+		widest = std::max (widest, image->get_width ());
+		tallest = std::max (tallest, image->get_height ());
+		ScrolledWindow* scroll = manage (new ScrolledWindow ());
+		scroll->set_policy (POLICY_AUTOMATIC, POLICY_AUTOMATIC);
+		Viewport* viewport = manage (new Viewport ());
+		viewport->add (*manage (new CimgArea (image)));
+		scroll->add (*viewport);
+		notebook.append_page (*scroll, Glib::ustring (name));
+		g_free (name);
+	}
+
+	if (!valid) {
+		MessageDialog message (loaded ? _("The last export graph could not be read. Export again with analysis enabled.") : _("No saved export graph for this session. Export with analysis enabled first."), false, MESSAGE_INFO, BUTTONS_OK, true);
+		message.run ();
+		return;
+	}
+
+	Glib::RefPtr<Gdk::Screen> screen = Gdk::Screen::get_default ();
+	const int max_width = screen ? std::max (300, screen->get_width () - 60) : 1000;
+	const int max_height = screen ? std::max (300, screen->get_height () - 120) : 720;
+	dialog.set_default_size (std::min (max_width, widest + 28), std::min (max_height, tallest + 85));
+	dialog.get_vbox ()->pack_start (notebook, true, true);
+	dialog.add_button (Stock::CLOSE, RESPONSE_CLOSE);
+	dialog.set_default_response (RESPONSE_CLOSE);
+	dialog.show_all ();
+	dialog.run ();
+}
+
 ExportReport::ExportReport (Session* session, StatusPtr s)
 	: ArdourDialog (_("Export Report/Analysis"))
 	, _session (session)
@@ -83,6 +232,10 @@ ExportReport::init (const AnalysisResults & ar, bool with_file)
 	std::vector<double> dashes;
 	dashes.push_back (3.0);
 	dashes.push_back (5.0);
+
+	const bool save_sidecar = with_file && UIConfiguration::instance().get_save_export_analysis_image ();
+	std::unique_ptr<GKeyFile, decltype (&g_key_file_free)> cache (with_file && _session ? g_key_file_new () : 0, g_key_file_free);
+	bool cache_complete = bool (cache);
 
 	int page = 0;
 	for (AnalysisResults::const_iterator i = ar.begin (); i != ar.end (); ++i, ++page) {
@@ -290,7 +443,7 @@ ExportReport::init (const AnalysisResults & ar, bool with_file)
 		int tbl_h = 4 * (lin[4] * 1.3 + 4); // height of file-info table t
 		win_h -= 60 + lin[4] * 4.5 ; // window title, file-tab, bottom buttons
 
-		if (with_file && UIConfiguration::instance().get_save_export_analysis_image ()) { /*png image */
+		if (with_file && (cache || save_sidecar)) { /*png image */
 			const int top_w = 540 + 2 * (mnw + 4); // 4px spacing
 			const int wav_w = m_l + m_r + 4 + p->width;
 			const int spc_w = m_l + m_r + 4 + p->width / specth;
@@ -347,7 +500,7 @@ ExportReport::init (const AnalysisResults & ar, bool with_file)
 				// TODO get max width of labels per column, right-align labels,  x-align 1/3, 2/3 columns
 				const int lx0 = m_l;
 				const int lx1 = m_l + png_w * 2 / 3; // right-col is short (channels, SR, duration)
-				std::string sha1sum = ARDOUR::compute_sha1_of_file (path);
+				std::string sha1sum = save_sidecar ? ARDOUR::compute_sha1_of_file (path) : std::string ();
 				if (!sha1sum.empty()) {
 					sha1sum = " (sha1: " + sha1sum + ")";
 				}
@@ -821,11 +974,24 @@ ExportReport::init (const AnalysisResults & ar, bool with_file)
 		pages.pages ().push_back (Notebook_Helpers::TabElem (*vb, *tab));
 		pages.signal_switch_page().connect (sigc::mem_fun (*this, &ExportReport::on_switch_page));
 
-		if (png_surface) {
+		if (cache) {
+			if (!png_surface || !cache_graph (cache.get(), page, path, png_surface)) {
+				cache_complete = false;
+			}
+		}
+		if (png_surface && save_sidecar) {
 			assert (with_file && !path.empty ());
 			std::string imgpath = Glib::build_filename (Glib::path_get_dirname (path), PBD::basename_nosuffix (path) + ".png");
 			PBD::info << string_compose(_("Writing Export Analysis Image: %1."), imgpath) << endmsg;
 			png_surface->write_to_png (imgpath);
+		}
+	}
+
+	if (cache && page > 0) {
+		if (cache_complete) {
+			save_graph_cache (cache.get(), _session, page);
+		} else {
+			PBD::warning << _("Could not save all pages of the last export graph.") << endmsg;
 		}
 	}
 

@@ -4,6 +4,25 @@ This is a custom build based on the upstream Ardour **9.10** tag
 (`820eaaa7f53daab5c4e48831018dc4bbd6ff625c`). It uses Ardour's normal
 session format and keeps the upstream license and credits.
 
+## View last export graph
+
+Choose **Session > Export > View Last Export Graph** to reopen the saved
+analysis plots from the last successful audio export that generated a report.
+The read-only viewer preserves each output tab, waveform, loudness and peak
+measurements, and spectrogram even after closing or restarting KM Ardour.
+A hidden cache is stored in the session folder per snapshot, independently of
+the optional export PNG preference. It does not store audio, reanalyze files,
+change export settings, or replace a report after a cancelled export. An older
+export from before this feature is not restored retroactively. If the cache
+cannot be written, the previous saved graph is retained and a warning logged.
+
+Mac acceptance checks: export with analysis enabled and PNG sidecars disabled;
+close and reopen the graph via the menu; compare it with the original, including
+multiple files; reopen the session after quitting; export another version and
+confirm replacement; cancel an export and confirm the previous graph remains.
+Open a different session/snapshot and check that no unrelated report appears.
+The native window and file-writing behavior require macOS validation.
+
 ## Session names
 
 In **Session > Open** and the **Open** tab at startup, **Name** fills the

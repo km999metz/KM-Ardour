@@ -62,6 +62,7 @@
 #include "monitor_section.h"
 #include "engine_dialog.h"
 #include "editor.h"
+#include "export_report.h"
 #include "editing.h"
 #include "enums_convert.h"
 #include "actions.h"
@@ -98,6 +99,14 @@ using namespace PBD;
 using namespace Gtkmm2ext;
 using namespace Gtk;
 using namespace Glib;
+
+void
+ARDOUR_UI::view_last_export_graph ()
+{
+	if (_session) {
+		ExportReport::view_last (_session);
+	}
+}
 
 int
 ARDOUR_UI::create_editor ()
@@ -660,6 +669,9 @@ ARDOUR_UI::install_dependent_actions ()
 	act->set_sensitive (false);
 
 	act = ActionManager::register_action (main_actions, X_("ExportAudio"), _("Export to Audio File(s)..."),  sigc::mem_fun (*editor, &PublicEditor::export_audio));
+	ActionManager::session_sensitive_actions.push_back (act);
+
+	act = ActionManager::register_action (main_actions, X_("ViewLastExportGraph"), _("View Last Export Graph"), sigc::mem_fun (*this, &ARDOUR_UI::view_last_export_graph));
 	ActionManager::session_sensitive_actions.push_back (act);
 
 	act = ActionManager::register_action (main_actions, X_("CleanupUnusedSources"), _("Clean-up Unused Sources..."),  sigc::mem_fun (*(ARDOUR_UI::instance()), &ARDOUR_UI::cleanup));
