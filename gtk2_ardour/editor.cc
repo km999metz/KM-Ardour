@@ -1922,7 +1922,13 @@ Editor::add_region_context_items (Menu_Helpers::MenuList& edit_items, std::share
 	MenuItem* color_item = manage (_region_actions->get_action ("choose-region-color")->create_menu_item ());
 	color_item->set_label (_("Color"));
 	edit_items.push_back (*color_item);
-	edit_items.push_back (*manage (_region_actions->get_action ("combine-regions")->create_menu_item ()));
+	MenuItem* combine_item = manage (_region_actions->get_action ("combine-regions")->create_menu_item ());
+	if (auto* label = combine_item->get_child ()) {
+		// Keep the shortcut readable even before the second clip is selected.
+		label->modify_fg (Gtk::STATE_INSENSITIVE, Gdk::Color ("#b5b5b5"));
+	}
+	combine_item->set_tooltip_text (_("Select two or more clips on the same track to combine them."));
+	edit_items.push_back (*combine_item);
 
 	if (Config->get_layer_model() == Manual && track->playlist()->count_regions_at (position) > 1 && (layering_order_editor == 0 || !layering_order_editor->get_visible ())) {
 		edit_items.push_back (*manage (_region_actions->get_action ("choose-top-region-context-menu")->create_menu_item ()));

@@ -5905,10 +5905,27 @@ gtk_file_chooser_default_screen_changed (GtkWidget *widget,
   profile_end ("end", NULL);
 }
 
+/* GtkFileChooserWidget directly owns its default implementation. Only
+ * SessionDialog's Open page opts in, independently of the shared settings. */
+static gboolean
+km_session_files_first (GtkFileChooserDefault *impl)
+{
+  GtkWidget *chooser = gtk_widget_get_parent (GTK_WIDGET (impl));
+  return chooser && g_object_get_data (G_OBJECT (chooser), "km-session-files-first") != NULL;
+}
+
 static void
 set_sort_column (GtkFileChooserDefault *impl)
 {
   GtkTreeSortable *sortable;
+
+  /* The Open page gets a fresh model for each folder. Header clicks
+   * still use the normal sort-column-changed handler. */
+  if (km_session_files_first (impl))
+    {
+      impl->sort_column = MODEL_COL_MTIME;
+      impl->sort_order = GTK_SORT_DESCENDING;
+    }
 
   sortable = GTK_TREE_SORTABLE (gtk_tree_view_get_model (GTK_TREE_VIEW (impl->browse_files_tree_view)));
   /* can happen when we're still populating the model */
@@ -5951,10 +5968,9 @@ settings_load (GtkFileChooserDefault *impl)
 
   impl->sort_column = sort_column;
   impl->sort_order = sort_order;
-  /* We don't call set_sort_column() here as the models may not have been
-   * created yet.  The individual functions that create and set the models will
-   * call set_sort_column() themselves.
-   */
+  /* The Open page can finish loading a folder before it is mapped. */
+  if (km_session_files_first (impl))
+    set_sort_column (impl);
 
   impl->startup_mode = startup_mode;
 }
@@ -5980,16 +5996,24 @@ static void
 settings_save (GtkFileChooserDefault *impl)
 {
   GtkFileChooserSettings *settings;
+  gboolean session_open = km_session_files_first (impl);
 
   settings = _gtk_file_chooser_settings_new ();
+  /* Saving writes every key. Load the shared sort keys before changing
+   * the other preferences so the Open page never overwrites them. */
+  if (session_open)
+    (void) _gtk_file_chooser_settings_get_sort_column (settings);
 
   /* All the other state */
 
   _gtk_file_chooser_settings_set_location_mode (settings, impl->location_mode);
   _gtk_file_chooser_settings_set_show_hidden (settings, gtk_file_chooser_get_show_hidden (GTK_FILE_CHOOSER (impl)));
   _gtk_file_chooser_settings_set_show_size_column (settings, impl->show_size_column);
-  _gtk_file_chooser_settings_set_sort_column (settings, impl->sort_column);
-  _gtk_file_chooser_settings_set_sort_order (settings, impl->sort_order);
+  if (!session_open)
+    {
+      _gtk_file_chooser_settings_set_sort_column (settings, impl->sort_column);
+      _gtk_file_chooser_settings_set_sort_order (settings, impl->sort_order);
+    }
   _gtk_file_chooser_settings_set_startup_mode (settings, impl->startup_mode);
 
   save_dialog_geometry (impl, settings);
@@ -6090,6 +6114,21 @@ install_list_model_filter (GtkFileChooserDefault *impl)
                                      impl->current_filter);
 }
 
+static gint
+compare_folder_to_file (GtkFileChooserDefault *impl, GtkTreeModel *model, gboolean dir_a)
+{
+  if (km_session_files_first (impl))
+    {
+      /* Get the actual direction, including for rows added after loading.
+       * GtkFileSystemModel reverses the comparison for descending order. */
+      GtkSortType order = GTK_SORT_DESCENDING;
+      gtk_tree_sortable_get_sort_column_id (GTK_TREE_SORTABLE (model), NULL, &order);
+      return order == GTK_SORT_DESCENDING ? (dir_a ? -1 : 1) : (dir_a ? 1 : -1);
+    }
+
+  return impl->list_sort_ascending ? (dir_a ? -1 : 1) : (dir_a ? 1 : -1);
+}
+
 #define COMPARE_DIRECTORIES										       \
   GtkFileChooserDefault *impl = user_data;								       \
   GtkFileSystemModel *fs_model = GTK_FILE_SYSTEM_MODEL (model);                                                \
@@ -6099,7 +6138,7 @@ install_list_model_filter (GtkFileChooserDefault *impl)
   dir_b = g_value_get_boolean (_gtk_file_system_model_get_value (fs_model, b, MODEL_COL_IS_FOLDER));           \
 													       \
   if (dir_a != dir_b)											       \
-    return impl->list_sort_ascending ? (dir_a ? -1 : 1) : (dir_a ? 1 : -1) /* Directories *always* go first */
+    return compare_folder_to_file (impl, model, dir_a)
 
 /* Sort callback for the filename column */
 static gint

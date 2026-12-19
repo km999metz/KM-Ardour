@@ -85,7 +85,7 @@ static double const handle_size = 10; /* height of fade handles */
 
 namespace {
 
-// Draw a small two-pin plug in the left margin, independently of the
+// Draw a two-pin plug at the top left, independently of the
 // clip name. A contrasting backplate keeps it legible over waveforms.
 class ClipPlug final : public ArdourCanvas::Rectangle
 {
@@ -348,8 +348,11 @@ void
 AudioRegionView::sync_clip_plug ()
 {
 	if (!_region->has_region_fx ()) {
-		delete _clip_plug;
-		_clip_plug = nullptr;
+		if (_clip_plug) {
+			delete _clip_plug;
+			_clip_plug = nullptr;
+			position_clip_plug ();
+		}
 		return;
 	}
 	if (!_clip_plug) {
@@ -361,19 +364,29 @@ AudioRegionView::sync_clip_plug ()
 void
 AudioRegionView::position_clip_plug ()
 {
-	if (!_clip_plug) {
-		return;
+	double label_x = NAME_X_OFFSET;
+	if (_clip_plug) {
+		// Use the full 52 x 64 plug wherever it fits, preserving its aspect
+		// ratio and keeping the drawing inside the clip at every zoom level.
+		double const scale = std::min ({4., (_width - 2.) / 13., (_height - 2.) / 16.});
+		if (scale < .625) {
+			_clip_plug->hide ();
+		} else {
+			double const y = _height >= 67. ? 2. : 1.;
+			double const right = 1. + 13. * scale;
+			double const bottom = y + 16. * scale;
+			_clip_plug->set (ArdourCanvas::Rect (1., y, right, bottom));
+			_clip_plug->show ();
+			_clip_plug->raise_to_top ();
+			if (name_text && name_text->position ().y < bottom) {
+				label_x = std::max (label_x, ceil (right) + 3.);
+			}
+		}
 	}
-	// Stay inside the clip and the existing gutter before the label.
-	double const scale = std::min ({1., (NAME_X_OFFSET - 2.) / 13., (_width - 2.) / 13., (_height - 2.) / 16.});
-	if (scale < .625) {
-		_clip_plug->hide ();
-		return;
+	if (name_text && name_text->position ().x != label_x) {
+		name_text->set_x_position (label_x);
+		manage_name_text ();
 	}
-	double const y = _height >= 20 ? 2. : 1.;
-	_clip_plug->set (ArdourCanvas::Rect (1, y, 1 + 13 * scale, y + 16 * scale));
-	_clip_plug->show ();
-	_clip_plug->raise_to_top ();
 }
 
 AudioRegionView::~AudioRegionView ()

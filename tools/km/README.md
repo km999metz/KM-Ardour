@@ -4,6 +4,18 @@ This is a custom build based on the upstream Ardour **9.10** tag
 (`820eaaa7f53daab5c4e48831018dc4bbd6ff625c`). It uses Ardour's normal
 session format and keeps the upstream license and credits.
 
+## Open an existing session
+
+In the session window, **Open** starts each folder with files sorted by
+modification time, newest first. Folders stay below the files. Column
+headers can still change the order within a folder. The Recent tab,
+Places sidebar and other file choosers retain their own order.
+
+To check on Mac, browse a folder with several session snapshots whose
+names sort differently from their dates. Confirm the latest file comes
+first even if a folder is newer. Try switching tabs and folders, clicking
+Name, then reopening the dialog. Check another file chooser's sort order.
+
 ## VSX on Master during export
 
 Leave Steven Slate VSX enabled on Master while mixing. For offline and
@@ -81,14 +93,17 @@ submenu. **Plugins** opens **Region Properties** for the clicked audio
 clip, including when several clips are selected. Double-click empty
 space in **Region Effects** to add an effect. **Mute** and **Color**
 use the existing clip selection and support Undo. **Combine** is enabled
-when at least two selected clips share a track. It uses the same undoable
+when at least two selected clips share a track. Until then its label
+stays visible in light gray. It uses the same undoable
 action as **Region > Edit > Combine**. MIDI clips have the
 same shortcuts except for the audio-only **Plugins** command.
 
 A yellow electrical plug at the upper left identifies an audio clip
 with one or more effects attached directly to it. Track and bus effects
-do not light it. The symbol stays visible with clip names hidden, scales
-down for short clips and hides when there is too little room to draw it.
+do not light it. The plug measures 52 by 64 canvas pixels at full size.
+Where necessary the clip name shifts right to clear it. The symbol stays
+visible with clip names hidden, scales down for short clips and hides
+when there is too little room to draw it.
 It passes clicks through to the existing clip controls.
 
 On Mac, open the menu over split clips and clips on different tracks.

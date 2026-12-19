@@ -610,6 +610,8 @@ SessionDialog::setup_existing_box ()
 {
 	/* Browse button */
 
+	// Opt in only the Open page, before the first directory starts loading.
+	g_object_set_data (G_OBJECT (existing_session_chooser.gobj ()), "km-session-files-first", GINT_TO_POINTER (1));
 	existing_session_chooser.set_size_request (450, 300);
 	setup_session_name_column (GTK_WIDGET (existing_session_chooser.gobj ()), NULL);
 	existing_session_chooser.set_current_folder(poor_mans_glob (Config->get_default_session_parent_dir()));

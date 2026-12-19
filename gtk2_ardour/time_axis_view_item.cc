@@ -882,8 +882,10 @@ TimeAxisViewItem::manage_name_text ()
 
 	visible_name_width = name_text_width;
 
-	if (visible_name_width > _width - NAME_X_OFFSET) {
-		visible_name_width = _width - NAME_X_OFFSET;
+	// A clip with a plug badge may have moved its label to the right.
+	double const available = _width - name_text->position ().x;
+	if (visible_name_width > available) {
+		visible_name_width = available;
 	}
 
 	if (visible_name_width < 1) {

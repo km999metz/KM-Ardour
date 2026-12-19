@@ -21,9 +21,15 @@ using namespace std;
 using timepos_t=int;
 template<class T> using RefPtr=shared_ptr<T>;
 struct Menu {};
+namespace Gdk { struct Color {string value; explicit Color(string v):value(v){}}; }
+namespace Gtk { enum { STATE_INSENSITIVE }; }
 struct MenuItem {
     MenuItem(string n, bool = false): name(n){}
     string name;
+    string disabled_color, tip;
+    MenuItem* get_child(){return this;}
+    void modify_fg(int state,Gdk::Color const& color){assert(state==Gtk::STATE_INSENSITIVE);disabled_color=color.value;}
+    void set_tooltip_text(string t){tip=t;}
     Menu* sub=nullptr;
     function<void()> signal;
     void set_label(string n) {name=n;}
@@ -91,6 +97,7 @@ int main(){
         assert(items[0].sub!=nullptr && items[0].name==track->title);
         assert(items[1].name=="Plugins" && items[2].name=="Mute" && items[3].name=="Color");
         assert(items.size()==(i%2?7:6) && items[4].name=="Combine");
+        assert(items[4].disabled_color=="#b5b5b5" && items[4].tip.find("same track")!=string::npos);
         items[4].signal();assert(Action::lastaction=="combine-regions");
         items[1].signal();
         editor.clicked_regionview=&b;
