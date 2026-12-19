@@ -226,8 +226,10 @@ protected:
 
 private:
 	ArdourCanvas::Rectangle* _clip_plug = nullptr; // owned by the canvas group
+	ArdourCanvas::Rectangle* _clip_fx_border = nullptr;
 	void sync_clip_plug ();
 	void position_clip_plug ();
+	void raise_clip_indicators ();
 	void setup_fade_handle_positions ();
 
 	void parameter_changed (std::string const &);

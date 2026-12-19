@@ -98,13 +98,14 @@ stays visible in light gray. It uses the same undoable
 action as **Region > Edit > Combine**. MIDI clips have the
 same shortcuts except for the audio-only **Plugins** command.
 
-A yellow electrical plug at the upper left identifies an audio clip
-with one or more effects attached directly to it. Track and bus effects
-do not light it. The plug measures 52 by 64 canvas pixels at full size.
-Where necessary the clip name shifts right to clear it. The symbol stays
+A yellow electrical plug and a wide dotted yellow border identify an
+audio clip with one or more effects attached directly to it. Track and
+bus effects do not trigger either indicator. The border follows all four
+edges and scales down on small clips. The plug measures 52 by 64 canvas
+pixels at full size. The clip name shifts right as needed. The symbol stays
 visible with clip names hidden, scales down for short clips and hides
 when there is too little room to draw it.
-It passes clicks through to the existing clip controls.
+Both indicators pass clicks through to the existing clip controls.
 
 On Mac, open the menu over split clips and clips on different tracks.
 Check the first row follows the track name and its submenu still opens.
@@ -112,7 +113,9 @@ Check the Mute checkmark, color picker, Undo and multi-selection. Try
 Combine with a single clip, two on one track, and one on each of two tracks.
 Verify Plugins targets the clicked clip and that repeated clicks do
 not duplicate menu items. Right-clicking empty track space is unchanged.
-Check the symbol by adding two effects, removing the first, then the last.
+Check both indicators by adding two effects, removing the first, then the last.
+Scroll across a long clip and check that dots follow the actual clip edges.
+Check trim and fade handles and the clip name in stacked and normal views.
 Try zooming, resizing the track and reopening a session containing clip FX.
 Undo and redo adding, deleting, reordering and dragging effects between
 clips. Check the order, settings, automation and the plug on both clips.

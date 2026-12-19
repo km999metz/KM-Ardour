@@ -85,6 +85,71 @@ static double const handle_size = 10; /* height of fade handles */
 
 namespace {
 
+// Draw only the visible dots, keeping them anchored to the clip when
+// scrolling. The edge of a partial redraw is never a clip boundary.
+class ClipFxBorder final : public ArdourCanvas::Rectangle
+{
+public:
+	explicit ClipFxBorder (ArdourCanvas::Item* parent)
+		: ArdourCanvas::Rectangle (parent)
+	{
+		set_ignore_events (true);
+		set_outline (false);
+	}
+
+	void render (ArdourCanvas::Rect const& area, Cairo::RefPtr<Cairo::Context> context) const override
+	{
+		auto const box = item_to_window (get (), false);
+		double const side = std::min (box.x1 - box.x0, box.y1 - box.y0);
+		if (side < 4.) {
+			return;
+		}
+		double const radius = std::min (2.75, side / 8.);
+		double const inset = 1.8 * radius;
+		double const x0 = box.x0 + inset;
+		double const x1 = box.x1 - inset;
+		double const y0 = box.y0 + inset;
+		double const y1 = box.y1 - inset;
+
+		cairo_t* cr = context->cobj ();
+		cairo_save (cr);
+		cairo_new_path (cr);
+		auto edge = [&] (bool horizontal, double fixed) {
+			double const margin = 2. * radius;
+			if (fixed < (horizontal ? area.y0 : area.x0) - margin ||
+			    fixed > (horizontal ? area.y1 : area.x1) + margin) {
+				return;
+			}
+			double const start = horizontal ? x0 : y0;
+			double const length = (horizontal ? x1 : y1) - start;
+			double const count = std::max (1., round (length / (4. * radius)));
+			double const step = length / count;
+			// The horizontal edges include the corner dots.
+			double const lo = (horizontal ? area.x0 : area.y0) - margin;
+			double const hi = (horizontal ? area.x1 : area.y1) + margin;
+			double const first = std::max (horizontal ? 0. : 1., ceil ((lo - start) / step));
+			double const last = std::min (horizontal ? count : count - 1., floor ((hi - start) / step));
+			for (double i = first; i <= last; ++i) {
+				double const pos = start + i * step;
+				cairo_new_sub_path (cr);
+				cairo_arc (cr, horizontal ? pos : fixed, horizontal ? fixed : pos, radius, 0., 2. * G_PI);
+			}
+		};
+		edge (true, y0);
+		edge (true, y1);
+		edge (false, x0);
+		edge (false, x1);
+
+		// Dark rims keep the plug's yellow visible on bright clips.
+		cairo_set_line_width (cr, .6 * radius);
+		cairo_set_source_rgba (cr, .06, .07, .09, .9);
+		cairo_stroke_preserve (cr);
+		cairo_set_source_rgb (cr, 1., .84, .29);
+		cairo_fill (cr);
+		cairo_restore (cr);
+	}
+};
+
 // Draw a two-pin plug at the top left, independently of the
 // clip name. A contrasting backplate keeps it legible over waveforms.
 class ClipPlug final : public ArdourCanvas::Rectangle
@@ -349,6 +414,8 @@ AudioRegionView::sync_clip_plug ()
 {
 	if (!_region->has_region_fx ()) {
 		if (_clip_plug) {
+			delete _clip_fx_border;
+			_clip_fx_border = nullptr;
 			delete _clip_plug;
 			_clip_plug = nullptr;
 			position_clip_plug ();
@@ -356,9 +423,26 @@ AudioRegionView::sync_clip_plug ()
 		return;
 	}
 	if (!_clip_plug) {
+		_clip_fx_border = new ClipFxBorder (group);
 		_clip_plug = new ClipPlug (group);
 		position_clip_plug ();
 	}
+}
+
+void
+AudioRegionView::raise_clip_indicators ()
+{
+	if (_clip_fx_border) {
+		_clip_fx_border->raise_to_top ();
+		if (name_text) {
+			name_text->raise_to_top ();
+		}
+		_clip_plug->raise_to_top ();
+	}
+	if (fade_in_handle)       { fade_in_handle->raise_to_top (); }
+	if (fade_out_handle)      { fade_out_handle->raise_to_top (); }
+	if (fade_in_trim_handle)  { fade_in_trim_handle->raise_to_top (); }
+	if (fade_out_trim_handle) { fade_out_trim_handle->raise_to_top (); }
 }
 
 void
@@ -366,22 +450,22 @@ AudioRegionView::position_clip_plug ()
 {
 	double label_x = NAME_X_OFFSET;
 	if (_clip_plug) {
-		// Use the full 52 x 64 plug wherever it fits, preserving its aspect
-		// ratio and keeping the drawing inside the clip at every zoom level.
-		double const scale = std::min ({4., (_width - 2.) / 13., (_height - 2.) / 16.});
+		_clip_fx_border->set (ArdourCanvas::Rect (0., 0., _width, _height));
+		// Keep the plug inside the dots, up to its full 52 x 64 size.
+		double const pad = std::min (9., std::min (_width, _height) * .34);
+		double const scale = std::min ({4., (_width - 2. * pad) / 13., (_height - 2. * pad) / 16.});
 		if (scale < .625) {
 			_clip_plug->hide ();
 		} else {
-			double const y = _height >= 67. ? 2. : 1.;
-			double const right = 1. + 13. * scale;
-			double const bottom = y + 16. * scale;
-			_clip_plug->set (ArdourCanvas::Rect (1., y, right, bottom));
+			double const right = pad + 13. * scale;
+			double const bottom = pad + 16. * scale;
+			_clip_plug->set (ArdourCanvas::Rect (pad, pad, right, bottom));
 			_clip_plug->show ();
-			_clip_plug->raise_to_top ();
 			if (name_text && name_text->position ().y < bottom) {
 				label_x = std::max (label_x, ceil (right) + 3.);
 			}
 		}
+		raise_clip_indicators ();
 	}
 	if (name_text && name_text->position ().x != label_x) {
 		name_text->set_x_position (label_x);
@@ -1572,7 +1656,7 @@ AudioRegionView::create_one_wave (uint32_t which, bool direct)
 
 		/* ensure trim handles stay on top when waveviews are added after init */
 		if (!direct) {
-			if (_clip_plug) _clip_plug->raise_to_top ();
+			if (_clip_fx_border) { raise_clip_indicators (); }
 			if (frame_handle_start) frame_handle_start->raise_to_top();
 			if (frame_handle_end) frame_handle_end->raise_to_top();
 		}
@@ -1943,10 +2027,7 @@ AudioRegionView::update_coverage_frame (LayerDisplay d)
 	RegionView::update_coverage_frame (d);
 
 	if (d == Stacked) {
-		if (fade_in_handle)       { fade_in_handle->raise_to_top (); }
-		if (fade_out_handle)      { fade_out_handle->raise_to_top (); }
-		if (fade_in_trim_handle)  { fade_in_trim_handle->raise_to_top (); }
-		if (fade_out_trim_handle) { fade_out_trim_handle->raise_to_top (); }
+		raise_clip_indicators ();
 	}
 }
 
