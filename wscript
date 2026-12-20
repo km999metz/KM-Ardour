@@ -1672,6 +1672,7 @@ def build(bld):
         bld.recurse('tools/bb')
 
     bld.install_files (bld.env['CONFDIR'], 'system_config')
+    bld.install_files (os.path.join (bld.env['DATADIR'], 'km-cakewalk'), bld.path.ant_glob (['share/km-cakewalk/*.py', 'share/km-cakewalk/*.json', 'share/km-cakewalk/*.xml', 'share/km-cakewalk/LICENSE']))
 
     bld.install_files (os.path.join (bld.env['DATADIR'], 'templates'), bld.path.ant_glob ('share/templates/**'), cwd=bld.path.find_dir ('share/templates'), relative_trick=True)
     bld.install_files (os.path.join (bld.env['DATADIR'], 'rdf'), bld.path.ant_glob ('share/rdf/*.n3'))

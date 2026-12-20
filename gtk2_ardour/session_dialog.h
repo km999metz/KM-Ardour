@@ -77,6 +77,7 @@ public:
 
 	std::string session_name (bool& should_be_new);
 	std::string session_folder ();
+	std::string take_cakewalk_session ();
 
 	Temporal::TimeDomain session_domain () const;
 
@@ -105,6 +106,9 @@ private:
 	ArdourWidgets::ArdourButton existing_button;
 	ArdourWidgets::ArdourButton demo_button;
 	ArdourWidgets::ArdourButton prefs_button;
+	ArdourWidgets::ArdourButton cakewalk_button;
+	std::string cakewalk_session;
+	void import_cakewalk_clicked ();
 
 	Gtk::ComboBoxText  timebase_chooser;
 

@@ -3,6 +3,7 @@
     <menu name='Session' action='Session'>
       <menuitem action='New'/>
       <menuitem action='Open'/>
+      <menuitem action='ImportCakewalkNext'/>
       <menuitem action='Recent'/>
       <menuitem action='Close'/>
 

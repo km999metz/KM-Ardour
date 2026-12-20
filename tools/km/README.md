@@ -4,6 +4,43 @@ This is a custom build based on the upstream Ardour **9.10** tag
 (`820eaaa7f53daab5c4e48831018dc4bbd6ff625c`). It uses Ardour's normal
 session format and keeps the upstream license and credits.
 
+## Import a Cakewalk Next session
+
+Save the project in Cakewalk Next and export a CXF. Choose **Import Cakewalk
+Next** in the startup window or **Session > Import Cakewalk Next Session…**.
+Choose the .cxf, then the parent folder for the new session. Choose **Open
+Session** to load it, or **Done** to keep working in the current session.
+Regular session switching still prompts for unsaved edits.
+
+The importer includes the conversion engine in the signed application and
+runs it locally using Python 3.9 or newer with only the standard library.
+On Mac it looks for the python.org, Homebrew and system installations.
+The separate converter application is unnecessary.
+
+- An adjacent, matching .cnp supplies clip fade lengths. If missing or
+  mismatched, choose **Locate CNP…** or explicitly import without clip
+  fades. Unsupported native fade shapes require the latter choice.
+- The session includes its own audio. Missing WAVs trigger a folder chooser.
+  Existing projects stay intact. A repeat import creates a numbered folder.
+- Check the completion message and import_report.json before mixing.
+  Original effects settings can be recovered for supported plug-ins, but
+  playback requires compatible installed versions. Inactive return effects
+  may pass dry audio through their buses.
+
+Supported inputs are Next CXF 1.0 audio projects up to 5 GiB unpacked
+and compatible Next CNP files. Use mono or stereo WAVs at one sample
+rate. Render MIDI instruments, loops and time transformations to audio
+before export. Empty instrument tracks are labeled placeholders. Native
+fade lengths and automation points use linear curves. Sends are post-fader.
+Folder routing uses buses. Check fades, effects and levels against Next.
+
+Run `python3 -B tools/km/tests/cakewalk_check.py` to exercise the importer
+with generated projects. The native package check runs the packaged importer
+and exports a synthetic session through the matching KM engine. For manual
+checks, test both entry points, missing files, cancel, repeated imports,
+switching from an unsaved session, and reopening with compatible plug-ins.
+The checks do not establish identical sound with third-party plug-ins.
+
 ## Open an existing session
 
 In the session window, **Open** starts each folder with files sorted by

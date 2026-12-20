@@ -732,6 +732,19 @@ StartupFSM::check_session_parameters (bool must_be_new)
 	bool requested_new = false;
 	session_loaded     = false;
 
+	string const imported = session_dialog->take_cakewalk_session ();
+	if (!imported.empty ()) {
+		session_template.clear ();
+		session_name_edited = false;
+		if (get_session_parameters_from_path (imported, string (), false)) {
+			return 0;
+		}
+		ArdourMessageDialog msg (*session_dialog, _("Could not open the imported Cakewalk session."), false, Gtk::MESSAGE_ERROR);
+		msg.set_secondary_text (imported);
+		msg.run ();
+		return 1;
+	}
+
 	session_name        = session_dialog->session_name (requested_new);
 	session_path        = session_dialog->session_folder ();
 	session_domain      = session_dialog->session_domain ();

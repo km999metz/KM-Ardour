@@ -12,8 +12,11 @@ import os
 import platform
 import plistlib
 import signal
+import struct
 import subprocess
+import sys
 import tempfile
+import wave
 import xml.etree.ElementTree as ET
 from pathlib import Path, PurePosixPath
 from zipfile import ZipFile
@@ -25,6 +28,30 @@ def sha256(path):
         for block in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(block)
     return digest.hexdigest()
+
+
+def check_cakewalk_render(path):
+    """The fixture contains 250 ms of silence followed by a 500 ms stereo clip."""
+    with wave.open(str(path), "rb") as wav:
+        if (wav.getframerate(), wav.getnchannels(), wav.getsampwidth(), wav.getnframes()) != (
+                48000, 2, 2, 36000):
+            raise RuntimeError("Unexpected Cakewalk render format or session length: "
+                               + str(wav.getparams()))
+        raw = wav.readframes(36000)
+    if len(raw) != 36000 * 4:
+        raise RuntimeError("Incomplete Cakewalk render")
+    channels = tuple(zip(*struct.iter_unpack("<hh", raw)))
+    frequencies = []
+    for samples, expected in zip(channels, (440, 660)):
+        if max(map(abs, samples[:11900])) > 2:
+            raise RuntimeError("Imported Cakewalk audio starts too early")
+        # Count positive zero crossings over the middle 250 ms, away from fades.
+        middle = samples[18000:30000]
+        crossings = sum(a <= 0 < b for a, b in zip(middle, middle[1:]))
+        if max(map(abs, middle)) < 512 or abs(4 * crossings - expected) > 4:
+            raise RuntimeError(f"Missing or incorrect {expected} Hz Cakewalk test tone")
+        frequencies.append(4 * crossings)
+    return {"sample_rate": 48000, "frames": 36000, "estimated_tones_hz": frequencies}
 
 
 def main():
@@ -47,6 +74,7 @@ def main():
         "checks": {},
         "limitations": [
             "No hardware audio, user session, or third-party plugin was tested.",
+            "Cakewalk uses a synthetic stereo CXF and the packaged importer and exporter. The GUI, native CNP fades and third-party effects need separate checks.",
             "GTK file dialogs restored; native AppKit file-panel checks are no longer applicable.",
             "The history driver covers bundled plugin restoration, route creation/deletion undo, media persistence, and folder membership/routing; native plugin editor gestures and folder GUI interactions still require interactive checks.",
             "This runner's macOS version does not cover every supported version.",
@@ -143,6 +171,24 @@ def main():
             check("plugin-history", [history_driver, work / "PluginHistory"], 180)
             env.pop("DYLD_LIBRARY_PATH", None)
             env.pop("LV2_PATH", None)
+
+            # Exercise the bundled importer and real session engine on synthetic audio.
+            engine = contents / "Resources/km-cakewalk"
+            fixture = work / "Cakewalk fixture"
+            fixture.mkdir()
+            imported = Path(check("cakewalk-import", [
+                sys.executable, "-I", "-B", Path(__file__).with_name("cakewalk_check.py").resolve(),
+                "--engine", engine, "--fixture", fixture], 90).strip()).resolve()
+            if (fixture.resolve() not in imported.parents or imported.suffix != ".ardour"
+                    or not imported.is_file()):
+                raise RuntimeError("Cakewalk import did not return a session in the fixture folder")
+            rendered = work / "cakewalk.wav"
+            check("cakewalk-export", [contents / "MacOS/kmardour9-export", "-b", "16",
+                                       "-o", rendered, imported.parent, imported.stem], 90)
+            # The export utility may exit zero despite an encoder failure.
+            render = report["checks"]["cakewalk-render"] = {"passed": False}
+            render.update(check_cakewalk_render(rendered), passed=True)
+
             check("codesign-after", ["/usr/bin/codesign", "--verify", "--deep", "--strict", "--verbose=2", app])
             report["passed"] = True
     except Exception as error:

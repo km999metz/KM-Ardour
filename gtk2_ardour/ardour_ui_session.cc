@@ -177,6 +177,15 @@ ARDOUR_UI::session_dialog_response_handler (int response, SessionDialog* session
 		return; /* back to main event loop */
 	}
 
+	string const imported = session_dialog->take_cakewalk_session ();
+	if (!imported.empty ()) {
+		session_dialog->hide ();
+		delete_when_idle (session_dialog);
+		_session_is_new = false;
+		load_session (Glib::path_get_dirname (imported), PBD::basename_nosuffix (imported), "");
+		return;
+	}
+
 	session_name = session_dialog->session_name (likely_new);
 	session_path = session_dialog->session_folder ();
 	session_domain = session_dialog->session_domain ();

@@ -85,6 +85,14 @@ root, bundle = map(Path, sys.argv[1:3])
 cross_build = sys.argv[3] == '1'
 host_architecture = sys.argv[4]
 contents = bundle / 'Contents'
+# Seal the local Cakewalk converter as application data, before signing.
+# Copy only the reviewed sources and template; exclude caches and test media.
+cakewalk = contents / 'Resources/km-cakewalk'
+cakewalk.mkdir()
+for filename in ('import_session.py', 'cxf_to_ardour.py', 'inspect_cnp.py',
+                 'plugin_state.py', 'plugin_bridge.py', 'ardour_template.xml',
+                 'PLUGIN_ID_PROVENANCE.json', 'LICENSE'):
+    shutil.copyfile(root / 'share/km-cakewalk' / filename, cakewalk / filename)
 plist = contents / 'Info.plist'
 with plist.open('rb') as stream:
     info = plistlib.load(stream)

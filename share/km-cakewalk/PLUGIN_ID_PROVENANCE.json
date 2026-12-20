@@ -1,0 +1,76 @@
+{
+  "schema": "next-plugin-identity-evidence-1",
+  "hash_basis": "JUCE7.0.12 normalized FUID hash: hash=31*hash+word for four unsigned big-endian32bit words; interpret result as signed32bit",
+  "juce_source": "https://github.com/juce-framework/JUCE/blob/7.0.12/modules/juce_audio_processors/format_types/juce_VST3PluginFormat.cpp",
+  "state_container_basis": "https://github.com/Ardour/ardour/blob/9258eb871101d4ad06f636380d2c50dbfee3693f/libs/ardour/vst3_plugin.cc",
+  "classes": [
+    {
+      "name": "TDR Nova",
+      "class_id": "56535454643561746472206E6F766100",
+      "next_unique_id": -1865581070,
+      "hash_matches_saved_next_id": true,
+      "source": "vendor2.2.3 moduleinfo.json, independently agreeing with VstW wrapper derivation",
+      "url": "https://www.tokyodawn.net/labs/Nova/2.2.3/TDR%20Nova.tar.gz"
+    },
+    {
+      "name": "Wider",
+      "class_id": "56535450765772776964657200000000",
+      "next_unique_id": -863141067,
+      "hash_matches_saved_next_id": true,
+      "source": "saved VstW FXB ID PvWr; VST2-wrapper convention VST + fourCC + first9 lower-case product-name bytes, padded to16; exact Next hash crosscheck",
+      "derivation": "565354 + 50765772 + 776964657200000000"
+    },
+    {
+      "name": "kHs Delay",
+      "class_id": "5D9100D0008A45C000C52E1200BB99BF",
+      "next_unique_id": -1931898659,
+      "hash_matches_saved_next_id": true,
+      "source": "vendor2.4.6 HeartCore plugin descriptors beside product code and UTF32 productname, same16byte identifier in bothMach-Oarchitectures; four little-endian uint32 constructor values normalized toFUID",
+      "url": "https://kilohearts.com/files/releases/mac.zip/3e06329f479d11ac",
+      "heartcore_sha256": "6515e121dd216db584aa16a421537c1e27173c7612038ecfcfde64f448a28d5b",
+      "descriptor_offsets": [
+        "0x16ceae0",
+        "0x4043010"
+      ]
+    },
+    {
+      "name": "kHs Compressor",
+      "class_id": "34ABB87000624821003D227500C57453",
+      "next_unique_id": -731277841,
+      "hash_matches_saved_next_id": true,
+      "source": "vendor2.4.6 HeartCore plugin descriptors beside product code and UTF32 productname, same16byte identifier in bothMach-Oarchitectures; four little-endian uint32 constructor values normalized toFUID",
+      "url": "https://kilohearts.com/files/releases/mac.zip/3e06329f479d11ac",
+      "heartcore_sha256": "6515e121dd216db584aa16a421537c1e27173c7612038ecfcfde64f448a28d5b",
+      "descriptor_offsets": [
+        "0x16c3fa0",
+        "0x4038710"
+      ]
+    },
+    {
+      "name": "kHs Reverb",
+      "class_id": "57C6C07F0065421600BF482A003AFA7A",
+      "next_unique_id": 897369927,
+      "hash_matches_saved_next_id": true,
+      "source": "vendor2.4.6 HeartCore plugin descriptors beside product code and UTF32 productname, same16byte identifier in bothMach-Oarchitectures; four little-endian uint32 constructor values normalized toFUID",
+      "url": "https://kilohearts.com/files/releases/mac.zip/3e06329f479d11ac",
+      "heartcore_sha256": "6515e121dd216db584aa16a421537c1e27173c7612038ecfcfde64f448a28d5b",
+      "descriptor_offsets": [
+        "0x179be10",
+        "0x410e3c0"
+      ]
+    }
+  ],
+  "audio_units": [
+    {
+      "name": "Waves Tune (s)",
+      "id": "aumf-TNGS-ksWV",
+      "source": "original AU binary property list"
+    },
+    {
+      "name": "Sibilance (s)",
+      "id": "aufx-SIBS-ksWV",
+      "source": "original AU binary property list"
+    }
+  ],
+  "runtime_plugin_processing_verified": false
+}

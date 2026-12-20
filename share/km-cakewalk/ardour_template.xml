@@ -1,0 +1,335 @@
+<?xml version='1.0' encoding='utf-8'?>
+<Session version="7003" name="Template" sample-rate="44100" session-range-is-free="1" id-counter="346" rg-counter="0" name-counter="1" event-counter="0" vca-counter="1">
+  <ProgramVersion created-with="Ardour 8.12.0~ds-1" modified-with="Ardour 8.12.0~ds-1" />
+  <Config>
+    <Option name="use-region-fades" value="1" />
+    <Option name="use-transport-fades" value="1" />
+    <Option name="use-monitor-fades" value="1" />
+    <Option name="native-file-data-format" value="FormatFloat" />
+    <Option name="native-file-header-format" value="WAVE" />
+    <Option name="auto-play" value="0" />
+    <Option name="auto-return" value="0" />
+    <Option name="auto-input" value="1" />
+    <Option name="triggerbox-overrides-disk-monitoring" value="1" />
+    <Option name="cue-behavior" value="FollowCues" />
+    <Option name="punch-in" value="0" />
+    <Option name="punch-out" value="0" />
+    <Option name="count-in" value="0" />
+    <Option name="session-monitoring" value="" />
+    <Option name="record-mode" value="RecLayered" />
+    <Option name="draw-opaque-midi_regions" value="0" />
+    <Option name="subframes-per-frame" value="100" />
+    <Option name="timecode-format" value="timecode_30" />
+    <Option name="minitimeline-span" value="120" />
+    <Option name="raid-path" value="" />
+    <Option name="audio-search-path" value="" />
+    <Option name="midi-search-path" value="" />
+    <Option name="track-name-number" value="0" />
+    <Option name="track-name-take" value="1" />
+    <Option name="take-name" value="Take1" />
+    <Option name="jack-time-master" value="1" />
+    <Option name="use-video-sync" value="0" />
+    <Option name="video-pullup" value="0" />
+    <Option name="external-sync" value="0" />
+    <Option name="insert-merge-policy" value="InsertMergeRelax" />
+    <Option name="timecode-offset" value="0" />
+    <Option name="timecode-offset-negative" value="1" />
+    <Option name="slave-timecode-offset" value=" 00:00:00:00" />
+    <Option name="timecode-generator-offset" value=" 00:00:00:00" />
+    <Option name="midi-copy-is-fork" value="1" />
+    <Option name="tracks-follow-session-time" value="0" />
+    <Option name="realtime-export" value="0" />
+    <Option name="use-surround-master" value="0" />
+    <Option name="use-video-file-fps" value="0" />
+    <Option name="videotimeline-pullup" value="1" />
+    <Option name="wave-amplitude-zoom" value="0" />
+    <Option name="wave-zoom-factor" value="2" />
+    <Option name="show-summary" value="1" />
+    <Option name="show-group-tabs" value="1" />
+    <Option name="show-region-fades" value="1" />
+    <Option name="show-busses-on-meterbridge" value="0" />
+    <Option name="show-master-on-meterbridge" value="1" />
+    <Option name="show-midi-on-meterbridge" value="1" />
+    <Option name="show-rec-on-meterbridge" value="1" />
+    <Option name="show-mute-on-meterbridge" value="0" />
+    <Option name="show-solo-on-meterbridge" value="0" />
+    <Option name="show-monitor-on-meterbridge" value="0" />
+    <Option name="show-name-on-meterbridge" value="1" />
+    <Option name="show-fader-on-meterbridge" value="0" />
+    <Option name="meterbridge-label-height" value="0" />
+    <Option name="show-master-bus-comment-on-load" value="0" />
+    <Option name="default-time-domain" value="BeatTime" />
+  </Config>
+  <Metadata />
+  <Sources />
+  <Regions />
+  <Locations />
+  <Bundles />
+  <Routes>
+    <Route version="7003" id="28" name="Master" default-type="audio" strict-io="1" volume-applies-to-output="1" active="1" denormal-protection="0" meter-point="MeterOutput" disk-io-point="DiskIOPreFader" meter-type="MeterK14">
+      <PresentationInfo order="0" flags="MasterOut,OrderSet" color="0" />
+      <Controllable name="solo" id="36" flags="Toggle,RealTime" value="0" self-solo="0" soloed-by-upstream="0" soloed-by-downstream="0" />
+      <Controllable name="solo-iso" id="42" flags="Toggle,RealTime" value="0" solo-isolated="0" />
+      <Controllable name="solo-safe" id="44" flags="Toggle" value="0" solo-safe="0" />
+      <IO name="Master" id="56" direction="Input" default-type="audio">
+        <Port name="Master/audio_in 1" type="audio" direction="Input">
+          <Connection other="Audio Template/audio_out 1" />
+          <Connection other="Bus Template/audio_out 1" />
+        </Port>
+        <Port name="Master/audio_in 2" type="audio" direction="Input">
+          <Connection other="Audio Template/audio_out 2" />
+          <Connection other="Bus Template/audio_out 2" />
+        </Port>
+      </IO>
+      <IO name="Master" id="57" direction="Output" default-type="audio">
+        <Port name="Master/audio_out 1" type="audio" direction="Output">
+          <ExtConnection for="JACK" />
+          <ExtConnection for="JACK" other="system:playback_1" />
+        </Port>
+        <Port name="Master/audio_out 2" type="audio" direction="Output">
+          <ExtConnection for="JACK" />
+          <ExtConnection for="JACK" other="system:playback_2" />
+        </Port>
+      </IO>
+      <MuteMaster mute-point="PostFader,Listen,Main,SurroundSend" muted="0" />
+      <Controllable name="mute" id="38" flags="Toggle,RealTime" value="0" />
+      <Controllable name="phase" id="40" flags="Toggle" value="0" phase-invert="00" />
+      <Controllable name="mastervolume" id="64" flags="GainLike,NotAutomatable" value="1" />
+      <Automation>
+        <AutomationList automation-id="solo" id="35" interpolation-style="Discrete" time-domain="AudioTime" state="Off" />
+        <AutomationList automation-id="solo-iso" id="41" interpolation-style="Discrete" time-domain="AudioTime" state="Off" />
+        <AutomationList automation-id="solo-safe" id="43" interpolation-style="Discrete" time-domain="AudioTime" state="Off" />
+        <AutomationList automation-id="mute" id="37" interpolation-style="Discrete" time-domain="AudioTime" state="Off" />
+        <AutomationList automation-id="phase" id="39" interpolation-style="Discrete" time-domain="AudioTime" state="Off" />
+      </Automation>
+      <Pannable>
+        <Controllable name="pan-azimuth" id="47" flags="" value="0.5" />
+        <Controllable name="pan-width" id="51" flags="" value="0" />
+        <Controllable name="pan-elevation" id="49" flags="" value="0" />
+        <Controllable name="pan-frontback" id="53" flags="" value="0" />
+        <Controllable name="pan-lfe" id="55" flags="" value="0" />
+        <Automation>
+          <AutomationList automation-id="pan-azimuth" id="46" interpolation-style="Linear" time-domain="BeatTime" state="Off" />
+          <AutomationList automation-id="pan-elevation" id="48" interpolation-style="Linear" time-domain="BeatTime" state="Off" />
+          <AutomationList automation-id="pan-width" id="50" interpolation-style="Linear" time-domain="BeatTime" state="Off" />
+          <AutomationList automation-id="pan-frontback" id="52" interpolation-style="Linear" time-domain="BeatTime" state="Off" />
+          <AutomationList automation-id="pan-lfe" id="54" interpolation-style="Linear" time-domain="BeatTime" state="Off" />
+        </Automation>
+      </Pannable>
+      <Processor id="59" name="Polarity" active="1" user-latency="0" use-user-latency="0" type="polarity" />
+      <Processor id="60" name="Amp" active="1" user-latency="0" use-user-latency="0" type="trim">
+        <Automation>
+          <AutomationList automation-id="trim" id="33" interpolation-style="Logarithmic" time-domain="AudioTime" state="Off" />
+        </Automation>
+        <Controllable name="trimcontrol" id="34" flags="GainLike" value="1" />
+      </Processor>
+      <Processor id="58" name="Amp" active="1" user-latency="0" use-user-latency="0" type="amp">
+        <Automation>
+          <AutomationList automation-id="gain" id="31" interpolation-style="Exponential" time-domain="AudioTime" state="Off" />
+        </Automation>
+        <Controllable name="gaincontrol" id="32" flags="GainLike" value="1" />
+      </Processor>
+      <Processor id="62" name="Master" active="1" user-latency="0" use-user-latency="0" own-input="1" own-output="0" output="Master" type="main-outs" role="Main">
+        <PannerShell bypassed="0" user-panner="" linked-to-route="1" />
+      </Processor>
+      <Processor id="61" name="meter-Master" active="1" user-latency="0" use-user-latency="0" type="meter" />
+      <Slavable />
+    </Route>
+    <Route version="7003" id="215" name="Audio Template" default-type="audio" strict-io="0" active="1" denormal-protection="0" meter-point="MeterPostFader" disk-io-point="DiskIOPreFader" meter-type="MeterPeak" audio-playlist="277" alignment-choice="Automatic" mode="Normal">
+      <PresentationInfo order="1" flags="AudioTrack,OrderSet" color="0" />
+      <Controllable name="solo" id="240" flags="Toggle,RealTime" value="0" self-solo="0" soloed-by-upstream="0" soloed-by-downstream="0" />
+      <Controllable name="solo-iso" id="246" flags="Toggle,RealTime" value="0" solo-isolated="0" />
+      <Controllable name="solo-safe" id="248" flags="Toggle" value="0" solo-safe="0" />
+      <IO name="Audio Template" id="260" direction="Input" default-type="audio">
+        <Port name="Audio Template/audio_in 1" type="audio" direction="Input">
+          <ExtConnection for="JACK" />
+          <ExtConnection for="JACK" other="system:capture_1" />
+        </Port>
+        <Port name="Audio Template/audio_in 2" type="audio" direction="Input">
+          <ExtConnection for="JACK" />
+          <ExtConnection for="JACK" other="system:capture_2" />
+        </Port>
+      </IO>
+      <IO name="Audio Template" id="261" direction="Output" default-type="audio">
+        <Port name="Audio Template/audio_out 1" type="audio" direction="Output">
+          <Connection other="Master/audio_in 1" />
+        </Port>
+        <Port name="Audio Template/audio_out 2" type="audio" direction="Output">
+          <Connection other="Master/audio_in 2" />
+        </Port>
+      </IO>
+      <MuteMaster mute-point="PostFader,Listen,Main,SurroundSend" muted="0" />
+      <Controllable name="mute" id="242" flags="Toggle,RealTime" value="0" />
+      <Controllable name="phase" id="244" flags="Toggle" value="0" phase-invert="00" />
+      <Automation>
+        <AutomationList automation-id="solo" id="239" interpolation-style="Discrete" time-domain="AudioTime" state="Off" />
+        <AutomationList automation-id="solo-iso" id="245" interpolation-style="Discrete" time-domain="AudioTime" state="Off" />
+        <AutomationList automation-id="solo-safe" id="247" interpolation-style="Discrete" time-domain="AudioTime" state="Off" />
+        <AutomationList automation-id="mute" id="241" interpolation-style="Discrete" time-domain="AudioTime" state="Off" />
+        <AutomationList automation-id="rec-enable" id="271" interpolation-style="Discrete" time-domain="AudioTime" state="Off" />
+        <AutomationList automation-id="rec-safe" id="273" interpolation-style="Discrete" time-domain="AudioTime" state="Off" />
+        <AutomationList automation-id="phase" id="243" interpolation-style="Discrete" time-domain="AudioTime" state="Off" />
+        <AutomationList automation-id="monitor" id="275" interpolation-style="Discrete" time-domain="AudioTime" state="Off" />
+      </Automation>
+      <Pannable>
+        <Controllable name="pan-azimuth" id="251" flags="" value="0.5" />
+        <Controllable name="pan-width" id="255" flags="" value="0" />
+        <Controllable name="pan-elevation" id="253" flags="" value="0" />
+        <Controllable name="pan-frontback" id="257" flags="" value="0" />
+        <Controllable name="pan-lfe" id="259" flags="" value="0" />
+        <Automation>
+          <AutomationList automation-id="pan-azimuth" id="250" interpolation-style="Linear" time-domain="BeatTime" state="Off" />
+          <AutomationList automation-id="pan-elevation" id="252" interpolation-style="Linear" time-domain="BeatTime" state="Off" />
+          <AutomationList automation-id="pan-width" id="254" interpolation-style="Linear" time-domain="BeatTime" state="Off" />
+          <AutomationList automation-id="pan-frontback" id="256" interpolation-style="Linear" time-domain="BeatTime" state="Off" />
+          <AutomationList automation-id="pan-lfe" id="258" interpolation-style="Linear" time-domain="BeatTime" state="Off" />
+        </Automation>
+      </Pannable>
+      <Processor id="270" name="recorder:Audio Template" active="1" user-latency="0" use-user-latency="0" type="diskwriter" record-safe="0" />
+      <Processor id="269" name="player:Audio Template" active="1" user-latency="0" use-user-latency="0" type="diskreader" />
+      <Processor id="263" name="Polarity" active="1" user-latency="0" use-user-latency="0" type="polarity" />
+      <Processor id="265" name="Amp" active="1" user-latency="0" use-user-latency="0" type="trim">
+        <Automation>
+          <AutomationList automation-id="trim" id="237" interpolation-style="Logarithmic" time-domain="AudioTime" state="Off" />
+        </Automation>
+        <Controllable name="trimcontrol" id="238" flags="GainLike" value="1" />
+      </Processor>
+      <Processor id="262" name="Amp" active="1" user-latency="0" use-user-latency="0" type="amp">
+        <Automation>
+          <AutomationList automation-id="gain" id="235" interpolation-style="Exponential" time-domain="AudioTime" state="Off" />
+        </Automation>
+        <Controllable name="gaincontrol" id="236" flags="GainLike" value="1" />
+      </Processor>
+      <Processor id="324" name="Bus Template" active="1" user-latency="0" use-user-latency="0" own-input="1" own-output="1" type="intsend" role="Aux" bitslot="1" selfdestruct="0" target="285" allow-feedback="0">
+        <Automation>
+          <AutomationList automation-id="phase" id="343" interpolation-style="Discrete" time-domain="AudioTime" state="Off" />
+          <AutomationList automation-id="send" id="337" interpolation-style="Exponential" time-domain="AudioTime" state="Off" />
+        </Automation>
+        <PannerShell bypassed="0" user-panner="" linked-to-route="1">
+          <Panner uri="http://ardour.org/plugin/panner_balance" type="Stereo Balance" />
+        </PannerShell>
+        <Pannable>
+          <Controllable name="pan-azimuth" id="328" flags="" value="0.5" />
+          <Controllable name="pan-width" id="332" flags="" value="0" />
+          <Controllable name="pan-elevation" id="330" flags="" value="0" />
+          <Controllable name="pan-frontback" id="334" flags="" value="0" />
+          <Controllable name="pan-lfe" id="336" flags="" value="0" />
+          <Automation>
+            <AutomationList automation-id="pan-azimuth" id="327" interpolation-style="Linear" time-domain="AudioTime" state="Off" />
+            <AutomationList automation-id="pan-elevation" id="329" interpolation-style="Linear" time-domain="AudioTime" state="Off" />
+            <AutomationList automation-id="pan-width" id="331" interpolation-style="Linear" time-domain="AudioTime" state="Off" />
+            <AutomationList automation-id="pan-frontback" id="333" interpolation-style="Linear" time-domain="AudioTime" state="Off" />
+            <AutomationList automation-id="pan-lfe" id="335" interpolation-style="Linear" time-domain="AudioTime" state="Off" />
+          </Automation>
+        </Pannable>
+        <Controllable name="polarity-invert" id="344" flags="Toggle" value="0" />
+        <Controllable name="gaincontrol" id="338" flags="GainLike,InlineControl" value="0" />
+      </Processor>
+      <Processor id="266" name="meter-Audio Template" active="1" user-latency="0" use-user-latency="0" type="meter" />
+      <Processor id="267" name="Audio Template" active="1" user-latency="0" use-user-latency="0" own-input="1" own-output="0" output="Audio Template" type="main-outs" role="Main">
+        <PannerShell bypassed="0" user-panner="" linked-to-route="1" />
+      </Processor>
+      <Slavable />
+      <Controllable name="monitor" id="276" flags="RealTime" value="0" monitoring="" />
+      <Controllable name="rec-safe" id="274" flags="Toggle,RealTime" value="0" />
+      <Controllable name="rec-enable" id="272" flags="Toggle,RealTime" value="0" />
+    </Route>
+    <Route version="7003" id="285" name="Bus Template" default-type="audio" strict-io="0" active="1" denormal-protection="0" meter-point="MeterPostFader" disk-io-point="DiskIOPreFader" meter-type="MeterPeak">
+      <PresentationInfo order="2" flags="AudioBus,OrderSet" color="0" />
+      <Controllable name="solo" id="293" flags="Toggle,RealTime" value="0" self-solo="0" soloed-by-upstream="0" soloed-by-downstream="0" />
+      <Controllable name="solo-iso" id="299" flags="Toggle,RealTime" value="0" solo-isolated="0" />
+      <Controllable name="solo-safe" id="301" flags="Toggle" value="0" solo-safe="0" />
+      <IO name="Bus Template" id="313" direction="Input" default-type="audio">
+        <Port name="Bus Template/audio_in 1" type="audio" direction="Input" />
+        <Port name="Bus Template/audio_in 2" type="audio" direction="Input" />
+      </IO>
+      <IO name="Bus Template" id="314" direction="Output" default-type="audio">
+        <Port name="Bus Template/audio_out 1" type="audio" direction="Output">
+          <Connection other="Master/audio_in 1" />
+        </Port>
+        <Port name="Bus Template/audio_out 2" type="audio" direction="Output">
+          <Connection other="Master/audio_in 2" />
+        </Port>
+      </IO>
+      <MuteMaster mute-point="PostFader,Listen,Main,SurroundSend" muted="0" />
+      <Controllable name="mute" id="295" flags="Toggle,RealTime" value="0" />
+      <Controllable name="phase" id="297" flags="Toggle" value="0" phase-invert="00" />
+      <Automation>
+        <AutomationList automation-id="solo" id="292" interpolation-style="Discrete" time-domain="AudioTime" state="Off" />
+        <AutomationList automation-id="solo-iso" id="298" interpolation-style="Discrete" time-domain="AudioTime" state="Off" />
+        <AutomationList automation-id="solo-safe" id="300" interpolation-style="Discrete" time-domain="AudioTime" state="Off" />
+        <AutomationList automation-id="mute" id="294" interpolation-style="Discrete" time-domain="AudioTime" state="Off" />
+        <AutomationList automation-id="phase" id="296" interpolation-style="Discrete" time-domain="AudioTime" state="Off" />
+      </Automation>
+      <Pannable>
+        <Controllable name="pan-azimuth" id="304" flags="" value="0.5" />
+        <Controllable name="pan-width" id="308" flags="" value="0" />
+        <Controllable name="pan-elevation" id="306" flags="" value="0" />
+        <Controllable name="pan-frontback" id="310" flags="" value="0" />
+        <Controllable name="pan-lfe" id="312" flags="" value="0" />
+        <Automation>
+          <AutomationList automation-id="pan-azimuth" id="303" interpolation-style="Linear" time-domain="BeatTime" state="Off" />
+          <AutomationList automation-id="pan-elevation" id="305" interpolation-style="Linear" time-domain="BeatTime" state="Off" />
+          <AutomationList automation-id="pan-width" id="307" interpolation-style="Linear" time-domain="BeatTime" state="Off" />
+          <AutomationList automation-id="pan-frontback" id="309" interpolation-style="Linear" time-domain="BeatTime" state="Off" />
+          <AutomationList automation-id="pan-lfe" id="311" interpolation-style="Linear" time-domain="BeatTime" state="Off" />
+        </Automation>
+      </Pannable>
+      <Processor id="323" name="Return" active="1" user-latency="0" use-user-latency="0" type="intreturn" />
+      <Processor id="316" name="Polarity" active="1" user-latency="0" use-user-latency="0" type="polarity" />
+      <Processor id="318" name="Amp" active="1" user-latency="0" use-user-latency="0" type="trim">
+        <Automation>
+          <AutomationList automation-id="trim" id="290" interpolation-style="Logarithmic" time-domain="AudioTime" state="Off" />
+        </Automation>
+        <Controllable name="trimcontrol" id="291" flags="GainLike" value="1" />
+      </Processor>
+      <Processor id="315" name="Amp" active="1" user-latency="0" use-user-latency="0" type="amp">
+        <Automation>
+          <AutomationList automation-id="gain" id="288" interpolation-style="Exponential" time-domain="AudioTime" state="Off" />
+        </Automation>
+        <Controllable name="gaincontrol" id="289" flags="GainLike" value="1" />
+      </Processor>
+      <Processor id="319" name="meter-Bus Template" active="1" user-latency="0" use-user-latency="0" type="meter" />
+      <Processor id="320" name="Bus Template" active="1" user-latency="0" use-user-latency="0" own-input="1" own-output="0" output="Bus Template" type="main-outs" role="Main">
+        <PannerShell bypassed="0" user-panner="" linked-to-route="1" />
+      </Processor>
+      <Slavable />
+    </Route>
+  </Routes>
+  <Playlists>
+    <Playlist id="277" name="Audio Template.1" type="audio" orig-track-id="215" pgroup-id="" shared-with-ids="" frozen="0" combine-ops="0" />
+  </Playlists>
+  <UnusedPlaylists />
+  <RouteGroups />
+  <Click>
+    <IO name="Click" id="25" direction="Output" default-type="audio">
+      <Port name="Click/audio_out 1" type="audio" direction="Output">
+        <ExtConnection for="JACK" />
+        <ExtConnection for="JACK" other="system:playback_1" />
+      </Port>
+      <Port name="Click/audio_out 2" type="audio" direction="Output">
+        <ExtConnection for="JACK" />
+        <ExtConnection for="JACK" other="system:playback_2" />
+      </Port>
+    </IO>
+    <Processor id="26" name="Amp" active="1" user-latency="0" use-user-latency="0" type="amp">
+      <Automation>
+        <AutomationList automation-id="gain" id="23" interpolation-style="Exponential" time-domain="AudioTime" state="Off" />
+      </Automation>
+      <Controllable name="gaincontrol" id="24" flags="GainLike" value="1" />
+    </Processor>
+  </Click>
+  <Speakers>
+    <Speaker azimuth="240" elevation="0" distance="1" />
+    <Speaker azimuth="120" elevation="0" distance="1" />
+  </Speakers>
+  <TempoMap superclocks-per-second="282240000">
+    <Tempos>
+      <Tempo npm="120" enpm="120" note-type="4" type="Constant" locked-to-meter="0" continuing="0" active="1" sclock="0" quarters="0:0" bbt="1|1|0" omega="0" />
+    </Tempos>
+    <Meters>
+      <Meter note-value="4" divisions-per-bar="4" sclock="0" quarters="0:0" bbt="1|1|0" />
+    </Meters>
+    <MusicTimes />
+  </TempoMap>
+</Session>

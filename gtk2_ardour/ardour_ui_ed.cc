@@ -42,6 +42,8 @@
 #include <ytk/ytk.h>
 
 #include "pbd/file_utils.h"
+#include "pbd/basename.h"
+#include "km_cakewalk.h"
 #include "pbd/fpu.h"
 #include "pbd/convert.h"
 #include "pbd/openuri.h"
@@ -206,6 +208,18 @@ ARDOUR_UI::install_actions ()
 	act = ActionManager::register_action (main_actions, X_("New"), _("New..."),  hide_return (sigc::bind (sigc::mem_fun(*this, &ARDOUR_UI::start_session_load), true)));
 
 	ActionManager::register_action (main_actions, X_("Open"), _("Open..."),  sigc::mem_fun(*this, &ARDOUR_UI::open_session));
+	act = ActionManager::register_action (main_actions, X_("ImportCakewalkNext"), _("Import Cakewalk Next Session…"), [this] {
+		if (nsm || session_load_in_progress || !check_audioengine (_main_window)) {
+			return;
+		}
+		string const imported = KM::import_cakewalk (_main_window);
+		if (!imported.empty ()) {
+			// The regular loader retains the unsaved-session prompt and rate negotiation.
+			_session_is_new = false;
+			load_session (Glib::path_get_dirname (imported), PBD::basename_nosuffix (imported), "");
+		}
+	});
+	ActionManager::rec_sensitive_actions.push_back (act);
 	ActionManager::register_action (main_actions, X_("Recent"), _("Recent..."),  sigc::mem_fun(*this, &ARDOUR_UI::open_recent_session));
 	act = ActionManager::register_action (main_actions, X_("Close"), _("Close"),  sigc::mem_fun(*this, &ARDOUR_UI::close_session));
 	ActionManager::session_sensitive_actions.push_back (act);

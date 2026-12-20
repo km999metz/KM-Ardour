@@ -67,6 +67,7 @@
 #include "ardour_ui.h"
 #include "context_menu_helper.h"
 #include "session_dialog.h"
+#include "km_cakewalk.h"
 #include "opts.h"
 #include "engine_dialog.h"
 #include "pbd/i18n.h"
@@ -156,6 +157,11 @@ SessionDialog::SessionDialog (DialogTab initial_tab, const std::string& session_
 	grp->add_widget(recent_button);
 	grp->add_widget(existing_button);
 	grp->add_widget(demo_button);
+	cakewalk_button.set_text (_("IMPORT\nCakewalk Next"));
+	cakewalk_button.set_name ("tab button");
+	cakewalk_button.set_can_focus (true);
+	cakewalk_button.signal_clicked.connect (sigc::mem_fun (*this, &SessionDialog::import_cakewalk_clicked));
+	grp->add_widget (cakewalk_button);
 
 	int top = 0;
 	int row = 0;
@@ -209,6 +215,9 @@ SessionDialog::SessionDialog (DialogTab initial_tab, const std::string& session_
 	if (!Config->get_demo_session_index_url ().empty ()) {
 		_open_table.attach (demo_button,     0,1, row, row + 1, FILL, FILL); ++row;
 	}
+
+	_open_table.attach (cakewalk_button, 0, 1, row, row + 1, FILL, FILL, 0, 5);
+	++row;
 
 	Label *vblank = manage (new Label());
 	vblank->set_size_request(1, 1);
@@ -1473,6 +1482,24 @@ void
 SessionDialog::disable_plugins_clicked ()
 {
 	ARDOUR::Session::set_disable_all_loaded_plugins (_disable_plugins.get_active());
+}
+
+void
+SessionDialog::import_cakewalk_clicked ()
+{
+	cakewalk_session = KM::import_cakewalk (*this);
+	if (!cakewalk_session.empty ()) {
+		// Only signal acceptance once the user chooses to open a finished import.
+		response (RESPONSE_ACCEPT);
+	}
+}
+
+std::string
+SessionDialog::take_cakewalk_session ()
+{
+	std::string path;
+	path.swap (cakewalk_session);
+	return path;
 }
 
 void
