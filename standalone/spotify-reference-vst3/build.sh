@@ -22,8 +22,8 @@ cp Info.plist "$helper/Contents/Info.plist"
 xcrun clang++ "${flags[@]}" -std=c++17 -fobjc-arc -O2 -mmacosx-version-min=14.2 Panel.mm -framework Cocoa -framework CoreAudio -framework Foundation -o "$helper/Contents/MacOS/KMSpotifyReference"
 plutil -lint "$helper/Contents/Info.plist" "$bundle/Contents/Info.plist"
 cp "$sdk/LICENSE.txt" "$bundle/Contents/Resources/Steinberg-VST3-LICENSE.txt"
-lipo -verify_arch arm64 "$helper/Contents/MacOS/KMSpotifyReference"
-lipo -verify_arch arm64 "$bundle/Contents/MacOS/KMSpotifyReference"
+lipo "$helper/Contents/MacOS/KMSpotifyReference" -verify_arch arm64
+lipo "$bundle/Contents/MacOS/KMSpotifyReference" -verify_arch arm64
 codesign --force --sign - "$helper"
 codesign --force --sign - "$bundle"
 codesign --verify --deep --strict "$bundle"
