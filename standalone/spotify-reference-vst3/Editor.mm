@@ -1,4 +1,5 @@
 #import <Cocoa/Cocoa.h>
+#import <QuartzCore/QuartzCore.h>
 #include "public.sdk/source/common/pluginview.h"
 #include <dlfcn.h>
 #include <cstring>
