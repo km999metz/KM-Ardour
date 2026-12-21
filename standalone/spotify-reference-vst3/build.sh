@@ -1,0 +1,30 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+test "$(uname -m)" = arm64
+sdk="$PWD/vst3-sdk"
+git clone --depth 1 --branch v3.8.0_build_66 https://github.com/steinbergmedia/vst3sdk.git "$sdk"
+git -C "$sdk" submodule update --init --depth 1 base cmake pluginterfaces public.sdk
+export MACOSX_DEPLOYMENT_TARGET=14.2
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=14.2 -DVST3_SDK="$sdk"
+cmake --build build --target KMSpotifyReference validator --parallel 4
+xcrun clang++ -std=c++17 -O2 -mmacosx-version-min=14.2 Test.cpp -o build/bridge-test
+build/bridge-test
+bundle="$(find "$PWD/build" -name 'KMSpotifyReference.vst3' -type d -print -quit)"
+test -n "$bundle"
+helper="$bundle/Contents/Resources/KM Spotify Reference.app"
+mkdir -p "$helper/Contents/MacOS"
+cp Info.plist "$helper/Contents/Info.plist"
+xcrun clang++ -std=c++17 -fobjc-arc -O2 -mmacosx-version-min=14.2 Panel.mm -framework Cocoa -framework CoreAudio -framework Foundation -o "$helper/Contents/MacOS/KMSpotifyReference"
+plutil -lint "$helper/Contents/Info.plist" "$bundle/Contents/Info.plist"
+cp "$sdk/LICENSE.txt" "$bundle/Contents/Resources/Steinberg-VST3-LICENSE.txt"
+codesign --force --sign - "$helper"
+codesign --force --sign - "$bundle"
+codesign --verify --deep --strict "$bundle"
+file "$helper/Contents/MacOS/KMSpotifyReference" "$bundle/Contents/MacOS/"*
+validator="$(find "$PWD/build" -type f -name validator -perm -111 -print -quit)"
+test -n "$validator"
+"$validator" "$bundle"
+mkdir -p dist
+ditto -c -k --keepParent "$bundle" dist/KM-Spotify-Reference-0.4.0-VST3-arm64.zip
+unzip -t dist/KM-Spotify-Reference-0.4.0-VST3-arm64.zip

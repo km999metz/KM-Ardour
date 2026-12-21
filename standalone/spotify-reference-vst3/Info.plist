@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>local.km.spotifyreference.vst3</string>
+<key>CFBundleName</key><string>KM Spotify Reference</string>
+<key>CFBundleExecutable</key><string>KMSpotifyReference</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>6</string>
+<key>CFBundleShortVersionString</key><string>0.4.0</string>
+<key>LSMinimumSystemVersion</key><string>14.2</string>
+<key>NSAudioCaptureUsageDescription</key><string>Listen to Spotify desktop playback through your reference track.</string>
+<key>NSAppleEventsUsageDescription</key><string>Control Spotify playback from the reference track editor.</string>
+</dict></plist>

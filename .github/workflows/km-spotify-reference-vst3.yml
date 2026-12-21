@@ -1,0 +1,28 @@
+name: Build KM Spotify Reference VST3
+on:
+  push:
+    branches: [km/spotify-reference-vst3]
+permissions:
+  contents: read
+jobs:
+  mac-build:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            standalone/spotify-reference-vst3
+          sparse-checkout-cone-mode: true
+      - name: Verify runner and build
+        run: |
+          uname -m
+          xcodebuild -version
+          xcrun --sdk macosx --show-sdk-version
+          bash standalone/spotify-reference-vst3/build.sh
+      - name: Upload compiled plugin
+        uses: actions/upload-artifact@v4
+        with:
+          name: KM-Spotify-Reference-0.4.0-VST3-arm64
+          path: standalone/spotify-reference-vst3/dist/KM-Spotify-Reference-0.4.0-VST3-arm64.zip
+          if-no-files-found: error
