@@ -32,6 +32,7 @@ jobs:
           ditto -x -k archive/*.zip original
           ./scan "$PWD/original/KMSpotifyReference.vst3" baseline
           bundle="KM Spotify Reference.vst3"
+          codesign --verify --strict --deep original/KMSpotifyReference.vst3
           mkdir stage
           ditto original/KMSpotifyReference.vst3 "stage/$bundle"
           xcrun SetFile -a B "stage/$bundle"
@@ -42,7 +43,11 @@ jobs:
           hdiutil attach -readonly -nobrowse -mountpoint "$PWD/verify" KM-Spotify-Reference-VST3.dmg
           xcrun GetFileInfo -a "verify/$bundle"
           ./scan "$PWD/verify/$bundle"
-          codesign --verify --strict --deep "verify/$bundle"
+          diff -qr original/KMSpotifyReference.vst3 "verify/$bundle"
+          codesign --verify --deep "verify/$bundle"
+          mkdir copy-test
+          ditto "verify/$bundle" "copy-test/$bundle"
+          ./scan "$PWD/copy-test/$bundle"
           lipo "verify/$bundle/Contents/MacOS/KMSpotifyReference" -verify_arch arm64
           shasum -a 256 KM-Spotify-Reference-VST3.dmg
           hdiutil detach "$PWD/verify"
