@@ -1,28 +1,47 @@
-name: Build KM Spotify Reference VST3
+name: Package and check Spotify VST3
 on:
   push:
     branches: [km/spotify-reference-vst3]
 permissions:
   contents: read
+  actions: read
 jobs:
   mac-build:
     runs-on: macos-15-intel
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: |
             standalone/spotify-reference-vst3
-          sparse-checkout-cone-mode: true
-      - name: Verify runner and build
-        run: |
-          uname -m
-          xcodebuild -version
-          xcrun --sdk macosx --show-sdk-version
-          bash standalone/spotify-reference-vst3/build.sh
-      - name: Upload compiled plugin
-        uses: actions/upload-artifact@v4
+            libs/ardour
+            libs/vst3
+      - uses: actions/download-artifact@v4
         with:
+          github-token: ${{ github.token }}
+          run-id: 50927477885
           name: KM-Spotify-Reference-0.4.0-VST3-arm64
-          path: standalone/spotify-reference-vst3/dist/KM-Spotify-Reference-0.4.0-VST3-arm64.zip
+          path: archive
+      - name: Check original and packaged VST3 with Ardour Mac loader
+        run: |
+          set -euo pipefail
+          src=standalone/spotify-reference-vst3
+          sed -n '/^class VST3MacModule /,/^#elif defined PLATFORM_WINDOWS/{ /^#elif/!p; }' libs/ardour/vst3_module.cc > "$src/ArdourLoader.inc"
+          sed -n '/^Steinberg::IPluginFactory\*$/,/^std::shared_ptr<VST3PluginModule>$/ { /^std::shared_ptr/!p; }' libs/ardour/vst3_module.cc >> "$src/ArdourLoader.inc"
+          xcrun clang++ -std=c++17 -Ilibs/vst3 "$src/Scan.mm" -framework Cocoa -o scan
+          ditto -x -k archive/*.zip original
+          ./scan "$PWD/original/KMSpotifyReference.vst3" baseline
+          bundle="KM Spotify Reference.vst3"
+          ditto original/KMSpotifyReference.vst3 "$bundle"
+          xcrun SetFile -a B "$bundle"
+          ditto -c -k --rsrc --sequesterRsrc --keepParent "$bundle" KM-Spotify-Reference-VST3-Bundle.zip
+          ditto -x -k KM-Spotify-Reference-VST3-Bundle.zip verify
+          xcrun GetFileInfo -a "verify/$bundle"
+          ./scan "$PWD/verify/$bundle"
+          codesign --verify --strict --deep "verify/$bundle"
+          lipo "verify/$bundle/Contents/MacOS/KMSpotifyReference" -verify_arch arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KM-Spotify-Reference-VST3-Bundle
+          path: KM-Spotify-Reference-VST3-Bundle.zip
           if-no-files-found: error
