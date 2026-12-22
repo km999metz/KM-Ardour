@@ -32,16 +32,22 @@ jobs:
           ditto -x -k archive/*.zip original
           ./scan "$PWD/original/KMSpotifyReference.vst3" baseline
           bundle="KM Spotify Reference.vst3"
-          ditto original/KMSpotifyReference.vst3 "$bundle"
-          xcrun SetFile -a B "$bundle"
-          ditto -c -k --rsrc --sequesterRsrc --keepParent "$bundle" KM-Spotify-Reference-VST3-Bundle.zip
-          ditto -x -k KM-Spotify-Reference-VST3-Bundle.zip verify
+          mkdir stage
+          ditto original/KMSpotifyReference.vst3 "stage/$bundle"
+          xcrun SetFile -a B "stage/$bundle"
+          xcrun GetFileInfo -a "stage/$bundle"
+          ./scan "$PWD/stage/$bundle" diagnostic
+          hdiutil create -quiet -fs HFS+ -srcfolder stage -volname "KM Spotify Reference" -format UDZO KM-Spotify-Reference-VST3.dmg
+          hdiutil verify KM-Spotify-Reference-VST3.dmg
+          hdiutil attach -readonly -nobrowse -mountpoint "$PWD/verify" KM-Spotify-Reference-VST3.dmg
           xcrun GetFileInfo -a "verify/$bundle"
           ./scan "$PWD/verify/$bundle"
           codesign --verify --strict --deep "verify/$bundle"
           lipo "verify/$bundle/Contents/MacOS/KMSpotifyReference" -verify_arch arm64
+          shasum -a 256 KM-Spotify-Reference-VST3.dmg
+          hdiutil detach "$PWD/verify"
       - uses: actions/upload-artifact@v4
         with:
           name: KM-Spotify-Reference-VST3-Bundle
-          path: KM-Spotify-Reference-VST3-Bundle.zip
+          path: KM-Spotify-Reference-VST3.dmg
           if-no-files-found: error
