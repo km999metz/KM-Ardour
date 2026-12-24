@@ -13,10 +13,43 @@ import math
 from pathlib import Path
 import re
 import struct
+import unicodedata
 import xml.etree.ElementTree as ET
 
 SUPERCLOCK = 282240000
 FORMAT_VERSION = "7003"
+
+
+def route_names(routes, master_id):
+    """Assign one port-safe name per route ID before making any connections."""
+    def label(route):
+        value = unicodedata.normalize("NFC", route.get("name") or "")
+        value = re.sub(r'[/\\:\x00-\x1f\x7f]', "_", value).strip(" .")
+        # Leave room for the engine prefix, audio port suffix and a disambiguator.
+        return value.encode("utf-8")[:64].decode("utf-8", "ignore").rstrip(" .") or "Audio"
+
+    bases = {r["id"]: label(r) for r in routes}
+    if len(bases) != len(routes):
+        raise ValueError("Duplicate track or bus ID in Cakewalk project")
+    reserved = {base.casefold() for base in bases.values()}
+    used = {"click", "auditioner", "monitor"}
+    result, counters = {}, {}
+    # Keep the master name if a track is also called Master. Never take an
+    # existing numbered name from a different track when adding a suffix.
+    for r in sorted(routes, key=lambda x: x["id"] != master_id):
+        base = candidate = bases[r["id"]]
+        key = base.casefold()
+        if key in used:
+            n = counters.get(key, 1)
+            while True:
+                n += 1
+                candidate = f"{base} ({n})"
+                if candidate.casefold() not in used and candidate.casefold() not in reserved:
+                    break
+            counters[key] = n
+        result[r["id"]] = candidate
+        used.add(candidate.casefold())
+    return result
 
 
 def number(value):
@@ -109,8 +142,8 @@ class Writer:
         }
         self.routes = sorted(document["auxChannels"] + document["tracks"],
                              key=lambda x: x["order"])
+        self.route_names = route_names(self.routes, document["mainBusId"])
         self.route_ids = {r["id"]: self.next_id() for r in self.routes}
-        self.route_by_id = {r["id"]: r for r in self.routes}
         self.track_ids = {r["id"] for r in document["tracks"]}
         self.playlist_ids = {r["id"]: self.next_id() for r in document["tracks"]}
         self.empty_instrument_ids = set()
@@ -138,10 +171,14 @@ class Writer:
                            tracks=[], buses=[], sources=[], clips=[], sends=[],
                            automation=[], warnings=[], effects=[],
                            empty_instrument_placeholders=[])
+        self.report["renamed_routes"] = [
+            dict(next_id=r["id"], original=r["name"], name=self.route_names[r["id"]])
+            for r in self.routes if r["name"] != self.route_names[r["id"]]
+        ]
         for track in document["tracks"]:
             if track["id"] in self.empty_instrument_ids:
                 self.report["empty_instrument_placeholders"].append({
-                    "track": track["name"], "next_id": track["id"],
+                    "track": self.route_names[track["id"]], "next_id": track["id"],
                     "soundbank": track.get("soundbank"),
                     "represented_as": "empty_audio_track", "instrument_restored": False,
                 })
@@ -267,13 +304,7 @@ class Writer:
         return n
 
     def plugin_node(self, spec, effect):
-        """Create a plugin state or a reversible missing-plugin placeholder.
-
-        A parent importer may supply a complete processor_xml string, or fields
-        type, unique_id, active, plugin_state_xml / vst3_chunk_base64. Unknown
-        Next internal plugins use an explicitly artificial LV2 URI so Ardour's
-        native UnknownProcessor retains the original slot and metadata.
-        """
+        """Create a mapped plug-in, leaving unknown slots in the recovery files only."""
         if isinstance(spec, str):
             node = ET.fromstring(spec)
             if node.tag != "Processor":
@@ -284,14 +315,10 @@ class Writer:
             return self.plugin_node(spec["processor_xml"], effect)
         ptype = spec.get("type", "lv2")
         uid = spec.get("unique_id")
-        placeholder = uid is None
-        if placeholder:
-            ptype = "lv2"
-            uid = "urn:next-import:unrestored:" + re.sub(r"[^a-zA-Z0-9._-]", "_", effect.get("name", "effect"))
-        active = spec.get("active", not effect.get("bypass", False)) if not placeholder else False
+        if not uid or str(uid).startswith("urn:next-import:unrestored:"):
+            return None
+        active = spec.get("active", not effect.get("bypass", False))
         name = spec.get("name", effect.get("name", "Imported effect"))
-        if placeholder:
-            name = "[Unrestored Next effect] " + name
         node = ET.Element("Processor", {
             "id": self.next_id(), "name": name, "active": flag(active), "user-latency": "0",
             "use-user-latency": "0", "type": ptype, "unique-id": str(uid), "count": "1", "custom": "0",
@@ -309,7 +336,7 @@ class Writer:
         else:
             child(node, ptype)
         extra = child(node, "Extra")
-        original = child(extra, "NextImport", placeholder=flag(placeholder))
+        original = child(extra, "NextImport", placeholder="0")
         child(original, "OriginalEffectJSON").text = json.dumps(effect, separators=(",", ":"))
         return node
 
@@ -319,7 +346,7 @@ class Writer:
         route = self.clone(self.templates["master" if is_master else "track" if is_track else "bus"])
         route.set("id", self.route_ids[r["id"]])
         old_name = route.get("name")
-        name = r["name"]
+        name = self.route_names[r["id"]]
         route.set("name", name)
         route.set("version", FORMAT_VERSION)
         if is_track:
@@ -343,9 +370,9 @@ class Writer:
                 for conn in list(port):
                     port.remove(conn)
                 if direction == "Output":
-                    target = self.route_by_id.get(r.get("idOutput"))
+                    target = self.route_names.get(r.get("idOutput"))
                     if target:
-                        child(port, "Connection", other=f"{target['name']}/audio_in {i}")
+                        child(port, "Connection", other=f"{target}/audio_in {i}")
                     elif is_master:
                         # A generic legacy physical port name is mapped by the active backend.
                         child(port, "Connection", other=f"system:playback_{i}")
@@ -354,7 +381,7 @@ class Writer:
                 else:
                     for upstream in self.routes:
                         if upstream.get("idOutput") == r["id"]:
-                            child(port, "Connection", other=f"{upstream['name']}/audio_out {i}")
+                            child(port, "Connection", other=f"{self.route_names[upstream['id']]}/audio_out {i}")
         for proc in route.findall("Processor"):
             for attr in ("name", "output", "input"):
                 if attr in proc.attrib:
@@ -366,9 +393,21 @@ class Writer:
         specs = self.plugin_processors.get(r["id"], [])
         if len(specs) > len(r.get("effects", [])):
             raise ValueError(f"Too many plugin states for {name}")
+        omitted = []
         for i, effect in enumerate(r.get("effects", [])):
             spec = specs[i] if i < len(specs) else None
             node = self.plugin_node(spec, effect)
+            if node is None:
+                title = effect.get("name", "Unknown effect")
+                omitted.append(f"{i+1}. {title}")
+                self.report["effects"].append(dict(route=name, slot=i, effect=effect,
+                    ardour_type=None, ardour_unique_id=None, state_supplied=False,
+                    active=False, processing_verified=False, status="archived_only"))
+                self.report["warnings"].append(
+                    f"{name}, slot {i+1}: {title} could not be restored. "
+                    "The original slot and available data are listed in Recovered_Plugins."
+                )
+                continue
             route.insert(list(route).index(amp), node)
             self.report["effects"].append(dict(route=name, slot=i, effect=effect,
                                                 ardour_type=node.get("type"),
@@ -376,15 +415,10 @@ class Writer:
                                                 state_supplied=bool(spec),
                                                 active=node.get("active") == "1",
                                                 processing_verified=bool(isinstance(spec, dict) and spec.get("processing_verified"))))
-            if node.get("unique-id", "").startswith("urn:next-import:unrestored:"):
-                self.report["warnings"].append(
-                    f"Effect '{effect.get('name', 'Unknown effect')}' on '{name}' is not "
-                    "restored. Its original settings are retained in an inactive placeholder."
-                )
         for i, send in enumerate(r.get("auxSends", [])):
-            target = self.route_by_id[send["id"]]
+            target_name = self.route_names[send["id"]]
             node = self.clone(self.templates["send"])
-            node.set("name", target["name"])
+            node.set("name", target_name)
             node.set("target", self.route_ids[send["id"]])
             node.set("active", flag(not send.get("bypass", False)))
             node.set("bitslot", str(len(self.report["sends"])+1))
@@ -392,10 +426,10 @@ class Writer:
             node.find("Pannable/Controllable[@name='pan-azimuth']").set("value", number((send.get("sendPan", 0)+1)/2))
             node.find("PannerShell").set("linked-to-route", "0")
             self.automation(node, "send", send.get("automation", {}).get("sendLevel", []),
-                            f"{name} → {target['name']}: send level")
+                            f"{name} → {target_name}: send level")
             meter = route.find("Processor[@type='meter']")
             route.insert(list(route).index(meter), node)
-            self.report["sends"].append(dict(source=name, target=target["name"],
+            self.report["sends"].append(dict(source=name, target=target_name,
                                              active=not send.get("bypass", False),
                                              level=send["sendLevel"], position="post-fader"))
         note = child(route, "Comment")
@@ -407,16 +441,18 @@ class Writer:
                           "The original soundbank metadata is retained, but the instrument "
                           "is not restored or playable.")
         if r.get("parentId"):
-            note.text += " Next parent: " + self.route_by_id[r["parentId"]]["name"] + "."
+            note.text += " Next parent: " + self.route_names[r["parentId"]] + "."
+        if omitted:
+            note.text += " Effects omitted from the mixer (original slots): " + ", ".join(omitted) + ". See Recovered_Plugins."
         if r.get("effects"):
-            note.text += " Plugin slots and available state are included; check the import report for processing verification."
+            note.text += " Check the import report for plug-in details."
         extra = child(route, "Extra")
         ni = child(extra, "NextImport", source_route_id=r["id"], source_type=r["type"])
         child(ni, "OriginalJSON").text = json.dumps(r, separators=(",", ":"), ensure_ascii=False)
         record = dict(name=name, id=self.route_ids[r["id"]], next_id=r["id"],
                       source_type=r["type"],
                       gain=r.get("volume", 1), pan=r.get("pan", 0), muted=r.get("isMuted", False),
-                      output=self.route_by_id.get(r.get("idOutput"), {}).get("name", "hardware"))
+                      output=self.route_names.get(r.get("idOutput"), "hardware"))
         if r["id"] in self.empty_instrument_ids:
             record.update(placeholder="empty_instrument", instrument_restored=False)
         self.report["tracks" if is_track else "buses"].append(record)
@@ -461,10 +497,20 @@ class Writer:
                                                sha256=sha256(destination), **info))
         for route in self.routes:
             self.write_route(route)
+        ports = self.root.findall("./Routes/Route/IO/Port") + self.root.findall("./Click/IO/Port")
+        port_names = {port.get("name") for port in ports}
+        if len(port_names) != len(ports):
+            raise ValueError("Generated duplicate audio port in Ardour session")
+        for port in ports:
+            for connection in port.findall("Connection"):
+                target = connection.get("other", "")
+                if not target.startswith("system:") and target not in port_names:
+                    raise ValueError(f"Unknown destination audio port: {target}")
         end = 0
         for track in self.doc["tracks"]:
+            name = self.route_names[track["id"]]
             p = child(self.root.find("Playlists"), "Playlist", id=self.playlist_ids[track["id"]],
-                      name=track["name"]+".1", type="audio", orig_track_id=self.route_ids[track["id"]],
+                      name=name+".1", type="audio", orig_track_id=self.route_ids[track["id"]],
                       pgroup_id="", shared_with_ids="", frozen="0", combine_ops="0")
             for i, reg in enumerate(track.get("regions", [])):
                 if reg.get("playbackRate", 1) != 1 or reg.get("loopLength", 0) != 0:
@@ -481,7 +527,7 @@ class Writer:
                 region = self.write_region(p, reg["sampleId"], reg["name"], offset, duration,
                                            position, layer=i, clip_key=key)
                 end = max(end, stop)
-                self.report["clips"].append(dict(track=track["name"], index=i, key=key,
+                self.report["clips"].append(dict(track=name, index=i, key=key,
                                                  region_id=region.get("id"), source=reg["file"],
                                                  position=position, offset=offset, length=duration,
                                                  fades=self.fade_overrides.get(key, {})))

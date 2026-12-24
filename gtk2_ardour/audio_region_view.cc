@@ -451,9 +451,9 @@ AudioRegionView::position_clip_plug ()
 	double label_x = NAME_X_OFFSET;
 	if (_clip_plug) {
 		_clip_fx_border->set (ArdourCanvas::Rect (0., 0., _width, _height));
-		// Keep the plug inside the dots, up to its full 52 x 64 size.
+		// Restore the original 13 x 16 plug, keeping it inside the dotted border.
 		double const pad = std::min (9., std::min (_width, _height) * .34);
-		double const scale = std::min ({4., (_width - 2. * pad) / 13., (_height - 2. * pad) / 16.});
+		double const scale = std::min ({1., (_width - 2. * pad) / 13., (_height - 2. * pad) / 16.});
 		if (scale < .625) {
 			_clip_plug->hide ();
 		} else {

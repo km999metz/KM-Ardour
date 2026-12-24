@@ -20,6 +20,35 @@ with a confirmation dialog, with nested preferences dialogs, and with a
 plug-in editor. Verify the result file and that explicit Cancel/Stop Export
 still works. This requires native interactive testing.
 
+## Delete actions and clip FX indicators
+
+Explicit Delete commands are red, uppercase and first in GTK popup menus.
+The processor menu starts with DELETE, New Plugin, New Insert and New
+External Send. The New Plugin submenu no longer offers Favorites; the
+mixer's separate favorites browser and plugin preferences remain available.
+Single-choice track/bus/VCA, snapshot, last-capture and scratch-session
+deletion confirmations use just "Are you sure?", No and Delete. Existing
+multi-option cleanup and source-management dialogs retain their choices.
+Delete, Undo, modifier keys, disabled actions and accelerator bindings retain
+their existing behavior. The original small 13 × 16 clip FX plug is restored
+inside the dotted border.
+
+Manually check track, mixer, processor, clip and marker popup menus, including
+disabled Delete actions and nested submenus. Check No, Escape and Delete on
+track confirmation, then Undo a normal track/plugin deletion. Check clip FX
+icons at several zoom levels. The native macOS menu bar is OS-rendered.
+
+## VST3 latency-change restart
+
+The host skips redundant restarts on notifications during plug-in activation
+or state loading and coalesces pending latency-change callbacks. A deferred
+restart waits for the plug-in's audio processing lock and is invalidated
+before destruction. This addresses a host-side race consistent with the
+LANDR Mastering Pro VST3 crash in prepareToPlay during a Butler restart. It
+does not establish that the third-party plug-in itself is fault-free.
+Test insertion, removal, project reload, and processing with LANDR 1.1.54
+and other latency-changing VST3 plug-ins on a Mac before declaring it fixed.
+
 ## Import a Cakewalk Next session
 
 Save the project in Cakewalk Next and export a CXF. Choose **Import Cakewalk
@@ -31,13 +60,14 @@ Regular session switching still prompts for unsaved edits.
 The importer includes the conversion engine in the signed application and
 runs it locally using Python 3.9 or newer with only the standard library.
 On Mac it looks for the python.org, Homebrew and system installations.
-The separate converter application is unnecessary.
+The separate converter application is unnecessary. The bundled engine incorporates the standalone converter 1.2 fixes.
 
 - An adjacent, matching .cnp supplies clip fade lengths. If missing or
   mismatched, choose **Locate CNP…** or explicitly import without clip
   fades. Unsupported native fade shapes require the latter choice.
 - The session includes its own audio. Missing WAVs trigger a folder chooser.
   Existing projects stay intact. A repeat import creates a numbered folder.
+- Duplicate route names get unique port-safe names. Valid clip fades survive mixer-only differences between the CNP and CXF; mismatching audio identity or timing is still rejected. The CXF determines mixer routing and settings. Unmapped effects are archived without inserting artificial processors.
 - Check the completion message and import_report.json before mixing.
   Original effects settings can be recovered for supported plug-ins, but
   playback requires compatible installed versions. Inactive return effects

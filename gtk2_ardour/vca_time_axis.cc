@@ -463,7 +463,7 @@ VCATimeAxisView::build_display_menu ()
 	items.push_back (SeparatorElem());
 	items.push_back (MenuElem (_("Drop All Assigned Channels"), sigc::mem_fun (*this, &VCATimeAxisView::drop_all_slaves)));
 	items.push_back (SeparatorElem());
-	items.push_back (MenuElem (_("Remove"), sigc::mem_fun(_editor, &PublicEditor::remove_tracks)));
+	items.push_back (MenuElem (_("DELETE"), sigc::mem_fun(_editor, &PublicEditor::remove_tracks)));
 }
 
 

@@ -448,6 +448,9 @@ def compare_cxf(parsed, cxf):
             elif duration_sample_delta != 0:
                 notes.append(f"Native source duration differs by {duration_sample_delta} sample from CXF timeline length for {clip['id']}; original native value retained")
             checked.append(row)
+    # Only matching clips and media from the same sample clock are eligible for fades.
+    # A mixer edit cannot change this mapping. Keep all mixer differences in the report.
+    fade_errors = errors.copy()
     mixer_checked = []
     plugin_bypass_checked = 0
     automation_points_checked = 0
@@ -496,7 +499,8 @@ def compare_cxf(parsed, cxf):
                 else:
                     plugin_bypass_checked += 1
         mixer_checked.append(mixer_row)
-    return {"passed": not errors, "errors": errors, "notes": notes, "clips_checked": len(checked),
+    return {"passed": not errors, "errors": errors, "notes": notes,
+            "fade_errors": fade_errors, "mixer_differences": errors[len(fade_errors):], "clips_checked": len(checked),
             "mixer_tracks_checked": len(mixer_checked), "plugin_descriptors_bypass_checked": plugin_bypass_checked,
             "automation_points_with_exact_native_tick_match": automation_points_checked,
             "mixer_checks": mixer_checked,

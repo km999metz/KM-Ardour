@@ -5593,23 +5593,18 @@ Editor::nudge_track (bool use_edit, bool forwards)
 void
 Editor::remove_last_capture ()
 {
-	vector<string> choices;
-	string prompt;
-
 	if (!_session) {
 		return;
 	}
 
 	if (Config->get_verify_remove_last_capture()) {
-		prompt  = _("Do you really want to remove the last capture?"
-		            "\n(This is destructive, deletes recorded files,\nand cannot be undone)");
+		ArdourMessageDialog prompter (_("Are you sure?"), false, Gtk::MESSAGE_QUESTION, Gtk::BUTTONS_NONE, true);
+		prompter.set_title ("");
+		prompter.add_button (_("No"), Gtk::RESPONSE_CANCEL);
+		prompter.add_button (_("Delete"), Gtk::RESPONSE_ACCEPT);
+		prompter.set_default_response (Gtk::RESPONSE_CANCEL);
 
-		choices.push_back (_("No, do nothing."));
-		choices.push_back (_("Yes, destroy it."));
-
-		Choice prompter (_("Destroy last capture"), prompt, choices);
-
-		if (prompter.run () == 1) {
+		if (prompter.run () == Gtk::RESPONSE_ACCEPT) {
 			_session->remove_last_capture ();
 			_regions->redisplay ();
 		}
@@ -8133,14 +8128,9 @@ Editor::_remove_tracks ()
 		return;
 	}
 
-	vector<string> choices;
-	string prompt;
 	int ntracks = 0;
 	int nbusses = 0;
 	int nvcas = 0;
-	const char* trackstr;
-	const char* busstr;
-	const char* vcastr;
 	vector<std::shared_ptr<Route> > routes;
 	vector<std::shared_ptr<VCA> > vcas;
 	bool special_bus = false;
@@ -8188,71 +8178,12 @@ edit your ardour.rc file to set the\n\
 		return;
 	}
 
-	string title;
-
-	trackstr = P_("track", "tracks", ntracks);
-	busstr = P_("bus", "busses", nbusses);
-	vcastr = P_("VCA", "VCAs", nvcas);
-
-	if (ntracks > 0 && nbusses > 0 && nvcas > 0) {
-		title = _("Remove various strips");
-		prompt = string_compose (_("Do you really want to remove %1 %2, %3 %4 and %5 %6?"),
-						  ntracks, trackstr, nbusses, busstr, nvcas, vcastr);
-	}
-	else if (ntracks > 0 && nbusses > 0) {
-		title = string_compose (_("Remove %1 and %2"), trackstr, busstr);
-		prompt = string_compose (_("Do you really want to remove %1 %2 and %3 %4?"),
-				ntracks, trackstr, nbusses, busstr);
-	}
-	else if (ntracks > 0 && nvcas > 0) {
-		title = string_compose (_("Remove %1 and %2"), trackstr, vcastr);
-		prompt = string_compose (_("Do you really want to remove %1 %2 and %3 %4?"),
-				ntracks, trackstr, nvcas, vcastr);
-	}
-	else if (nbusses > 0 && nvcas > 0) {
-		title = string_compose (_("Remove %1 and %2"), busstr, vcastr);
-		prompt = string_compose (_("Do you really want to remove %1 %2 and %3 %4?"),
-				nbusses, busstr, nvcas, vcastr);
-	}
-	else if (ntracks > 0) {
-		title = string_compose (_("Remove %1"), trackstr);
-		prompt  = string_compose (_("Do you really want to remove %1 %2?"),
-				ntracks, trackstr);
-	}
-	else if (nbusses > 0) {
-		title = string_compose (_("Remove %1"), busstr);
-		prompt  = string_compose (_("Do you really want to remove %1 %2?"),
-				nbusses, busstr);
-	}
-	else if (nvcas > 0) {
-		title = string_compose (_("Remove %1"), vcastr);
-		prompt  = string_compose (_("Do you really want to remove %1 %2?"),
-				nvcas, vcastr);
-	}
-	else {
-		assert (0);
-	}
-
-	if (!routes.empty () && !special_bus) {
-		prompt += "\n\n" + string (_("Deleted tracks and buses can be restored with Edit > Undo while this session is open."));
-	}
-	if (nvcas > 0) {
-		prompt += "\n\n" + string (_("Deleting a VCA cannot be undone."));
-	}
-	if (special_bus) {
-		prompt += "\n\n" + string (_("Deleting a special session bus cannot be undone."));
-	}
-
-	choices.push_back (_("No, do nothing."));
-	if (ntracks + nbusses + nvcas > 1) {
-		choices.push_back (_("Yes, remove them."));
-	} else {
-		choices.push_back (_("Yes, remove it."));
-	}
-
-	Choice prompter (title, prompt, choices);
-
-	if (prompter.run () != 1) {
+	ArdourMessageDialog prompter (_("Are you sure?"), false, Gtk::MESSAGE_QUESTION, Gtk::BUTTONS_NONE, true);
+	prompter.set_title ("");
+	prompter.add_button (_("No"), Gtk::RESPONSE_CANCEL);
+	prompter.add_button (_("Delete"), Gtk::RESPONSE_ACCEPT);
+	prompter.set_default_response (Gtk::RESPONSE_CANCEL);
+	if (prompter.run () != Gtk::RESPONSE_ACCEPT) {
 		return;
 	}
 

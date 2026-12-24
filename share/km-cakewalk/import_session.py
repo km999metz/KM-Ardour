@@ -138,8 +138,10 @@ def load_fades(cnp, document, rate):
             raise ValueError("This CNP exceeds the 512 MiB import limit.")
         native = Reader(cnp).parse()
         checked = compare_cxf(native, document)
-        if not checked["passed"]:
-            raise ValueError("The project and export differ. " + " ".join(checked["errors"][:2]))
+        if native["metadata"]["sample_rate"] != rate:
+            raise ValueError("The project and exported audio sample rates differ.")
+        if checked["fade_errors"]:
+            raise ValueError("The project and export differ. " + " ".join(checked["fade_errors"][:2]))
         native["cxf_validation"] = checked
         return native, native_fades(document, native, rate)
     except (ValueError, IndexError, KeyError, TypeError, OverflowError, StopIteration, OSError) as err:
@@ -179,6 +181,13 @@ def convert(args):
             plugins.rename(session / "Recovered_Plugins")
             if native:
                 dump(session / "native_project.json", native)
+                differences = native["cxf_validation"]["mixer_differences"]
+                if differences:
+                    report["mixer_differences"] = differences
+                    report["warnings"].append(
+                        "Clip positions and media matched. Mixer or plug-in settings differ. "
+                        "The exported CXF controls the mix. Only fade lengths come from the CNP."
+                    )
             report["input_files"] = {"cxf": source.name, "cnp": cnp.name if cnp else None}
             report["plugin_states"] = effects
             report["native_fade_lengths_used"] = native is not None
@@ -205,11 +214,15 @@ def summarize(report):
              f'    Buses: {len(report["buses"])}',
              "CNP fade lengths applied with linear curves." if report["native_fade_lengths_used"]
              else "Imported without clip fades."]
+    if report.get("renamed_routes"):
+        lines.append(f'Unique port names assigned to {len(report["renamed_routes"])} tracks or buses.')
+    if report.get("mixer_differences"):
+        lines.append("Mixer settings differ. Used the CXF mix and CNP fade lengths.")
     if wrapped:
         lines.append(f"Embedded plug-in states: {len(wrapped)}. Check installed plug-ins and playback.")
     if inactive:
         names = ", ".join(dict.fromkeys(str(e["name"]) for e in inactive))
-        lines.append(f"Inactive effects: {len(inactive)} ({names[:160]}). Check return buses before playback.")
+        lines.append(f"Effects left out of the mixer: {len(inactive)} ({names[:160]}). Check return buses before playback.")
     if empty:
         lines.append(f"Empty instrument tracks retained without instruments: {empty}.")
     lines.append("See import_report.json in the new session folder for details.")

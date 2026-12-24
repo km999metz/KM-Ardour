@@ -1183,6 +1183,7 @@ VST3PI::VST3PI (std::shared_ptr<ARDOUR::VST3PluginModule> m, std::string unique_
 	, _component (0)
 	, _controller (0)
 	, _view (0)
+	, _latency_restart (std::make_shared<LatencyRestart> (this))
 	, _is_loading_state (false)
 	, _is_processing (false)
 	, _block_size (0)
@@ -1451,6 +1452,11 @@ VST3PI::VST3PI (std::shared_ptr<ARDOUR::VST3PluginModule> m, std::string unique_
 
 VST3PI::~VST3PI ()
 {
+	/* Invalidate the queued callback before terminating the plug-in. */
+	{
+		std::lock_guard<std::mutex> lock (_latency_restart->mutex);
+		_latency_restart->plugin = nullptr;
+	}
 	terminate ();
 }
 
@@ -1679,8 +1685,28 @@ VST3PI::restartComponent (int32 flags)
 		 * and restart the EditController.
 		 */
 		Stripable* s = dynamic_cast<Stripable*> (_owner);
-		if (s) {
-			s->session ().butler ()->delegate ([this]() { deactivate(); activate (); } );
+		/* During state loading or activation the latency is queried by
+		 * activate() itself. A nested restart at that point can call into
+		 * the plug-in's prepareToPlay again while it is still preparing.
+		 */
+		if (s && _is_processing && !_is_loading_state &&
+		    !_latency_restart->pending.exchange (true)) {
+			auto restart = _latency_restart;
+			s->session ().butler ()->delegate ([restart]() {
+				std::lock_guard<std::mutex> lifetime (restart->mutex);
+				VST3PI* plugin = restart->plugin;
+				if (plugin) {
+					/* The audio callback uses this lock with TryLock. */
+					PBD::Mutex::Lock process (plugin->_process_lock);
+					if (plugin->_is_processing && !plugin->_is_loading_state) {
+						PBD::Unwinder<bool> synced (plugin->_restart_component_is_synced, true);
+						if (plugin->deactivate ()) {
+							plugin->activate ();
+						}
+					}
+				}
+				restart->pending.store (false);
+			});
 		}
 	}
 	if (flags & Vst::kIoTitlesChanged) {

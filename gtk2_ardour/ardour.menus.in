@@ -851,6 +851,14 @@
   </popup>
 
   <popup name='ProcessorMenu' accelerators='true'>
+    <menuitem action='delete'/>
+    <menuitem action='newplugin'/>
+    <menuitem action='newinsert'/>
+    <menuitem action='newsend'/>
+    <menuitem action='newaux'/>
+    <menuitem action='newlisten'/>
+    <menuitem action='removelisten'/>
+    <separator/>
     <menuitem action='presets'/>
     <menuitem action='edit'/>
     <menuitem action='edit-generic'/>
@@ -860,13 +868,6 @@
     <menuitem action='manage-pins'/>
     <separator/>
     <menuitem action='send_options'/>
-    <separator/>
-    <menuitem action='newplugin'/>
-    <menuitem action='newinsert'/>
-    <menuitem action='newsend'/>
-    <menuitem action='newaux'/>
-    <menuitem action='newlisten'/>
-    <menuitem action='removelisten'/>
     <separator/>
     <menuitem action='clear'/>
     <menuitem action='clear_pre'/>
@@ -893,8 +894,6 @@
     </menu>
 #endif
     <menuitem action='custom-volume-pos'/>
-    <separator/>
-    <menuitem action='delete'/>
   </popup>
 
   <popup name='ShuttleUnitPopup' accelerators='true'>

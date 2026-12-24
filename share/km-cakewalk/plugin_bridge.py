@@ -8,6 +8,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import sys
 from pathlib import Path
 import re
 import struct
@@ -21,6 +22,11 @@ import xml.etree.ElementTree as ET
 # to the matching product code/name, and checked against the same Next hash.
 KNOWN_CLASSES = {
     "TDR Nova": "56535454643561746472206E6F766100",
+    # These VST2-wrapper class IDs match the component four-character codes
+    # and JUCE identity hashes independently recovered from Passing Through.
+    "IVGI2": "56535449564732697667693200000000",
+    "TAL Reverb 4 Plugin": "5653547265563474616C207265766572",
+    "Waves Tune Mono": "565354544E474D77617665732074756E",
     "Wider": "56535450765772776964657200000000",
     "kHs Delay": "5D9100D0008A45C000C52E1200BB99BF",
     "kHs Compressor": "34ABB87000624821003D227500C57453",
@@ -88,12 +94,58 @@ def read_vstpreset(data: bytes) -> tuple[str, dict[bytes, bytes]]:
     return class_id, chunks
 
 
+def discover_installed_classes(home: Path | None = None):
+    """Read local VST3 class metadata; never launch or load plug-in binaries."""
+    if home is None and sys.platform != "darwin":
+        return {}
+    home = Path(home or Path.home())
+    candidates = {}
+    def add(name, cid):
+        if not isinstance(name, str) or not isinstance(cid, str) or not re.fullmatch(r"[0-9a-fA-F]{32}", cid):
+            return
+        candidates.setdefault((name.strip().casefold(), juce_class_hash(cid)), set()).add(cid.upper())
+    cache = home / "Library/Caches"
+    for root in (cache, home / "Library/Preferences"):
+        # Include the standard and custom Ardour caches. The cache format is
+        # VST3Cache(module, bundle) containing VST3Info(name, uid) children.
+        for directory in root.glob("*[Aa]rdour*"):
+            for sub in ("vst-arm64", "vst"):
+                for path in (directory / sub).glob("*.v3i"):
+                    try:
+                        if path.stat().st_size > 8*1024*1024:
+                            continue
+                        data = ET.parse(path).getroot()
+                        if data.tag != "VST3Cache" or not Path(data.attrib["module"]).is_file():
+                            continue
+                        for info in data.findall("VST3Info"):
+                            add(info.get("name"), info.get("uid"))
+                    except (OSError, ValueError, KeyError, ET.ParseError):
+                        continue
+    for root in (home / "Library/Audio/Plug-Ins/VST3", Path("/Library/Audio/Plug-Ins/VST3")):
+        for f in root.rglob("moduleinfo.json"):
+            try:
+                if not f.is_file() or f.stat().st_size > 8*1024*1024:
+                    continue
+                # Only read actual VST3 bundles.
+                if not any(p.suffix.lower() == ".vst3" for p in f.parents):
+                    continue
+                data = json.loads(f.read_text(encoding="utf-8-sig"))
+                for row in data.get("Classes", []):
+                    if row.get("Category") == "Audio Module Class":
+                        add(row.get("Name"), row.get("CID"))
+            except (OSError, ValueError, TypeError, AttributeError):
+                continue
+    # If two different classes have the same name AND hash, don't guess.
+    return {key: next(iter(ids)) for key, ids in candidates.items() if len(ids) == 1}
+
+
 def build_processors(recovery_dir: Path, registry: dict | None = None) -> tuple[dict, list]:
     """Read plugin_state.py's recovery output; export presets and writer specs."""
     recovery_dir = Path(recovery_dir)
     manifest = json.loads((recovery_dir / "manifest.json").read_text())
     classes = dict(KNOWN_CLASSES)
     classes.update(registry or {})
+    installed = discover_installed_classes()
     processors = {}
     report = []
     for record in manifest["plugins"]:
@@ -108,15 +160,18 @@ def build_processors(recovery_dir: Path, registry: dict | None = None) -> tuple[
         if not folder.resolve().is_relative_to(recovery_dir.resolve()):
             raise ValueError("Recovery folder is outside the requested root")
         spec = {"name": name, "active": not metadata.get("bypass", False)}
-        result = {"track": metadata.get("track_name"), "slot": slot + 1,
+        result = {"track": metadata.get("track_name"), "track_id": route, "slot": slot + 1,
                   "name": name, "format": fmt,
                   "bypassed": metadata.get("bypass", False),
                   "processing_verified": False,
                   "recovered_state_sha256": record.get("original_sha256")}
-        if (fmt == "VST3" and name in classes and
+        source_hash = metadata.get("uniqueId", metadata.get("unique_id_32"))
+        local_class = installed.get((name.strip().casefold(), source_hash))
+        class_id = local_class or classes.get(name)
+        if (fmt == "VST3" and class_id and
                 (folder / "IComponent.bin").is_file() and
-                juce_class_hash(classes[name]) == metadata.get("uniqueId", metadata.get("unique_id_32"))):
-            class_id = classes[name].upper()
+                juce_class_hash(class_id) == source_hash):
+            class_id = class_id.upper()
             component = (folder / "IComponent.bin").read_bytes()
             controller_file = folder / "IEditController.bin"
             controller = controller_file.read_bytes() if controller_file.exists() else None
@@ -126,6 +181,7 @@ def build_processors(recovery_dir: Path, registry: dict | None = None) -> tuple[
                         vst3_chunk_base64=base64.b64encode(preset).decode("ascii"))
             result.update(status="state_wrapped_for_ardour", class_id=class_id,
                           next_identity_hash_verified=True,
+                          identity_source="installed_vst3_metadata" if local_class else "verified_class_mapping",
                           component_sha256=hashlib.sha256(component).hexdigest(),
                           preset=f"{record['directory']}/state.vstpreset")
         elif fmt == "AudioUnit" and {"type", "subtype", "manufacturer"} <= set(record.get("audio_unit_id", {})):
@@ -142,9 +198,8 @@ def build_processors(recovery_dir: Path, registry: dict | None = None) -> tuple[
             result.update(status="state_wrapped_for_ardour", audio_unit_id=unique_id,
                           preset=f"{record['directory']}/state.aupreset")
         else:
-            # Omit artificial identity. The writer keeps an explicit inactive
-            # missing-effect slot and original settings, rather than replacing DSP.
-            result.update(status="unrestored_placeholder",
+            # Keep the original state outside the mixer without declaring a fake plug-in.
+            result.update(status="archived_only",
                           reason=record.get("reason", "No verified standalone plug-in identity is available"))
         route_specs = processors.setdefault(route, [])
         while len(route_specs) <= slot:

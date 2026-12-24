@@ -156,7 +156,7 @@ def check(engine, work, fixture=False):
     recovered = run(engine, source, work, "--no-fades", "--audio", media)
     assert (recovered.parent / "interchange" / recovered.stem / "audiofiles" / AUDIO).read_bytes() == audio
 
-    # Unsupported effects remain visible without becoming active inserts.
+    # Unsupported effects remain archived without artificial processors.
     doc = document()
     doc["tracks"][0]["effects"] = [{"name": "Built-in", "format": "BandLab", "uniqueId": 9},
                                    {"name": "Missing", "format": "VST3", "uniqueId": 12}]
@@ -165,7 +165,42 @@ def check(engine, work, fixture=False):
     tree = ET.parse(result)
     assert len(tree.findall("./Sources/Source")) == 1
     placeholders = tree.findall("./Routes/Route/Processor[@type='lv2']")
-    assert len(placeholders) == 2 and all(p.get("active") == "0" for p in placeholders)
+    assert not placeholders
+    report = json.loads((result.parent / "import_report.json").read_text())
+    assert len(report["plugin_states"]) == 2
+    assert all(effect["status"] != "state_wrapped_for_ardour" for effect in report["plugin_states"])
+
+    # Duplicate track names must generate distinct port names and connect each
+    # route to the correct destination, even when the visible names coincide.
+    import copy
+    doc = document()
+    other = copy.deepcopy(doc["tracks"][0])
+    other["id"] = ID[6]
+    other["order"] = 3
+    doc["tracks"].append(other)
+    export(source, doc, audio)
+    duplicate = run(engine, source, work, "--no-fades")
+    xml = ET.parse(duplicate)
+    routes = xml.findall("./Routes/Route")
+    names = [r.get("name") for r in routes]
+    assert len(names) == len(set(names)) == 3
+    ports = [p.get("name") for p in xml.findall("./Routes/Route/IO/Port")]
+    assert len(ports) == len(set(ports))
+    report = json.loads((duplicate.parent / "import_report.json").read_text())
+    assert len(report["renamed_routes"]) == 1
+
+    # A mixer edit does not invalidate matching audio placement or CNP fades.
+    doc = document()
+    doc["tracks"][0]["isMuted"] = True
+    export(source, doc, audio)
+    moved.write_bytes(native_project())
+    edited_mix = run(engine, source, work, "--cnp", moved)
+    report = json.loads((edited_mix.parent / "import_report.json").read_text())
+    assert report["native_fade_lengths_used"] and report["mixer_differences"]
+    clip = ET.parse(edited_mix).find("./Playlists/Playlist/Region")
+    assert clip.get("fade-in-active") == clip.get("fade-out-active") == "1"
+    moved.write_bytes(native_project(.275))
+    run(engine, source, work, "--cnp", moved, status="CNP")
 
     before = set(work.iterdir())
     export(source, document(), audio, unsafe=True)

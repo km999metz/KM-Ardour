@@ -1176,7 +1176,7 @@ Editor::build_marker_menu (Location* loc)
 		items.push_back (SeparatorElem());
 	}
 
-	items.push_back (MenuElem (_("Remove"), sigc::mem_fun(*this, &Editor::marker_menu_remove)));
+	items.push_back (MenuElem (_("DELETE"), sigc::mem_fun(*this, &Editor::marker_menu_remove)));
 }
 
 void
@@ -1214,7 +1214,7 @@ Editor::build_range_marker_menu (Location* loc, bool loop_or_punch, bool session
 	}
 
 	if (!session) {
-		items.push_back (MenuElem (_("Remove Range"), sigc::mem_fun(*this, &Editor::marker_menu_remove)));
+		items.push_back (MenuElem (_("DELETE RANGE"), sigc::mem_fun(*this, &Editor::marker_menu_remove)));
 	}
 
 	if (!loop_or_punch_or_session || !session) {
@@ -1257,7 +1257,7 @@ Editor::build_tempo_marker_menu (TempoMarker* loc, bool can_remove)
 	items.push_back (SeparatorElem());
 
 	items.push_back (MenuElem (_("Edit..."), sigc::mem_fun(*this, &Editor::marker_menu_edit)));
-	items.push_back (MenuElem (_("Remove"), sigc::mem_fun(*this, &Editor::marker_menu_remove)));
+	items.push_back (MenuElem (_("DELETE"), sigc::mem_fun(*this, &Editor::marker_menu_remove)));
 	items.back().set_sensitive (can_remove);
 }
 
@@ -1273,7 +1273,7 @@ Editor::build_meter_marker_menu (MeterMarker* loc, bool can_remove)
 	meter_marker_menu->set_name ("ArdourContextMenu");
 
 	items.push_back (MenuElem (_("Edit..."), sigc::mem_fun(*this, &Editor::marker_menu_edit)));
-	items.push_back (MenuElem (_("Remove"), sigc::mem_fun(*this, &Editor::marker_menu_remove)));
+	items.push_back (MenuElem (_("DELETE"), sigc::mem_fun(*this, &Editor::marker_menu_remove)));
 
 	items.back().set_sensitive (can_remove);
 }
@@ -1290,7 +1290,7 @@ Editor::build_bbt_marker_menu (BBTMarker* loc)
 	bbt_marker_menu->set_name ("ArdourContextMenu");
 
 	items.push_back (MenuElem (_("Edit..."), sigc::mem_fun(*this, &Editor::marker_menu_edit)));
-	items.push_back (MenuElem (_("Remove"), sigc::mem_fun(*this, &Editor::marker_menu_remove)));
+	items.push_back (MenuElem (_("DELETE"), sigc::mem_fun(*this, &Editor::marker_menu_remove)));
 }
 
 void

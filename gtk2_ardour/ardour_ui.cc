@@ -1107,20 +1107,14 @@ ARDOUR_UI::ask_about_scratch_deletion ()
 	string path = _session->path();
 
 	ArdourMessageDialog msg (_main_window,
-	                         _("DANGER!"),
-	                         true,
-	                         Gtk::MESSAGE_WARNING,
+	                         _("Are you sure?"),
+	                         false,
+	                         Gtk::MESSAGE_QUESTION,
 	                         Gtk::BUTTONS_NONE, true);
 
-	msg.set_secondary_text (string_compose (_("You have not named this session yet.\n"
-	                                          "You can continue to use it as\n\n"
-	                                          "%1\n\n"
-	                                          "or it will be deleted.\n\n"
-	                                          "Deletion is permanent and irreversible."), _session->name()));
-
-	msg.set_title (_("SCRATCH SESSION - DANGER!"));
-	msg.add_button (_("Delete this session (IRREVERSIBLE!)"), RESPONSE_OK);
-	msg.add_button (_("Do not delete"), RESPONSE_CANCEL);
+	msg.set_title ("");
+	msg.add_button (_("No"), RESPONSE_CANCEL);
+	msg.add_button (_("Delete"), RESPONSE_OK);
 	msg.set_default_response (RESPONSE_CANCEL);
 	msg.set_position (UIConfiguration::instance().get_default_window_position());
 

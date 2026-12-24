@@ -1385,6 +1385,62 @@ popup_grab_on_window (GdkWindow *window,
   return FALSE;
 }
 
+/* KM: place explicit Delete commands first in each GTK popup. Change
+ * the existing label rather than replacing its action/accelerator widget.
+ * A submenu (for example a track named "Delete") is never a command. */
+static void
+km_style_delete_commands (GtkMenu *menu)
+{
+  GList *children, *link;
+  gint position = 0;
+  GdkColor red = { 0, 65535, 21000, 21000 };
+  GdkColor disabled_red = { 0, 41000, 18000, 18000 };
+
+  children = g_list_copy (GTK_MENU_SHELL (menu)->children);
+  for (link = children; link; link = link->next)
+    {
+      GtkWidget *item = GTK_WIDGET (link->data);
+      GtkWidget *label;
+      const gchar *text;
+
+      if (!GTK_IS_MENU_ITEM (item) ||
+          gtk_menu_item_get_submenu (GTK_MENU_ITEM (item)))
+        continue;
+
+      label = gtk_bin_get_child (GTK_BIN (item));
+      if (!GTK_IS_LABEL (label))
+        continue;
+
+      text = gtk_label_get_text (GTK_LABEL (label));
+      if (!text || (g_ascii_strcasecmp (text, "Delete") != 0 &&
+                    g_ascii_strncasecmp (text, "Delete ", 7) != 0))
+        continue;
+
+      if (g_ascii_strncasecmp (text, "DELETE", 6) == 0 &&
+          strncmp (text, "DELETE", 6) != 0)
+        {
+          /* Keep the qualifier and mnemonic, where the original label has one. */
+          gchar *upper = g_utf8_strup (gtk_label_get_label (GTK_LABEL (label)), -1);
+          if (gtk_label_get_use_underline (GTK_LABEL (label)))
+            gtk_label_set_text_with_mnemonic (GTK_LABEL (label), upper);
+          else
+            gtk_label_set_text (GTK_LABEL (label), upper);
+          g_free (upper);
+        }
+
+      gtk_widget_modify_fg (label, GTK_STATE_NORMAL, &red);
+      gtk_widget_modify_fg (label, GTK_STATE_PRELIGHT, &red);
+      gtk_widget_modify_fg (label, GTK_STATE_SELECTED, &red);
+      gtk_widget_modify_fg (label, GTK_STATE_ACTIVE, &red);
+      gtk_widget_modify_fg (label, GTK_STATE_INSENSITIVE, &disabled_red);
+
+      if (g_list_nth_data (GTK_MENU_SHELL (menu)->children, position) != item)
+        gtk_menu_reorder_child (menu, item, position);
+      ++position;
+    }
+  g_list_free (children);
+}
+
 /**
  * gtk_menu_popup:
  * @menu: a #GtkMenu.
@@ -1433,6 +1489,7 @@ gtk_menu_popup (GtkMenu		    *menu,
 
   g_return_if_fail (GTK_IS_MENU (menu));
 
+  km_style_delete_commands (menu);
   widget = GTK_WIDGET (menu);
   menu_shell = GTK_MENU_SHELL (menu);
   priv = gtk_menu_get_private (menu);

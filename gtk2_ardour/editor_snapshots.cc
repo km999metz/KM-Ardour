@@ -155,7 +155,7 @@ EditorSnapshots::popup_context_menu (int button, int32_t time, std::string snaps
 
 	const bool modification_allowed = (_session->snap_name() != snapshot_name && _session->name() != snapshot_name && _snapshot_model->children().size () > 1);
 
-	add_item_with_sensitivity (items, MenuElem (_("Remove"), sigc::bind (sigc::mem_fun (*this, &EditorSnapshots::remove), snapshot_name)), modification_allowed);
+	add_item_with_sensitivity (items, MenuElem (_("DELETE"), sigc::bind (sigc::mem_fun (*this, &EditorSnapshots::remove), snapshot_name)), modification_allowed);
 	add_item_with_sensitivity (items, MenuElem (_("Rename..."), sigc::bind (sigc::mem_fun (*this, &EditorSnapshots::rename), snapshot_name)), modification_allowed);
 
 	_menu.popup (button, time);
@@ -189,12 +189,10 @@ EditorSnapshots::remove (std::string name)
 {
 	vector<string> choices;
 
-	std::string prompt = string_compose (_("Do you really want to remove snapshot \"%1\" ?\n(which cannot be undone)"), name);
+	choices.push_back (_("No"));
+	choices.push_back (_("Delete"));
 
-	choices.push_back (_("No, do nothing."));
-	choices.push_back (_("Yes, remove it."));
-
-	ArdourWidgets::Choice prompter (_("Remove snapshot"), prompt, choices);
+	ArdourWidgets::Choice prompter ("", _("Are you sure?"), choices);
 
 	if (prompter.run () == 1) {
 		_session->remove_state (name);

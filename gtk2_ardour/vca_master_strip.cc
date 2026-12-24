@@ -495,7 +495,7 @@ VCAMasterStrip::build_context_menu ()
 	items.push_back (SeparatorElem());
 	items.push_back (MenuElem (_("Drop All Slaves"), sigc::mem_fun (*this, &VCAMasterStrip::drop_all_slaves)));
 	items.push_back (SeparatorElem());
-	items.push_back (MenuElem (_("Remove"), sigc::mem_fun (*this, &VCAMasterStrip::remove)));
+	items.push_back (MenuElem (_("DELETE"), sigc::mem_fun (*this, &VCAMasterStrip::remove)));
 }
 
 void
@@ -527,18 +527,13 @@ VCAMasterStrip::remove ()
 		return;
 	}
 
-	ArdourMessageDialog checker (_("Do you really want to remove this VCA?"),
-	                             true,
+	ArdourMessageDialog checker (_("Are you sure?"),
+	                             false,
 	                             Gtk::MESSAGE_QUESTION,
-	                             Gtk::BUTTONS_NONE);
-
-	string title = string_compose (_("Remove %1"), "VCA");
-	checker.set_title (title);
-
-	checker.set_secondary_text(_("This action cannot be undone."));
-
-	checker.add_button (_("No, do nothing."), RESPONSE_CANCEL);
-	checker.add_button (_("Yes, remove it."), RESPONSE_ACCEPT);
+	                             Gtk::BUTTONS_NONE, true);
+	checker.set_title ("");
+	checker.add_button (_("No"), RESPONSE_CANCEL);
+	checker.add_button (_("Delete"), RESPONSE_ACCEPT);
 	checker.set_default_response (RESPONSE_CANCEL);
 
 	checker.set_name (X_("RemoveVcaDialog"));

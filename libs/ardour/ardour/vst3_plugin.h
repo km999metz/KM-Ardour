@@ -19,6 +19,9 @@
 #ifndef _ardour_vst3_plugin_h_
 #define _ardour_vst3_plugin_h_
 
+#include <atomic>
+#include <mutex>
+#include <memory>
 #include <map>
 #include <set>
 #include <vector>
@@ -294,6 +297,15 @@ private:
 	IPtr<Vst::IAudioProcessor> _processor;
 	Vst::ProcessContext        _context;
 	PBD::Mutex                 _process_lock;
+
+	/* A deferred restart must not outlive the component or run twice. */
+	struct LatencyRestart {
+		explicit LatencyRestart (VST3PI* p) : plugin (p), pending (false) {}
+		std::mutex mutex;
+		VST3PI* plugin;
+		std::atomic<bool> pending;
+	};
+	std::shared_ptr<LatencyRestart> _latency_restart;
 
 	/* Parameters */
 	Vst3ParameterChanges _input_param_changes;

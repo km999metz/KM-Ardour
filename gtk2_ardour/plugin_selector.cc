@@ -1036,9 +1036,6 @@ PluginSelector::build_plugin_menu ()
 		items.back ().set_sensitive (false);
 	}
 
-	Gtk::Menu* favs = create_favs_menu(all_plugs);
-	items.push_back (MenuElem (_("Favorites"), *manage (favs)));
-
 	items.push_back (MenuElem (_("Plugin Selector..."), sigc::mem_fun (*this, &PluginSelector::show_manager)));
 	items.push_back (SeparatorElem ());
 
