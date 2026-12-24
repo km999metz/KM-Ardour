@@ -4,6 +4,22 @@ This is a custom build based on the upstream Ardour **9.10** tag
 (`820eaaa7f53daab5c4e48831018dc4bbd6ff625c`). It uses Ardour's normal
 session format and keeps the upstream license and credits.
 
+## Floating dialogs on macOS
+
+Dialog windows retain their existing floating level, but AppKit now hides
+them when KM Ardour becomes inactive, just as for utility windows. This
+does not send a GTK dialog response, unmap the GTK widget, or invoke its
+close/cancel handler. The job and modal state remain intact. The dialog
+returns when the application is active again.
+
+Manual macOS validation: start an export or analysis long enough to switch
+to Safari or Finder with Command-Tab. Check that the dialog does not cover
+the other app; return to KM Ardour and confirm the progress or completed
+report. Repeat while leaving KM Ardour in the background until completion,
+with a confirmation dialog, with nested preferences dialogs, and with a
+plug-in editor. Verify the result file and that explicit Cancel/Stop Export
+still works. This requires native interactive testing.
+
 ## Import a Cakewalk Next session
 
 Save the project in Cakewalk Next and export a CXF. Choose **Import Cakewalk

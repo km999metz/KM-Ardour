@@ -2300,6 +2300,11 @@ window_type_hint_to_hides_on_deactivate (GdkWindowTypeHint hint)
 {
   switch (hint)
     {
+    /* Keep floating dialogs above the application's windows only while
+     * the application is active. Let AppKit manage deactivation instead
+     * of hiding or closing the GTK dialog, which can end an active job.
+     */
+    case GDK_WINDOW_TYPE_HINT_DIALOG:
     case GDK_WINDOW_TYPE_HINT_UTILITY:
     case GDK_WINDOW_TYPE_HINT_MENU: /* Torn-off menu */
     case GDK_WINDOW_TYPE_HINT_SPLASHSCREEN:
