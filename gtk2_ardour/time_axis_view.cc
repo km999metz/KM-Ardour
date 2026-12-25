@@ -317,17 +317,12 @@ TimeAxisView::hide ()
 guint32
 TimeAxisView::show_at (int y, int& nth, VBox *parent)
 {
-	/* Keep the logical track position unchanged while the master header
-	 * lives in a separate fixed VBox. */
 	VBox* row_parent = parent;
 	int row_index = nth;
 	if (Editor* editor = dynamic_cast<Editor*> (&_editor)) {
-		if (editor->pinned_master_height () > 0) {
-			if (nth == 0 && this == editor->get_track_views ().front ()) {
-				row_parent = &editor->pinned_master_controls ();
-			} else {
-				row_index = std::max (0, nth - 1);
-			}
+		if (row_parent != &editor->pinned_master_controls ()) {
+			row_index -= editor->pinned_row_count ();
+			row_index = std::max (0, row_index);
 		}
 	}
 	if (control_parent != row_parent) {
@@ -375,6 +370,19 @@ TimeAxisView::show_at (int y, int& nth, VBox *parent)
 	_canvas_separator->show ();
 
 	return _effective_height;
+}
+
+void
+TimeAxisView::position_pinned_rows (double scroll)
+{
+	if (hidden ()) {
+		return;
+	}
+	_canvas_display->set_y_position (scroll + _y_position);
+	_canvas_display->raise_to_top ();
+	for (auto const& child : children) {
+		child->position_pinned_rows (scroll);
+	}
 }
 
 bool
@@ -873,7 +881,13 @@ TimeAxisView::build_display_menu ()
 	display_menu = new Menu;
 	display_menu->set_name ("ArdourContextMenu");
 
-	// Just let implementing classes define what goes into the manu
+	Editor* editor = dynamic_cast<Editor*> (&_editor);
+	if (editor && !get_parent ()) {
+		const bool pinned = editor->track_pin_order (this) != 0;
+		display_menu->items ().push_back (MenuElem (pinned ? _("Unpin from Top") : _("Pin to Top"),
+			[editor, this] () { editor->toggle_track_pin (this); }));
+		display_menu->items ().push_back (SeparatorElem ());
+	}
 }
 
 void

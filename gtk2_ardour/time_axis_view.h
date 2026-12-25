@@ -129,6 +129,7 @@ public:
 	uint32_t effective_height () const { return _effective_height; }
 
 	/** @return y position, or -1 if hidden */
+	void position_pinned_rows (double scroll);
 	int y_position () const { return _y_position; }
 
 	/** @return our Editor */

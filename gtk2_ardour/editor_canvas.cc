@@ -1049,7 +1049,7 @@ Editor::ensure_time_axis_view_is_visible (TimeAxisView const & track, bool at_to
 	 * trackview group.
 	 */
 
-	if (_pinned_master_height > 0 && !track_views.empty () && &track == track_views.front ()) {
+	if (_pinned_master_height > 0 && track.y_position () >= 0 && track.y_position () < _pinned_master_height) {
 		return;
 	}
 	double const current_view_min_y = vertical_adjustment.get_value () + _pinned_master_height;
@@ -1108,25 +1108,25 @@ Editor::update_pinned_master_canvas ()
 	if (!_pinned_master_backdrop || !_pinned_master_separator) {
 		return;
 	}
-	if (_pinned_master_height <= 0 || track_views.empty () || track_views.front ()->hidden ()) {
+	if (_pinned_master_height <= 0 || track_views.empty ()) {
 		_pinned_master_backdrop->hide ();
 		_pinned_master_separator->hide ();
 		return;
 	}
-	RouteTimeAxisView* master = dynamic_cast<RouteTimeAxisView*> (track_views.front ());
-	if (!master || !master->is_master ()) {
-		_pinned_master_backdrop->hide ();
-		_pinned_master_separator->hide ();
-		return;
-	}
-
 	const double top = vertical_adjustment.get_value ();
 	const double bottom = top + _pinned_master_height;
 	_pinned_master_backdrop->set (ArdourCanvas::Rect (0, top, ArdourCanvas::COORD_MAX, bottom));
 	_pinned_master_backdrop->raise_to_top ();
 	_pinned_master_backdrop->show ();
-	master->canvas_display ()->set_y_position (top);
-	master->canvas_display ()->raise_to_top ();
+	for (auto* tv : track_views) {
+		if (tv->hidden ()) {
+			continue;
+		}
+		if (tv->y_position () >= _pinned_master_height) {
+			break;
+		}
+		tv->position_pinned_rows (top);
+	}
 	_pinned_master_separator->set (ArdourCanvas::Duple (0, bottom - 0.5), ArdourCanvas::Duple (ArdourCanvas::COORD_MAX, bottom - 0.5));
 	_pinned_master_separator->raise_to_top ();
 	_pinned_master_separator->show ();

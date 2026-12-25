@@ -1712,7 +1712,7 @@ Editor::scroll_up_one_track (bool skip_child_views)
 	TrackViewList::iterator prev = track_views.end();
 	const double top_of_trackviews = vertical_adjustment.get_value () + _pinned_master_height;
 	auto scroll_to_top = [this] (TimeAxisView const& view) {
-		if (_pinned_master_height > 0 && !track_views.empty () && &view == track_views.front ()) {
+		if (_pinned_master_height > 0 && view.y_position () >= 0 && view.y_position () < _pinned_master_height) {
 			/* A step above the first scrolling row reaches the beginning.
 			 * Merely selecting the already-visible Master still does not scroll. */
 			vertical_adjustment.set_value (0);

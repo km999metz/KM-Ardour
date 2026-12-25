@@ -2515,7 +2515,7 @@ Editor::trackview_by_y_position (double y, bool trackview_relative_offset) const
 	const double scroll = vertical_adjustment.get_value ();
 	if (_pinned_master_height > 0 && !track_views.empty () &&
 	    y >= scroll && y < scroll + _pinned_master_height) {
-		return track_views.front ()->covers_y_position (y - scroll);
+		y -= scroll;
 	}
 	for (TrackViewList::const_iterator iter = track_views.begin(); iter != track_views.end(); ++iter) {
 
@@ -5085,6 +5085,34 @@ Editor::show_track_in_display (TimeAxisView* tv, bool move_into_view)
 	}
 }
 
+// The pin order belongs to this session's editor, never to the mixer.
+int
+Editor::track_pin_order (TimeAxisView* tv) const
+{
+	RouteTimeAxisView* route = dynamic_cast<RouteTimeAxisView*> (tv);
+	int order = (route && route->is_master ()) ? 1 : 0;
+	tv->get_gui_property ("km-editor-pin-order", order);
+	return order;
+}
+
+void
+Editor::toggle_track_pin (TimeAxisView* tv)
+{
+	int order = 0;
+	if (!track_pin_order (tv)) {
+		order = 1;
+		RouteTimeAxisView* route = dynamic_cast<RouteTimeAxisView*> (tv);
+		if (!route || !route->is_master ()) {
+			for (auto* other : track_views) {
+				order = std::max (order, track_pin_order (other));
+			}
+			++order;
+		}
+	}
+	tv->set_gui_property ("km-editor-pin-order", order);
+	queue_redisplay_track_views ();
+}
+
 struct TrackViewStripableSorter
 {
   bool operator() (const TimeAxisView* tav_a, const TimeAxisView *tav_b)
@@ -5131,7 +5159,7 @@ Editor::maybe_move_tracks ()
 			continue;
 		}
 		RouteTimeAxisView* route_view = dynamic_cast<RouteTimeAxisView*> (tv);
-		if (route_view && route_view->is_master ()) {
+		if ((route_view && route_view->is_master ()) || track_pin_order (tv)) {
 			continue;
 		}
 
@@ -5190,20 +5218,16 @@ Editor::redisplay_track_views ()
 
 	track_views.sort (TrackViewStripableSorter ());
 
-	/* Reserve only the real Master row; automation child lanes still scroll. */
-	_pinned_master_height = 0;
-	if (UIConfiguration::instance ().get_freeze_first_track () && !track_views.empty ()) {
-		RouteTimeAxisView* master = dynamic_cast<RouteTimeAxisView*> (track_views.front ());
-		if (master && master->is_master () && master->marked_for_display ()) {
-			_pinned_master_height = master->current_height ();
-		}
+	// Stable sort preserves folder and presentation order in the scrolling pane.
+	std::map<TimeAxisView*, int> pins;
+	for (auto* tv : track_views) {
+		pins[tv] = track_pin_order (tv);
 	}
-	_pinned_group_tabs_spacer.set_size_request (-1, _pinned_master_height);
-	if (_pinned_master_height > 0) {
-		_pinned_group_tabs_spacer.show ();
-	} else {
-		_pinned_group_tabs_spacer.hide ();
-	}
+	track_views.sort ([&pins] (TimeAxisView* a, TimeAxisView* b) {
+		const int x = pins.at (a);
+		const int y = pins.at (b);
+		return x && (!y || x < y);
+	});
 
 	if (track_drag) { //  && track_drag->spacer) {
 		maybe_move_tracks ();
@@ -5214,18 +5238,28 @@ Editor::redisplay_track_views ()
 	 */
 	int n = 0;
 	uint32_t position = 0;
-
-	for (auto & tv : track_views) {
-
-		if (tv->marked_for_display ()) {
-			position += tv->show_at (position, n, &edit_controls_vbox);
-		} else {
+	_pinned_master_height = 0;
+	_pinned_row_count = 0;
+	for (auto* tv : track_views) {
+		if (!tv->marked_for_display ()) {
 			tv->hide ();
+			continue;
 		}
-
-		n++;
+		const bool fixed = pins.at (tv) != 0;
+		position += tv->show_at (position, n, fixed ? &_pinned_master_controls : &edit_controls_vbox);
+		if (fixed) {
+			_pinned_master_height = position;
+			_pinned_row_count = n + 1;
+		}
+		++n;
 	}
 
+	_pinned_group_tabs_spacer.set_size_request (-1, _pinned_master_height);
+	if (_pinned_master_height > 0) {
+		_pinned_group_tabs_spacer.show ();
+	} else {
+		_pinned_group_tabs_spacer.hide ();
+	}
 	reset_controls_layout_height (position);
 	reset_controls_layout_width ();
 	_full_canvas_height = position;
@@ -5834,7 +5868,7 @@ Editor::start_track_drag (TimeAxisView& tav, int y, Gtk::Widget& w, bool can_cha
 
 	/* Neither a VCA Master nor the session Master bus is reorderable. */
 
-	if (!rtav || rtav->is_master ()) {
+	if (!rtav || rtav->is_master () || track_pin_order (rtav)) {
 		return;
 	}
 

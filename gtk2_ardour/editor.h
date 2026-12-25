@@ -368,6 +368,9 @@ public:
 	void goto_visual_state (uint32_t);
 	void save_visual_state (uint32_t);
 
+	int track_pin_order (TimeAxisView*) const;
+	void toggle_track_pin (TimeAxisView*);
+	int pinned_row_count () const { return _pinned_row_count; }
 	int pinned_master_height () const { return _pinned_master_height; }
 	Gtk::VBox& pinned_master_controls () { return _pinned_master_controls; }
 
@@ -1040,6 +1043,7 @@ private:
 	Gtk::VBox           _group_tabs_column;
 	Gtk::EventBox       _pinned_group_tabs_spacer;
 	int                 _pinned_master_height = 0;
+	int                 _pinned_row_count = 0;
 	Gtk::HBox           edit_controls_hbox;
 
 	TriggerClipPicker    _trigger_clip_picker;

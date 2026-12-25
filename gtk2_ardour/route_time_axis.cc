@@ -747,17 +747,6 @@ RouteTimeAxisView::build_display_menu ()
 	MenuList& items = display_menu->items();
 	km_build_folder_menu ();
 
-	TrackViewList const& views = _editor.get_track_views ();
-	if (_route->is_master () && !views.empty () && views.front () == this) {
-		items.push_back (CheckMenuElem (_("Freeze First Track")));
-		Gtk::CheckMenuItem* freeze = dynamic_cast<Gtk::CheckMenuItem*> (&items.back ());
-		freeze->set_active (UIConfiguration::instance ().get_freeze_first_track ());
-		freeze->signal_toggled ().connect ([freeze] () {
-			UIConfiguration::instance ().set_freeze_first_track (freeze->get_active ());
-		});
-		items.push_back (SeparatorElem ());
-	}
-
 	/* now fill it with our stuff */
 	if (active) {
 		items.push_back (MenuElem (_("Color..."), sigc::bind (sigc::mem_fun (*this, &RouteUI::choose_color), PublicEditor::instance ().current_toplevel())));
