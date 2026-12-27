@@ -361,6 +361,7 @@ public:
 	PBD::Signal<void()> FxBypassChanged;
 	bool fx_bypassed () const;
 	void set_fx_bypassed (bool);
+	void km_update_bypassed_fx (std::shared_ptr<Processor> const&, bool);
 	void clear_processors (Placement);
 	void all_visible_processors_active (bool);
 	void move_instrument_down (bool postfader = false);

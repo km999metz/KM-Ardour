@@ -83,6 +83,7 @@
 #include "ardour/parameter_descriptor.h"
 #include "ardour/phase_control.h"
 #include "ardour/plugin_insert.h"
+#include "ardour/km_plugin_groups.h"
 #include "ardour/plugin_manager.h"
 #include "ardour/polarity_processor.h"
 #include "ardour/port.h"
@@ -1520,6 +1521,17 @@ Route::fx_bypassed () const
 }
 
 void
+Route::km_update_bypassed_fx (std::shared_ptr<Processor> const& processor, bool active)
+{
+	// A group undo during track-wide bypass should only change the state
+	// we will restore when the user switches the track's FX back on.
+	PBD::Mutex::Lock lm (_fx_bypass_lock);
+	if (_fx_bypassed) {
+		_fx_bypass_states[processor] = active;
+	}
+}
+
+void
 Route::set_fx_bypassed (bool bypass)
 {
 	/* Keep the processors alive while notifying observers outside both locks. */
@@ -1603,6 +1615,10 @@ Route::ab_plugins (bool forward)
 				continue;
 			}
 
+			if (KMPluginGroups::blocked (proc)) {
+				proc->set_next_ab_is_active (false);
+				continue;
+			}
 			if (proc->enabled ()) {
 				proc->enable (false);
 				proc->set_next_ab_is_active (true);
@@ -1625,7 +1641,9 @@ Route::ab_plugins (bool forward)
 				continue;
 			}
 
-			proc->enable (proc->get_next_ab_is_active ());
+			if (!KMPluginGroups::blocked (proc)) {
+				proc->enable (proc->get_next_ab_is_active ());
+			}
 		}
 	}
 
@@ -2350,7 +2368,7 @@ Route::all_visible_processors_active (bool state)
 
 		std::shared_ptr<PluginInsert> pi;
 		if (0 != (pi = std::dynamic_pointer_cast<PluginInsert>(proc))) {
-			if (pi->is_channelstrip ()) {
+			if (pi->is_channelstrip () || KMPluginGroups::blocked (proc)) {
 				continue;
 			}
 		}

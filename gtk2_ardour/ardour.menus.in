@@ -853,6 +853,7 @@
   <popup name='ProcessorMenu' accelerators='true'>
     <menuitem action='delete'/>
     <menuitem action='rename'/>
+    <menuitem action='km-plugin-groups'/>
     <separator/>
     <menuitem action='newplugin'/>
     <menuitem action='newinsert'/>

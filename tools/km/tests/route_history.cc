@@ -1,10 +1,12 @@
 /* KM Ardour route lifecycle integration checks. GPL-2.0-or-later. */
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <functional>
 #include <iostream>
 #include <memory>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -18,6 +20,7 @@
 #include "ardour/audioregion.h"
 #include "ardour/automation_list.h"
 #include "ardour/file_source.h"
+#include "ardour/km_plugin_groups.h"
 #include "ardour/km_plugin_rename.h"
 #include "ardour/km_track_color.h"
 #include "ardour/lua_api.h"
@@ -272,6 +275,83 @@ void delete_routes (Session& session, std::vector<PBD::ID> const& ids)
 
 constexpr uint32_t copied_color = 0x27a6bcff;
 const std::string eq_label = "Vocal EQ & Presence";
+
+struct GroupFixture {
+	PBD::ID route_id;
+	std::vector<PBD::ID> eq;
+	std::vector<std::string> ids;
+
+	std::vector<PBD::ID> pair (size_t i) const { return { eq[2 * i], eq[2 * i + 1] }; }
+};
+
+const std::array<std::string, 3> group_names {"Warm", "Bright", "Air & Presence"};
+constexpr size_t bypassed_eq = 5;
+
+void expect_groups (Session& session, GroupFixture const& f, std::array<bool, 3> enabled)
+{
+	auto t = track (session, f.route_id);
+	KMPluginGroups fx (t);
+	auto groups = fx.groups ();
+	require (groups.size () == group_names.size () && f.ids.size () == groups.size (), "three plugin groups");
+	for (size_t i = 0; i < groups.size (); ++i) {
+		auto const& g = groups[i];
+		require (g.id == f.ids[i] && g.name == group_names[i] && g.enabled == enabled[i] &&
+		         g.members == f.pair (i), "group identity, order, members and state for " + group_names[i]);
+	}
+	for (size_t i = 0; i < f.eq.size (); ++i) {
+		auto p = t->nth_plugin (i);
+		bool const blocked = i / 2 < enabled.size () && !enabled[i / 2];
+		require (p && p->id () == f.eq[i] && fx.blocked (p->id ()) == blocked &&
+		         p->active () == (!blocked && i != bypassed_eq), "group switching preserves individual bypass and unrelated EQ");
+	}
+}
+
+GroupFixture check_plugin_groups (Session& session)
+{
+	auto tracks = session.new_audio_track (2, 2, {}, 1, "EQ comparison", PresentationInfo::max_order, Normal, false);
+	require (tracks.size () == 1, "create plugin group test track");
+	auto t = tracks.front ();
+	GroupFixture f;
+	f.route_id = t->id ();
+	// Three pairs plus an unrelated insert. Leave the second insert in the last pair bypassed.
+	for (size_t i = 0; i < 2 * group_names.size () + 1; ++i) {
+		auto eq = insert (session, "urn:ardour:a-eq");
+		require (t->add_processor (eq, PreFader) == 0, "insert group EQ");
+		if (i == bypassed_eq) { eq->deactivate (); }
+		f.eq.push_back (eq->id ());
+	}
+	KMPluginGroups fx (t);
+	for (size_t i = 0; i < group_names.size (); ++i) {
+		require (fx.group (f.pair (i), group_names[i]), "group two EQs");
+	}
+	for (auto const& g : fx.groups ()) { f.ids.push_back (g.id); }
+	expect_groups (session, f, {true, true, true});
+	auto const& a = f.ids[0];
+	auto const& b = f.ids[1];
+	auto const& c = f.ids[2];
+	require (fx.toggle (c), "bypass one group");
+	expect_groups (session, f, {true, true, false});
+	require (fx.toggle (c), "restore one group");
+	expect_groups (session, f, {true, true, true});
+
+	auto cycle = [&] (std::set<std::string> const& selected, std::array<bool, 3> expected) {
+		auto depth = session.undo_depth ();
+		require (fx.toggle (b, selected) && session.undo_depth () == depth + 1, "one undo step per group switch");
+		expect_groups (session, f, expected);
+	};
+	cycle ({a, b}, {true, false, true});
+	cycle ({a, b}, {false, true, true});
+	cycle ({a, b}, {true, false, true});
+	cycle ({a, b, c}, {true, false, false});
+	cycle ({a, b, c}, {false, true, false});
+	cycle ({a, b, c}, {false, false, true});
+	cycle ({a, b, c}, {true, false, false});
+	session.undo (1);
+	expect_groups (session, f, {false, false, true});
+	session.redo (1);
+	expect_groups (session, f, {true, false, false});
+	return f;
+}
 
 void check_plugin_rename (Session& session, Fixture const& f)
 {
@@ -628,6 +708,7 @@ void km_route_history_checks (std::string const& directory)
 			"imported gain envelope and automation mode retained");
 	};
 	verify_import ();
+	auto const groups = check_plugin_groups (*session);
 	require (session->save_state ("", false, false, false) == 0, "save imported tracks");
 	session.reset ();
 	require (std::remove (audio.c_str ()) == 0 && std::remove (midi.c_str ()) == 0, "remove portable packages");
@@ -635,4 +716,8 @@ void km_route_history_checks (std::string const& directory)
 	require (bool (session), "reopen destination without packages");
 	verify_import ();
 	std::cout << "PASS independent audio and MIDI track imports retain media, automation and plugins after reopening\n";
+	expect_groups (*session, groups, {true, false, false});
+	require (KMPluginGroups (track (*session, groups.route_id)).toggle (groups.ids[2]), "restore bypassed group after reopening");
+	expect_groups (*session, groups, {true, false, true});
+	std::cout << "PASS plugin group bypass, two- and three-way cycling, undo, redo and persistence\n";
 }

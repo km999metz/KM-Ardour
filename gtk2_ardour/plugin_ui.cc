@@ -51,6 +51,7 @@
 #include "ardour/lv2_plugin.h"
 #include "ardour/plugin.h"
 #include "ardour/plugin_insert.h"
+#include "ardour/km_plugin_groups.h"
 #include "ardour/region_fx_plugin.h"
 #include "ardour/session.h"
 #include "lv2_plugin_ui.h"
@@ -959,6 +960,9 @@ bool
 PlugUIBase::bypass_button_release (GdkEventButton*)
 {
 	assert (_pi);
+	if (KMPluginGroups::blocked (_pi)) {
+		return true;
+	}
 	bool view_says_bypassed = (_bypass_button.active_state () != 0);
 
 	if (view_says_bypassed != _pi->enabled ()) {

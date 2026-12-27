@@ -4,6 +4,43 @@ This is a custom build based on the upstream Ardour **9.10** tag
 (`820eaaa7f53daab5c4e48831018dc4bbd6ff625c`). It uses Ardour's normal
 session format and keeps the upstream license and credits.
 
+## Compare plug-in groups on one track
+
+In the editor's channel strip or the mixer, select the first effect and
+Shift-click the last one in the set. Command-click can select individual
+effects. Right-click a selected insert and choose **Plugin Groups → New
+Group from Selection...**. Accept the suggested name **A** or enter a
+name. Repeat for **B**, **C** and other groups. Group controls appear
+above the inserts. Each button shows the group name and member count.
+The prefix beside an effect shows its group. Hover to see the full name.
+
+- Click one group's button to bypass its effects together. Click again
+  to restore them. An insert already bypassed stays bypassed.
+- Shift-click group buttons to highlight them in blue. This leaves the
+  audio alone. Click any highlighted button to listen to just one of the
+  highlighted groups. Repeat on the same button or another highlighted
+  button to advance in order of first appearance in the chain. With
+  multiple or no groups on, the first click chooses the first one. With
+  exactly one on, the click advances to the next one and wraps around.
+  A green light marks an enabled group. Other groups and shared effects
+  stay as they were.
+- Shift-click again to deselect a group. Right-click a group button for
+  **Clear Group Selection**, **Rename Group...** or **Ungroup Plugins**.
+  The **Plugin Groups** submenu on an insert can also add it to an
+  existing group or remove it from one. Ungrouping keeps the inserts.
+
+A group is local to one track or bus. Grouping keeps the processing
+order, plug-in settings, routing and automation. It excludes instruments,
+sends and faders. Each effect belongs to at most one group. Turn the
+track's FX back on before changing groups. The song stores the groups and
+their on/off state. Highlights are temporary. Undo and Redo work in the
+open session. Listen at a consistent level when comparing different chains.
+
+The native route checks use three pairs of EQs and one shared EQ to
+exercise toggling, cycling, undo, redo and session reopening. Also check
+Shift-click, individual LEDs, drag and drop, narrow mixer strips and
+audible switching with the intended plug-ins on a Mac.
+
 ## Rename a plug-in on a track
 
 Right-click a single inserted plug-in in the editor or mixer and choose
@@ -97,8 +134,9 @@ still works. This requires native interactive testing.
 ## Delete actions and clip FX indicators
 
 Explicit Delete commands are red, uppercase and first in GTK popup menus.
-The processor menu starts with DELETE, Rename, New Plugin, New Insert
-and New External Send. The New Plugin submenu no longer offers Favorites. The
+The processor menu starts with DELETE, Rename and Plugin Groups, followed
+by New Plugin, New Insert and New External Send. The New Plugin submenu
+no longer offers Favorites. The
 mixer's separate favorites browser and plugin preferences remain available.
 Single-choice track/bus/VCA, snapshot, last-capture and scratch-session
 deletion confirmations use just "Are you sure?", No and Delete. Existing

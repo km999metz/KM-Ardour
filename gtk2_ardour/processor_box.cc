@@ -66,6 +66,7 @@
 #include "ardour/internal_return.h"
 #include "ardour/internal_send.h"
 #include "ardour/km_plugin_rename.h"
+#include "ardour/km_plugin_groups.h"
 #include "ardour/luaproc.h"
 #include "ardour/luascripting.h"
 #include "ardour/meter.h"
@@ -779,8 +780,21 @@ ProcessorEntry::set_enum_width (Width w)
 }
 
 void
+ProcessorEntry::set_km_plugin_group (std::string const& label)
+{
+	if (_km_group_name != label) {
+		_km_group_name = label;
+		_button.set_text (name (_width));
+		setup_tooltip ();
+	}
+}
+
+void
 ProcessorEntry::led_clicked(GdkEventButton *ev)
 {
+	if (KMPluginGroups::blocked (_processor)) {
+		return;
+	}
 	bool ctrl_shift_pressed = false;
 	Keyboard::ModifierMask ctrl_shift_mask = Keyboard::ModifierMask (Keyboard::PrimaryModifier|Keyboard::TertiaryModifier);
 
@@ -867,6 +881,9 @@ ProcessorEntry::setup_tooltip ()
 			if (pi->name () != pi->plugin ()->name ()) {
 				label += " (" + Gtkmm2ext::markup_escape_text (pi->plugin ()->name ()) + ")";
 			}
+			if (!_km_group_name.empty ()) {
+				postfix += "\n" + string_compose (_("Group %1"), Gtkmm2ext::markup_escape_text (_km_group_name));
+			}
 			uint32_t replicated;
 
 			if (pi->plugin()->has_inline_display()) {
@@ -930,6 +947,10 @@ ProcessorEntry::name (Width w) const
 		return _("FADER");
 	}
 	string name_display;
+	if (!_km_group_name.empty ()) {
+		Glib::ustring short_name (_km_group_name);
+		name_display = "[" + short_name.substr (0, w == Wide ? 4 : 1).raw () + "] ";
+	}
 
 	std::shared_ptr<Send> send;
 	std::shared_ptr<InternalSend> aux;
@@ -2312,7 +2333,14 @@ ProcessorBox::ProcessorBox (ARDOUR::Session* sess, std::function<PluginSelector*
 
 	processor_scroller.set_policy (Gtk::POLICY_NEVER, Gtk::POLICY_AUTOMATIC);
 	processor_scroller.set_name ("ProcessorScroller");
-	processor_scroller.add (processor_display);
+	// Group controls scroll with the inserts but never occupy a processor
+	// slot, so drag/drop and the audio signal path retain their positions.
+	km_group_rows.set_spacing (2);
+	km_processor_rows.pack_start (km_group_rows, false, false);
+	km_processor_rows.pack_start (processor_display, true, true);
+	processor_scroller.add (km_processor_rows);
+	km_processor_rows.show ();
+	km_group_rows.show ();
 	pack_start (processor_scroller, true, true);
 
 	processor_display.set_can_focus ();
@@ -2366,6 +2394,7 @@ ProcessorBox::set_route (std::shared_ptr<Route> r)
 	}
 
 	_route_connections.drop_connections();
+	km_selected_groups.clear ();
 
 	/* new route: any existing block on processor redisplay must be meaningless */
 	no_processor_redisplay = false;
@@ -2383,6 +2412,14 @@ ProcessorBox::set_route (std::shared_ptr<Route> r)
 		_route_connections, invalidator (*this), std::bind (&ProcessorBox::route_property_changed, this, _1), gui_context()
 		);
 
+	KMPluginGroups::Changed ().connect (_route_connections, invalidator (*this), [this] (PBD::ID id) {
+		if (_route && _route->id () == id) {
+			km_refresh_groups ();
+		}
+	}, gui_context ());
+	_route->FxBypassChanged.connect (_route_connections, invalidator (*this),
+	                                 std::bind (&ProcessorBox::km_refresh_groups, this), gui_context ());
+
 	redisplay_processors ();
 }
 
@@ -2392,6 +2429,7 @@ ProcessorBox::route_going_away ()
 	no_processor_redisplay = true;
 	processor_display.clear ();
 	_route.reset ();
+	km_refresh_groups ();
 }
 
 std::shared_ptr<Processor>
@@ -2549,6 +2587,12 @@ ProcessorBox::object_drop (DnDVBox<ProcessorEntry>* source, ProcessorEntry* posi
 		PBD::ID id = pi->id();
 		KMPluginUndo::begin_state (pi, _("Copy plugin settings"));
 		XMLNode& state = otherproc->get_state ();
+		// A settings-only drag must not import the source's group or label.
+		state.remove_nodes_and_delete ("Extra");
+		state.set_property ("name", pi->name ());
+		if (KMPluginGroups::blocked (pi) || KMPluginGroups::blocked (opi)) {
+			state.set_property ("active", pi->active ());
+		}
 		/* strip side-chain state (processor inside processor must be a side-chain)
 		 * otherwise we'll end up with duplicate ports-names.
 		 * (this needs a better solution which retains connections)
@@ -2746,6 +2790,206 @@ ProcessorBox::build_possible_remove_listener_menu ()
 	return menu;
 }
 
+namespace {
+
+// The processor popup is shared by all strips. Capture IDs and a weak
+// route instead of holding onto any entry widgets across a modal dialog.
+void
+km_name_plugin_group (std::weak_ptr<Route> weak, std::vector<PBD::ID> const& members,
+                      std::string const& group_id, std::string const& initial)
+{
+	bool const creating = group_id.empty ();
+	Prompter prompt (true);
+	prompt.set_title (creating ? _("New Plugin Group") : _("Rename Plugin Group"));
+	prompt.set_prompt (_("Group name"));
+	prompt.add_button (creating ? _("Create Group") : _("Rename"), Gtk::RESPONSE_ACCEPT);
+	prompt.set_initial_text (initial, true);
+	prompt.show_all ();
+	while (prompt.run () == Gtk::RESPONSE_ACCEPT) {
+		std::string name;
+		prompt.get_result (name);
+		auto route = weak.lock ();
+		if (!route || route->fx_bypassed () || !route->session ().writable ()) {
+			break;
+		}
+		KMPluginGroups fx (route);
+		auto const groups = fx.groups ();
+		if (name.find_first_not_of (" \t\r\n") == std::string::npos ||
+		    std::any_of (groups.begin (), groups.end (), [&] (KMPluginGroups::Group const& g) {
+				return g.id != group_id && g.name == name;
+		    })) {
+			prompt.set_prompt (_("Choose a unique group name for this track"));
+			continue;
+		}
+		if (creating) {
+			fx.group (members, name);
+		} else {
+			fx.rename (group_id, name);
+		}
+		break;
+	}
+}
+
+} // namespace
+
+void
+ProcessorBox::km_build_group_menu ()
+{
+	using namespace Menu_Helpers;
+	auto* item = dynamic_cast<Gtk::MenuItem*> (ActionManager::get_widget ("/ProcessorMenu/km-plugin-groups"));
+	if (!item) { return; }
+
+	ProcSelection selected;
+	get_selected_processors (selected);
+	std::vector<PBD::ID> members;
+	for (auto const& p : selected) {
+		if (KMPluginGroups::eligible (p)) { members.push_back (p->id ()); }
+	}
+	if (members.empty () || !_session || !_session->writable () || !_route || _route->fx_bypassed ()) {
+		gtk_menu_item_set_submenu (item->gobj (), nullptr);
+		item->set_sensitive (false);
+		return;
+	}
+
+	auto* menu = manage (new Menu);
+	menu->set_name ("ArdourContextMenu");
+	auto& items = menu->items ();
+	std::weak_ptr<Route> weak (_route);
+	auto const groups = KMPluginGroups (_route).groups ();
+	std::set<std::string> names;
+	for (auto const& g : groups) { names.insert (g.name); }
+	std::string initial;
+	for (unsigned i = 0; ; ++i) {
+		initial = i < 26 ? std::string (1, static_cast<char> ('A' + i)) : string_compose (_("Group %1"), i + 1);
+		if (!names.count (initial)) { break; }
+	}
+	items.push_back (MenuElem (_("New Group from Selection..."), [weak, members, initial] {
+		km_name_plugin_group (weak, members, "", initial);
+	}));
+
+	bool can_remove = false;
+	for (auto const& g : groups) {
+		auto id = g.id;
+		size_t count = 0;
+		for (auto const& member : members) {
+			if (std::find (g.members.begin (), g.members.end (), member) != g.members.end ()) { ++count; }
+		}
+		can_remove |= count > 0;
+		items.push_back (MenuElemNoMnemonic (string_compose (_("Add to %1"), g.name), [weak, members, id] {
+			if (auto route = weak.lock ()) { KMPluginGroups (route).move (members, id); }
+		}));
+		items.back ().set_sensitive (count < members.size ());
+	}
+	if (can_remove) {
+		items.push_back (SeparatorElem ());
+		items.push_back (MenuElem (_("Remove from Group"), [weak, members] {
+			if (auto route = weak.lock ()) { KMPluginGroups (route).move (members, ""); }
+		}));
+	}
+	item->set_submenu (*menu);
+	item->set_sensitive (true);
+}
+
+void
+ProcessorBox::km_refresh_groups ()
+{
+	auto const groups = KMPluginGroups (_route).groups ();
+	bool rebuild = km_group_buttons.size () != groups.size ();
+	for (size_t i = 0; !rebuild && i < groups.size (); ++i) {
+		rebuild = km_group_buttons[i].first != groups[i].id;
+	}
+	if (rebuild) {
+		for (auto const& button : km_group_buttons) { km_group_rows.remove (*button.second); }
+		km_group_buttons.clear ();
+		std::set<std::string> retained;
+		for (auto const& group : groups) {
+			auto const id = group.id;
+			if (km_selected_groups.count (id)) { retained.insert (id); }
+			auto* b = manage (new ArdourButton (ArdourButton::led_default_elements));
+			b->set_name ("processor prefader");
+			b->set_led_left (true);
+			b->set_alignment (.5, .5);
+			b->set_sizing_text ("A  (2)");
+			b->set_text_ellipsize (Pango::ELLIPSIZE_END);
+			b->set_tweaks (ArdourButton::Tweaks (b->tweaks () | ArdourButton::ForceFlat | ArdourButton::ForceBoxy));
+			b->signal_button_press_event ().connect ([this, id] (GdkEventButton* ev) {
+				return km_group_click (ev, id);
+			}, false);
+			km_group_rows.pack_start (*b, false, false);
+			km_group_buttons.emplace_back (id, b);
+			b->show ();
+		}
+		km_selected_groups.swap (retained);
+	}
+
+	std::map<PBD::ID, std::string> labels;
+	bool const editable = _route && _session && _session->writable () && !_route->fx_bypassed ();
+	for (size_t i = 0; i < groups.size (); ++i) {
+		auto const& g = groups[i];
+		auto* b = km_group_buttons[i].second;
+		bool const highlighted = km_selected_groups.count (g.id) != 0;
+		b->set_text (string_compose (_("%1  (%2)"), g.name, g.members.size ()));
+		b->set_fixed_colors (highlighted ? 0x235d94ff : 0x33454aff, highlighted ? 0x235d94ff : 0x383838ff);
+		b->set_custom_led_color (g.enabled ? 0x60ef96ff : 0x757575ff);
+		b->set_active (g.enabled);
+		b->set_sensitive (editable);
+		std::string tip = "<b>" + Gtkmm2ext::markup_escape_text (g.name) + "</b>";
+		for (auto const& id : g.members) {
+			labels.emplace (id, g.name);
+			if (auto p = _route->processor_by_id (id)) {
+				tip += "\n" + Gtkmm2ext::markup_escape_text (p->display_name ());
+			}
+		}
+		tip += _("\n\nClick to toggle. Shift-click groups to highlight them.\nClick any highlighted group to cycle. Right-click for options.");
+		set_tooltip (*b, tip);
+	}
+	for (auto* entry : processor_display.children ()) {
+		auto p = entry->processor ();
+		if (!p) { continue; }
+		auto label = labels.find (p->id ());
+		entry->set_km_plugin_group (label == labels.end () ? "" : label->second);
+	}
+}
+
+bool
+ProcessorBox::km_group_click (GdkEventButton* ev, std::string const& id)
+{
+	if (ev->type != GDK_BUTTON_PRESS || !_route || _route->fx_bypassed ()) { return true; }
+	KMPluginGroups fx (_route);
+	if (Keyboard::is_context_menu_event (ev)) {
+		using namespace Menu_Helpers;
+		km_group_menu.set_name ("ArdourContextMenu");
+		auto& items = km_group_menu.items ();
+		items.clear ();
+		for (auto const& g : fx.groups ()) {
+			if (g.id != id) { continue; }
+			std::weak_ptr<Route> weak (_route);
+			auto const name = g.name;
+			items.push_back (MenuElem (_("Rename Group..."), [weak, id, name] {
+				km_name_plugin_group (weak, {}, id, name);
+			}));
+			items.push_back (MenuElem (_("Ungroup Plugins"), [weak, id] {
+				if (auto route = weak.lock ()) { KMPluginGroups (route).ungroup (id); }
+			}));
+			items.push_back (SeparatorElem ());
+			items.push_back (MenuElem (_("Clear Group Selection"), [this] {
+				km_selected_groups.clear ();
+				km_refresh_groups ();
+			}));
+			items.back ().set_sensitive (!km_selected_groups.empty ());
+			km_group_menu.popup (ev->button, ev->time);
+			break;
+		}
+	} else if (ev->button == 1 && (ev->state & GDK_SHIFT_MASK)) {
+		if (!km_selected_groups.erase (id)) { km_selected_groups.insert (id); }
+		km_refresh_groups ();
+	} else if (ev->button == 1) {
+		KMPluginUndo::drain ();
+		fx.toggle (id, km_selected_groups);
+	}
+	return true;
+}
+
 void
 ProcessorBox::show_processor_menu (int arg)
 {
@@ -2914,6 +3158,7 @@ ProcessorBox::show_processor_menu (int arg)
 
 	/* The label belongs to one selected insert, never to the installed plugin. */
 	rename_action->set_label (pi ? _("Rename Plugin...") : _("Rename"));
+	km_build_group_menu ();
 	rename_action->set_sensitive (single_selection && (!pi || (_session && _session->writable ()))
 #ifdef MIXBUS
 			&& !mixbus_is_channelstrip (single_selection->processor ())
@@ -3043,7 +3288,9 @@ ProcessorBox::processor_operation (ProcessorOperation op)
 				continue;
 			}
 #endif
-			(*i)->enable (!(*i)->enabled ());
+			if (!KMPluginGroups::blocked (*i)) {
+				(*i)->enable (!(*i)->enabled ());
+			}
 		}
 		break;
 
@@ -3168,7 +3415,9 @@ ProcessorBox::processor_button_release_event (GdkEventButton *ev, ProcessorEntry
 		) {
 
 		/* button2-click with no/appropriate modifiers */
-		processor->enable (!processor->enabled ());
+		if (!KMPluginGroups::blocked (processor)) {
+			processor->enable (!processor->enabled ());
+		}
 	}
 
 	return false;
@@ -3466,6 +3715,7 @@ ProcessorBox::redisplay_processors ()
 	_route->foreach_processor (sigc::mem_fun (*this, &ProcessorBox::maybe_add_processor_pin_mgr));
 
 	setup_entry_positions ();
+	km_refresh_groups ();
 }
 
 /** Add a ProcessorWindowProxy for a processor to our list, if that processor does
@@ -4625,6 +4875,7 @@ ProcessorBox::register_actions ()
 			sigc::ptr_fun (ProcessorBox::rb_paste));
 	rename_action = ActionManager::register_action (processor_box_actions, X_("rename"), _("Rename"),
 			sigc::ptr_fun (ProcessorBox::rb_rename));
+	ActionManager::register_action (processor_box_actions, X_("km-plugin-groups"), _("Plugin Groups"));
 	ActionManager::register_action (processor_box_actions, X_("selectall"), _("Select All"),
 			sigc::ptr_fun (ProcessorBox::rb_select_all));
 	ActionManager::register_action (processor_box_actions, X_("deselectall"), _("Deselect All"),

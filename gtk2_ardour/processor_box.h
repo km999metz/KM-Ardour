@@ -25,6 +25,7 @@
 #define __ardour_gtk_processor_box__
 
 #include <cmath>
+#include <set>
 #include <vector>
 
 
@@ -167,6 +168,7 @@ public:
 	bool unknown_processor () const { return _unknown_processor; } ;
 	std::shared_ptr<ARDOUR::Processor> processor () const;
 	void set_enum_width (Width);
+	void set_km_plugin_group (std::string const&);
 
 	/** Hide any widgets that should be hidden */
 	virtual void hide_things ();
@@ -194,6 +196,7 @@ private:
 	bool _selectable;
 	bool _unknown_processor;
 	bool _ignore_preset_select;
+	std::string _km_group_name;
 	void led_clicked(GdkEventButton *);
 	void processor_active_changed ();
 	void processor_property_changed (const PBD::PropertyChange&);
@@ -519,7 +522,15 @@ private:
 	bool is_editor_mixer_strip() const;
 
 	Gtkmm2ext::DnDVBox<ProcessorEntry> processor_display;
+	Gtk::VBox km_group_rows;
+	Gtk::VBox km_processor_rows;
 	Gtk::ScrolledWindow    processor_scroller;
+	Gtk::Menu km_group_menu;
+	std::set<std::string> km_selected_groups;
+	std::vector<std::pair<std::string, ArdourWidgets::ArdourButton*>> km_group_buttons;
+	void km_refresh_groups ();
+	bool km_group_click (GdkEventButton*, std::string const&);
+	void km_build_group_menu ();
 
 	std::shared_ptr<ARDOUR::Processor> find_drop_position (ProcessorEntry* position);
 
