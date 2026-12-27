@@ -115,6 +115,26 @@ using std::list;
 
 sigc::signal<void, bool> RouteTimeAxisView::signal_ctrl_touched;
 
+// Draw the disclosure arrow at the button's actual scale, independently of
+// the available fonts. Right means closed, down means open.
+static void
+km_draw_folder_arrow (cairo_t* cr, int w, int h, uint32_t color, void* data)
+{
+	auto* view = static_cast<RouteTimeAxisView*> (data);
+	bool const closed = view->route () && view->route ()->km_folder_collapsed ();
+	double const size = std::min (w, h) * .28;
+	cairo_save (cr);
+	cairo_translate (cr, w * .5, h * .5);
+	if (!closed) { cairo_rotate (cr, 1.5707963267948966); }
+	cairo_set_source_rgb (cr, ((color >> 24) & 255) / 255., ((color >> 16) & 255) / 255., ((color >> 8) & 255) / 255.);
+	cairo_move_to (cr, -.65 * size, -size);
+	cairo_line_to (cr, size, 0);
+	cairo_line_to (cr, -.65 * size, size);
+	cairo_close_path (cr);
+	cairo_fill (cr);
+	cairo_restore (cr);
+}
+
 RouteTimeAxisView::RouteTimeAxisView (PublicEditor& ed, Session* sess, ArdourCanvas::Canvas& canvas)
 	: RouteUI(sess)
 	, StripableTimeAxisView(ed, sess, canvas)
@@ -124,7 +144,6 @@ RouteTimeAxisView::RouteTimeAxisView (PublicEditor& ed, Session* sess, ArdourCan
 	, playlist_button (S_("RTAV|P"))
 	, automation_button (S_("RTAV|A"))
 	, fx_bypass_button ("FX")
-	, km_folder_button ("-")
 	, automation_action_menu (0)
 	, plugins_submenu_item (0)
 	, route_group_menu (0)
@@ -157,7 +176,7 @@ RouteTimeAxisView::RouteTimeAxisView (PublicEditor& ed, Session* sess, ArdourCan
 			return false;
 		}
 		MixerStrip* strip = _editor.get_current_mixer_strip ();
-		if (!strip || strip->km_editor_target_route () != _route || !controls_ebox.get_window ()) {
+		if ((!km_folder_drop && (!strip || strip->km_editor_target_route () != _route)) || !controls_ebox.get_window ()) {
 			return false;
 		}
 		int x, y;
@@ -172,9 +191,16 @@ RouteTimeAxisView::RouteTimeAxisView (PublicEditor& ed, Session* sess, ArdourCan
 		Cairo::RefPtr<Cairo::Context> cr = controls_ebox.get_window ()->create_cairo_context ();
 		cr->rectangle (ev->area.x, ev->area.y, ev->area.width, ev->area.height);
 		cr->clip ();
-		cr->set_source_rgb (1, 1, 1);
-		cr->set_line_width (2);
-		cr->rectangle (x + 1, y + 1, width - 2, height - 2);
+		if (km_folder_drop) {
+			cr->set_source_rgba (.15, .72, 1, .22);
+			cr->paint ();
+			cr->set_source_rgb (.25, .8, 1);
+		} else {
+			cr->set_source_rgb (1, 1, 1);
+		}
+		double const line = km_folder_drop ? 4 : 2;
+		cr->set_line_width (line);
+		cr->rectangle (x + line / 2, y + line / 2, width - line, height - line);
 		cr->stroke ();
 		return false;
 	}, true);
@@ -385,10 +411,20 @@ RouteTimeAxisView::set_route (std::shared_ptr<Route> rt)
 	route_group_menu = new RouteGroupMenu (_session, plist);
 
 	gm.get_level_meter().signal_scroll_event().connect (sigc::mem_fun (*this, &RouteTimeAxisView::controls_ebox_scroll), false);
-	km_folder_button.set_name ("route button");
-	km_folder_button.set_no_show_all ();
-	km_folder_button.signal_clicked.connect (sigc::mem_fun (*this, &RouteTimeAxisView::km_toggle_folder));
-	controls_table.attach (km_folder_button, 5, 6, 2, 3, Gtk::SHRINK, Gtk::SHRINK);
+	// An ordinary bus can become a folder after set_route. Keep the arrow
+	// beside the name even in single-row headers and on inactive folders.
+	if (!is_track ()) {
+		km_folder_column.set_no_show_all ();
+		km_folder_button.set_name ("route button");
+		km_folder_button.set_tweaks (ArdourButton::TrackHeader);
+		km_folder_button.set_icon (km_draw_folder_arrow, this);
+		km_folder_button.set_act_on_release (true);
+		km_folder_button.signal_clicked.connect (sigc::mem_fun (*this, &RouteTimeAxisView::km_toggle_folder));
+		km_folder_column.pack_start (km_folder_button, false, false, 1);
+		top_hbox.pack_start (km_folder_column, false, false, 2);
+		top_hbox.reorder_child (km_folder_column, 0);
+		km_folder_button.show ();
+	}
 	_route->gui_changed.connect (*this, invalidator (*this), std::bind (&RouteTimeAxisView::km_folder_gui_changed, this, _1), gui_context ());
 	km_folder_gui_changed ("km-folder");
 	update_track_header_color ();
@@ -2991,14 +3027,31 @@ RouteTimeAxisView::km_move_selection_to_folder (std::shared_ptr<Route> folder)
 		return;
 	}
 	std::string failed;
+	bool added = false;
 	for (auto const& route : km_selected_folder_members ()) {
 		if (!route->km_set_folder_parent (folder)) {
 			failed += "\n" + route->name ();
+		} else {
+			added = true;
 		}
 	}
+	if (added && folder) { folder->km_set_folder_collapsed (false); }
 	if (!failed.empty ()) {
 		MessageDialog (string (_("Could not change the folder for these tracks. Check that the folder has enough audio inputs and that routing would not create a feedback loop:")) + failed, false, MESSAGE_WARNING, BUTTONS_OK).run ();
 	}
+}
+
+void
+RouteTimeAxisView::km_show_folder_drop (bool hover)
+{
+	if (km_folder_drop == hover) { return; }
+	km_folder_drop = hover;
+	if (hover) {
+		km_folder_button.set_fixed_colors (0x128cccff, 0x128cccff);
+	} else {
+		km_folder_button.reset_fixed_colors ();
+	}
+	controls_ebox.queue_draw ();
 }
 
 void
@@ -3015,11 +3068,11 @@ RouteTimeAxisView::km_folder_gui_changed (std::string const& what)
 	}
 	label_view ();
 	if (_route->km_is_folder ()) {
-		km_folder_button.set_text (_route->km_folder_collapsed () ? "+" : "-");
 		ArdourWidgets::set_tooltip (km_folder_button, _route->km_folder_collapsed () ? _("Expand folder tracks") : _("Collapse folder tracks"));
-		km_folder_button.show ();
+		km_folder_column.show ();
+		km_folder_button.queue_draw ();
 	} else {
-		km_folder_button.hide ();
+		km_folder_column.hide ();
 	}
 }
 

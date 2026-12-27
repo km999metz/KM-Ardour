@@ -226,18 +226,19 @@ void check_midi (Session& session, Fixture const& f)
 	require (close_to (m->gain_control ()->get_value (), 0.55), "MIDI gain retained");
 }
 
-void check_folder (Session& session, Fixture const& f)
+void check_folder (Session& session, Fixture const& f, bool collapsed = true)
 {
 	settle_controls ();
 	auto folder = route (session, f.folder);
 	auto audio = route (session, f.audio);
 	auto pure_midi = route (session, f.pure_midi);
-	require (!folder->is_track () && folder->km_is_folder () && folder->km_folder_collapsed (),
-		"folder bus identity and collapsed state retained");
+	require (!folder->is_track () && folder->km_is_folder () && folder->km_folder_collapsed () == collapsed,
+		"folder bus identity and expected expansion state retained");
 	require (close_to (folder->gain_control ()->get_value (), 0.65), "folder bus gain retained");
 	require (audio->km_folder_parent () == folder && pure_midi->km_folder_parent () == folder,
 		"audio and pure MIDI folder membership retained");
-	require (audio->km_folder_hidden () && pure_midi->km_folder_hidden (), "collapsed folder hides both members");
+	require (audio->km_folder_hidden () == collapsed && pure_midi->km_folder_hidden () == collapsed,
+		"audio and pure MIDI members follow folder expansion");
 	check_audio_connection (audio, folder);
 	check_audio_connection (folder, route (session, f.sink));
 	require (pure_midi->output ()->nth (0)->connected_to (route (session, f.midi)->input ()->nth (0)->name ()),
@@ -465,7 +466,25 @@ Fixture run_checks (Session& session)
 		send->amp ()->gain_control ()->set_value (0.31, PBD::Controllable::NoGroup);
 		f.send = send->id ();
 	}
-	check_folder (session, f);
+	{
+		auto folder = route (session, f.folder);
+		auto audio = route (session, f.audio);
+		auto pure_midi = route (session, f.pure_midi);
+		auto peer = route (session, f.peer);
+		check_folder (session, f);
+		for (bool manually_hidden : { false, true, false }) {
+			audio->presentation_info ().set_hidden (manually_hidden);
+			for (bool collapsed : { false, true }) {
+				folder->km_set_folder_collapsed (collapsed);
+				check_folder (session, f, collapsed);
+				require (audio->is_hidden () == manually_hidden && !pure_midi->is_hidden (),
+					"folding preserves independent track visibility");
+				require (!peer->is_hidden () && !peer->km_folder_hidden () && !folder->is_hidden (),
+					"folder header and neighboring track remain visible");
+			}
+		}
+	}
+	std::cout << "PASS repeated folder expansion preserves track visibility, audio routing and MIDI routing\n";
 	cycle_creation (session, { f.folder }, [&] { check_folder (session, f); });
 	std::cout << "PASS folder bus creation undo/redo with members, routing and incoming send\n";
 	{

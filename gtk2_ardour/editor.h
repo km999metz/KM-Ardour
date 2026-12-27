@@ -1213,7 +1213,9 @@ private:
 	void fork_regions_from_unselected ();
 	void start_track_drag (TimeAxisView&, int y, Gtk::Widget& w, bool can_change_cursor);
 	void mid_track_drag (GdkEventMotion*, Gtk::Widget& e);
-	void end_track_drag ();
+	bool end_track_drag (GdkEventButton* release = nullptr) override;
+	RouteTimeAxisView* km_folder_at (double, double);
+	void km_mark_folder (RouteTimeAxisView*);
 	void maybe_move_tracks ();
 	bool track_dragging() const;
 
@@ -2300,6 +2302,7 @@ private:
 		GdkCursor*         predrag_cursor;
 		TimeAxisView*      bump_track;
 		std::weak_ptr<ARDOUR::Route> folder_target;
+		std::vector<std::weak_ptr<ARDOUR::Route>> members;
 		double             start;
 		double             current;
 		double             previous;

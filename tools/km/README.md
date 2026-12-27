@@ -60,8 +60,8 @@ applicable. **Hide** and **Active** are the last two commands.
 To unhide a track, open **View → Show Editor List** (Shift+L by default).
 Choose **Tracks** on the right. If needed, use the arrow on either
 selector and choose **Tracks & Busses**. Check **V** beside the track,
-or right-click the list and choose **Show All**. Expand collapsed folders
-with **+**. Hiding a track leaves its sound and processing unchanged.
+or right-click the list and choose **Show All**. To expand a collapsed
+folder, click **▶** beside its name. Hiding a track leaves its sound and processing unchanged.
 **Active** controls track processing independently of the Mute button.
 
 ## Track colors and muted clips
@@ -591,11 +591,17 @@ Source review does not establish physical trackpad or GUI runtime behavior.
 Use **Track > New Folder Track...** (also in Session) for an empty stereo
 folder, or right-click a track header and choose **More → New Folder from Selected
 Tracks...**. The latter creates a bus wide enough for the selected tracks.
-Drag track headers onto a folder header, or use **More → Move to Folder**. Folder
-headers have a **+/−** collapse control and their members appear directly
-below them, indented. **More → Remove from Folder** restores each member's previous
-audio output connections. The editor sidebar also accepts drops onto the center
-of a folder row; it remains a flat route-management list.
+Drag a track by its name or an empty part of its header. Release anywhere
+on the folder header when it lights up blue. To move several tracks, select
+them first and drag one of their headers. The folder opens on a successful
+drop and its members appear indented underneath. You can also use
+**More → Move to Folder**. Click **▼** at the left of the folder name to
+hide its tracks and automation lanes, or **▶** to show them again. A track
+individually hidden with **Hide** stays hidden. Collapsing keeps playback,
+routing and plug-ins unchanged. **More → Remove from Folder** restores
+the previous audio outputs. The Tracks & Busses sidebar also accepts
+drops on folders and its arrows control the main editor. It keeps its
+flat list so the individual visibility controls stay accessible.
 
 A folder is a normal audio bus: its fader, mute, solo and effects act on the
 combined audio while each member retains its own controls and plugins. Pure

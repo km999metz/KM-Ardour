@@ -551,9 +551,10 @@ TimeAxisView::maybe_set_cursor (int y)
 	/* XXX no Gtkmm Gdk::Window::get_cursor() */
 	Glib::RefPtr<Gdk::Window> win = controls_ebox.get_window();
 
-	if (y > (gint) floor (controls_ebox.get_height() * 0.75)) {
-
-		/* y-coordinate in lower 25% */
+	// Reserve only the bottom edge for resizing. The rest of a tall
+	// track header must still start a track drag.
+	int const edge = std::min (controls_ebox.get_height () / 4, std::max (4, (int) (6 * UIConfiguration::instance ().get_ui_scale ())));
+	if (y >= controls_ebox.get_height () - edge) {
 
 		if (!_have_preresize_cursor) {
 			_preresize_cursor = gdk_window_get_cursor (win->gobj());
@@ -577,7 +578,9 @@ bool
 TimeAxisView::controls_ebox_button_release (GdkEventButton* ev)
 {
 	if (_editor.track_dragging()) {
-		_editor.end_track_drag ();
+		if (_editor.end_track_drag (ev)) {
+			return true; // Do not run a second selection click after a drop.
+		}
 	} else {
 		if (_resize_drag_start >= 0) {
 			if (_have_preresize_cursor) {
@@ -713,7 +716,9 @@ TimeAxisView::begin_name_edit ()
 	}
 
 	Gtk::Window* toplevel = (Gtk::Window*) control_parent->get_toplevel();
-	FloatingTextEntry* fte = new FloatingTextEntry (toplevel, name ());
+	// The folder prefix and indentation belong to the display only.
+	auto* route_view = dynamic_cast<RouteTimeAxisView*> (this);
+	FloatingTextEntry* fte = new FloatingTextEntry (toplevel, route_view ? route_view->name () : name ());
 
 	fte->set_name ("TrackNameEditor");
 	fte->use_text.connect (sigc::mem_fun (*this, &TimeAxisView::end_name_edit));

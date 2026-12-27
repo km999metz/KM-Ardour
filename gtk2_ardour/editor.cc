@@ -3449,7 +3449,7 @@ bool
 Editor::edit_controls_button_event (GdkEventButton* ev)
 {
 	if (ev->type == GDK_BUTTON_RELEASE && track_dragging()) {
-		end_track_drag ();
+		end_track_drag (ev);
 		return true;
 	}
 
@@ -4960,6 +4960,10 @@ Editor::timeaxisview_deleted (TimeAxisView *tv)
 
 	ENSURE_GUI_THREAD (*this, &Editor::timeaxisview_deleted, tv);
 
+	if (track_drag && track_drag->track == tv) {
+		end_track_drag ();
+	}
+
 	if (dynamic_cast<AutomationTimeAxisView*> (tv)) {
 		selection->remove (tv);
 		return;
@@ -5149,7 +5153,7 @@ struct TrackViewStripableSorter
 void
 Editor::maybe_move_tracks ()
 {
-	if (!track_drag->folder_target.expired ()) {
+	if (track_drag->first_move || !track_drag->folder_target.expired () || track_pin_order (track_drag->track)) {
 		return;
 	}
 
@@ -5606,6 +5610,7 @@ Editor::super_rapid_screen_update ()
 void
 Editor::session_going_away ()
 {
+	end_track_drag ();
 	_canvas_click_pending = false;
 #ifdef __APPLE__
 	_pinch_active = false;
@@ -5868,15 +5873,32 @@ Editor::start_track_drag (TimeAxisView& tav, int y, Gtk::Widget& w, bool can_cha
 
 	/* Neither a VCA Master nor the session Master bus is reorderable. */
 
-	if (!rtav || rtav->is_master () || track_pin_order (rtav)) {
+	if (!rtav || !rtav->route () || rtav->is_master () || !_session || _session->deletion_in_progress ()) {
 		return;
 	}
 
+	int xo, yo;
+	if (!w.translate_coordinates (edit_controls_vbox, 0, y, xo, yo)) { return; }
+	if (track_drag) { end_track_drag (); }
 	track_drag = new TrackDrag (rtav, *_session);
 	DEBUG_TRACE (DEBUG::TrackDrag, string_compose ("start track drag with %1\n", track_drag));
 
-	int xo, yo;
-	w.translate_coordinates (edit_controls_vbox, 0, y, xo, yo);
+	// Remember the pressed header even if selection notifications are
+	// deferred. Drag peers only when the source was already selected.
+	auto source = rtav->route ();
+	if (!source->is_singleton () && !source->km_is_folder ()) {
+		track_drag->members.push_back (source);
+		if (source->is_selected ()) {
+			for (auto* tv : track_views) {
+				auto* peer = dynamic_cast<RouteTimeAxisView*> (tv);
+				if (!peer || peer == rtav || !peer->route () || !peer->marked_for_display ()) { continue; }
+				auto r = peer->route ();
+				if (r->is_selected () && !r->is_singleton () && !r->km_is_folder ()) {
+					track_drag->members.push_back (r);
+				}
+			}
+		}
+	}
 	yo += _pinned_master_height;
 
 	if (can_change_cursor) {
@@ -5891,11 +5913,53 @@ Editor::start_track_drag (TimeAxisView& tav, int y, Gtk::Widget& w, bool can_cha
 	track_drag->start = yo;
 }
 
+// Both the event box and GtkLayout have their own GdkWindows. Use
+// screen coordinates throughout so scrolling and pinned tracks cannot
+// shift the drop onto a different header. Exclude the automation lanes.
+static bool
+km_header_contains (Gtk::Widget& widget, double x, double y)
+{
+	if (!widget.get_mapped () || !widget.get_window ()) { return false; }
+	int left, top;
+	widget.get_window ()->get_origin (left, top);
+	return x >= left && x < left + widget.get_width () && y >= top && y < top + widget.get_height ();
+}
+
+RouteTimeAxisView*
+Editor::km_folder_at (double x, double y)
+{
+	if (!_session || _session->deletion_in_progress () || _session->actively_recording () || track_drag->members.empty ()) { return nullptr; }
+	bool const scrolling = km_header_contains (controls_layout, x, y);
+	for (auto* tv : track_views) {
+		auto* row = dynamic_cast<RouteTimeAxisView*> (tv);
+		if (!row || row == track_drag->track || !row->route () || !row->route ()->km_is_folder () || !row->marked_for_display ()) { continue; }
+		if (scrolling != (track_pin_order (row) == 0)) { continue; }
+		if (km_header_contains (row->km_header_widget (), x, y)) { return row; }
+	}
+	return nullptr;
+}
+
+void
+Editor::km_mark_folder (RouteTimeAxisView* target)
+{
+	auto previous = track_drag->folder_target.lock ();
+	auto next = target ? target->route () : std::shared_ptr<Route> ();
+	if (previous == next) { return; }
+	if (previous) {
+		for (auto* tv : track_views) {
+			auto* row = dynamic_cast<RouteTimeAxisView*> (tv);
+			if (row && row->route () == previous) { row->km_show_folder_drop (false); break; }
+		}
+	}
+	track_drag->folder_target = next;
+	if (target) { target->km_show_folder_drop (true); }
+}
+
 void
 Editor::mid_track_drag (GdkEventMotion* ev, Gtk::Widget& w)
 {
 	int xo, yo;
-	w.translate_coordinates (edit_controls_vbox, ev->x, ev->y, xo, yo);
+	if (!w.translate_coordinates (edit_controls_vbox, ev->x, ev->y, xo, yo)) { return; }
 	yo += _pinned_master_height;
 
 	if (track_drag->first_move) {
@@ -5920,7 +5984,16 @@ Editor::mid_track_drag (GdkEventMotion* ev, Gtk::Widget& w)
 		track_drag->first_move = false;
 	}
 
+	// Respond even on horizontal motion or when the pointer is stationary
+	// relative to the screen during a live reordering.
+	auto* folder = km_folder_at (ev->x_root, ev->y_root);
+	km_mark_folder (folder);
 	track_drag->current = yo;
+	if (folder || track_pin_order (track_drag->track)) {
+		track_drag->previous = yo;
+		track_drag->bump_track = nullptr;
+		return;
+	}
 
 	if (track_drag->current > track_drag->previous) {
 		if (track_drag->direction != 1) {
@@ -5938,45 +6011,41 @@ Editor::mid_track_drag (GdkEventMotion* ev, Gtk::Widget& w)
 		return;
 	}
 
-	/* A drop onto the body of a folder header adds the dragged selection to
-	 * that folder. Suppress ordinary reordering while over this target. */
-	track_drag->folder_target.reset ();
-	if (!track_drag->track->route ()->km_is_folder ()) {
-		for (auto const& tv : track_views) {
-			RouteTimeAxisView* target = dynamic_cast<RouteTimeAxisView*> (tv);
-			if (!target || !target->marked_for_display () || !target->route ()->km_is_folder () || target == track_drag->track) {
-				continue;
-			}
-			if (yo >= target->y_position () && yo < target->y_position () + target->current_height ()) {
-				track_drag->folder_target = target->route ();
-				break;
-			}
-		}
-	}
-
 	redisplay_track_views ();
 	track_drag->previous = yo;
 }
 
-void
-Editor::end_track_drag ()
+bool
+Editor::end_track_drag (GdkEventButton* release)
 {
 	if (!track_drag) {
-		return;
+		return false;
 	}
 
 	if (track_drag->have_predrag_cursor) {
 		gdk_window_set_cursor (edit_controls_vbox.get_toplevel()->get_window()->gobj(), track_drag->predrag_cursor);
 	}
 
-	std::shared_ptr<Route> folder = track_drag->folder_target.lock ();
-	if (!track_drag->first_move && folder && _session && !_session->actively_recording ()) {
+	// Motion events can be coalesced or arrive before a row has moved.
+	// Only an actual left release over a visible folder commits a drop.
+	auto* target = release && release->button == 1 && release->type == GDK_BUTTON_RELEASE
+		? km_folder_at (release->x_root, release->y_root) : nullptr;
+	auto folder = target ? target->route () : std::shared_ptr<Route> ();
+	km_mark_folder (nullptr);
+	std::unique_ptr<TrackDrag> drag (track_drag);
+	track_drag = nullptr;
+	if (folder) {
 		bool failed = false;
-		for (auto const& tv : selection->tracks) {
-			RouteTimeAxisView* member = dynamic_cast<RouteTimeAxisView*> (tv);
-			if (member && !member->route ()->is_singleton () && !member->route ()->km_is_folder ()) {
-				failed = !member->route ()->km_set_folder_parent (folder) || failed;
+		bool added = false;
+		for (auto const& weak : drag->members) {
+			if (auto member = weak.lock ()) {
+				if (member->km_set_folder_parent (folder)) { added = true; }
+				else { failed = true; }
 			}
+		}
+		if (added) {
+			folder->km_set_folder_collapsed (false);
+			queue_redisplay_track_views ();
 		}
 		if (failed) {
 			ArdourMessageDialog msg (_("Some tracks could not be moved into this folder. Check their channel routing."), false, MESSAGE_WARNING, BUTTONS_OK);
@@ -5984,9 +6053,8 @@ Editor::end_track_drag ()
 		}
 	}
 
-	DEBUG_TRACE (DEBUG::TrackDrag, string_compose ("ending track drag with %1\n", track_drag));
-	delete track_drag;
-	track_drag = nullptr;
+	DEBUG_TRACE (DEBUG::TrackDrag, string_compose ("ending track drag with %1\n", drag.get ()));
+	return folder || !drag->first_move;
 }
 
 bool

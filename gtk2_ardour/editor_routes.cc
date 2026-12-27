@@ -17,6 +17,7 @@
  */
 
 #include "editor_routes.h"
+#include "ui_config.h"
 #include "ardour/session.h"
 #include <ytkmm/cellrenderertext.h>
 #include <ytkmm/entry.h>
@@ -45,6 +46,7 @@ EditorRoutes::init ()
 	append_col_solo ();
 
 	setup_col (append_toggle (_columns.rta_enabled, _columns.active, sigc::mem_fun (*this, &EditorRoutes::on_tv_rta_enable_toggled)), S_("RTA|RA"),  _("Realtime Analyzer active?"));
+	_display.signal_button_press_event ().connect (sigc::mem_fun (*this, &EditorRoutes::km_folder_button_press), false);
 	_display.signal_drag_motion ().connect (sigc::mem_fun (*this, &EditorRoutes::km_folder_drag_motion), false);
 	_display.signal_drag_drop ().connect (sigc::mem_fun (*this, &EditorRoutes::km_folder_drag_drop), false);
 	Gtk::TreeViewColumn* name = _display.get_column (0);
@@ -57,14 +59,29 @@ EditorRoutes::init ()
 	}
 }
 
+bool
+EditorRoutes::km_folder_button_press (GdkEventButton* ev)
+{
+	if (!_session || ev->button != 1 || ev->type != GDK_BUTTON_PRESS) { return false; }
+	Gtk::TreeModel::Path path;
+	Gtk::TreeViewColumn* column = nullptr;
+	int x, y;
+	if (!_display.get_path_at_pos (ev->x, ev->y, path, column, x, y) ||
+	    column != _display.get_column (0) || x > 18 * UIConfiguration::instance ().get_ui_scale ()) { return false; }
+	auto row = _display.get_model ()->get_iter (path);
+	if (!row) { return false; }
+	std::shared_ptr<ARDOUR::Stripable> strip = (*row)[_columns.stripable];
+	auto folder = std::dynamic_pointer_cast<ARDOUR::Route> (strip);
+	if (!folder || !folder->km_is_folder ()) { return false; }
+	folder->km_set_folder_collapsed (!folder->km_folder_collapsed ());
+	return true;
+}
+
 std::shared_ptr<ARDOUR::Route>
 EditorRoutes::km_folder_drop_target (int x, int y, Gtk::TreeModel::Path& path)
 {
 	Gtk::TreeViewDropPosition position;
 	if (!_session || _session->actively_recording () || !_display.get_dest_row_at_pos (x, y, path, position)) {
-		return std::shared_ptr<ARDOUR::Route> ();
-	}
-	if (position == Gtk::TREE_VIEW_DROP_BEFORE || position == Gtk::TREE_VIEW_DROP_AFTER) {
 		return std::shared_ptr<ARDOUR::Route> ();
 	}
 	Gtk::TreeModel::iterator row = _display.get_model ()->get_iter (path);
@@ -123,6 +140,7 @@ EditorRoutes::km_folder_drag_drop (Glib::RefPtr<Gdk::DragContext> const& context
 			failed += "\n" + member->name ();
 		}
 	}
+	if (success) { folder->km_set_folder_collapsed (false); }
 	context->drag_finish (success, false, time);
 	gtk_tree_view_set_drag_dest_row (_display.gobj (), 0, GTK_TREE_VIEW_DROP_BEFORE);
 	_display.queue_draw ();
@@ -146,7 +164,7 @@ EditorRoutes::km_render_folder_name (Gtk::CellRenderer* renderer, Gtk::TreeModel
 	}
 	std::string label = strip->name ();
 	if (route && route->km_is_folder ()) {
-		label = std::string (route->km_folder_collapsed () ? "+ " : "- ") + _("Folder") + ": " + label;
+		label = std::string (route->km_folder_collapsed () ? "▶ " : "▼ ") + _("Folder") + ": " + label;
 	} else if (route && route->km_folder_parent ()) {
 		label = "    " + label;
 	}

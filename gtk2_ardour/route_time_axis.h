@@ -83,6 +83,8 @@ public:
 	Gdk::Color color () const;
 	bool marked_for_display () const;
 	bool set_marked_for_display (bool);
+	Gtk::Widget& km_header_widget () { return controls_ebox; }
+	void km_show_folder_drop (bool);
 
 	std::shared_ptr<ARDOUR::Stripable> stripable() const { return RouteUI::stripable(); }
 
@@ -261,7 +263,9 @@ protected:
 	ArdourWidgets::ArdourButton playlist_button;
 	ArdourWidgets::ArdourButton automation_button;
 	ArdourWidgets::ArdourButton fx_bypass_button;
+	Gtk::VBox km_folder_column;
 	ArdourWidgets::ArdourButton km_folder_button;
+	bool km_folder_drop = false;
 	void toggle_fx_bypass ();
 	void update_fx_bypass ();
 	ArdourWidgets::ArdourButton number_label;

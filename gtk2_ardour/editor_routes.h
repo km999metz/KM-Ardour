@@ -28,6 +28,7 @@ public:
 
 private:
 	void init ();
+	bool km_folder_button_press (GdkEventButton*);
 	bool km_folder_drag_motion (Glib::RefPtr<Gdk::DragContext> const&, int, int, guint);
 	bool km_folder_drag_drop (Glib::RefPtr<Gdk::DragContext> const&, int, int, guint);
 	std::shared_ptr<ARDOUR::Route> km_folder_drop_target (int, int, Gtk::TreeModel::Path&);
