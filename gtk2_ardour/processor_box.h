@@ -456,6 +456,7 @@ public:
 
 	/* Everything except a WindowProxy object should use this to get the window */
 	Gtk::Window* get_processor_ui (std::shared_ptr<ARDOUR::Processor>) const;
+	std::string generate_processor_title (std::shared_ptr<ARDOUR::PluginInsert> pi);
 
 	/* a WindowProxy object can use this */
 	Gtk::Window* get_editor_window (std::shared_ptr<ARDOUR::Processor>, bool);
@@ -639,7 +640,6 @@ private:
 	static void rb_edit_generic ();
 
 	void route_property_changed (const PBD::PropertyChange&);
-	std::string generate_processor_title (std::shared_ptr<ARDOUR::PluginInsert> pi);
 
 	//typedef std::list<ProcessorWindowProxy*> ProcessorWindowProxies;
 	//ProcessorWindowProxies _processor_window_info;

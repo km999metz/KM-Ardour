@@ -852,6 +852,8 @@
 
   <popup name='ProcessorMenu' accelerators='true'>
     <menuitem action='delete'/>
+    <menuitem action='rename'/>
+    <separator/>
     <menuitem action='newplugin'/>
     <menuitem action='newinsert'/>
     <menuitem action='newsend'/>
@@ -863,7 +865,6 @@
     <menuitem action='edit'/>
     <menuitem action='edit-generic'/>
     <menuitem action='controls'/>
-    <menuitem action='rename'/>
     <separator/>
     <menuitem action='manage-pins'/>
     <separator/>

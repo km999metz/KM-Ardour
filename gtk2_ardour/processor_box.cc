@@ -65,6 +65,7 @@
 #endif
 #include "ardour/internal_return.h"
 #include "ardour/internal_send.h"
+#include "ardour/km_plugin_rename.h"
 #include "ardour/luaproc.h"
 #include "ardour/luascripting.h"
 #include "ardour/meter.h"
@@ -828,8 +829,14 @@ ProcessorEntry::processor_property_changed (const PropertyChange& what_changed)
 {
 	if (what_changed.contains (ARDOUR::Properties::name)) {
 		_button.set_text (name (_width));
-	if (_position == Fader) { _button.set_text ("<span foreground=\"#ffffff\" weight=\"bold\">FADER</span>", true); }
+		if (_position == Fader) { _button.set_text ("<span foreground=\"#ffffff\" weight=\"bold\">FADER</span>", true); }
 		setup_tooltip ();
+		// Keep any open editor in sync with Rename, Undo and Redo.
+		if (auto pi = std::dynamic_pointer_cast<PluginInsert> (_processor)) {
+			if (auto* window = dynamic_cast<PluginUIWindow*> (_parent->get_processor_ui (pi))) {
+				window->set_title (_parent->generate_processor_title (pi));
+			}
+		}
 	} else if (std::dynamic_pointer_cast<Send> (_processor) != 0) {
 		/* Any property change for a send needs to trigger an update.
 		 * e.g. target-bus is updated, panner-link changes, etc */
@@ -856,6 +863,10 @@ ProcessorEntry::setup_tooltip ()
 		std::shared_ptr<PluginInsert> pi = std::dynamic_pointer_cast<PluginInsert> (_processor);
 		if (pi) {
 			std::string postfix = "";
+			std::string label = Gtkmm2ext::markup_escape_text (name (Wide));
+			if (pi->name () != pi->plugin ()->name ()) {
+				label += " (" + Gtkmm2ext::markup_escape_text (pi->plugin ()->name ()) + ")";
+			}
 			uint32_t replicated;
 
 			if (pi->plugin()->has_inline_display()) {
@@ -868,10 +879,10 @@ ProcessorEntry::setup_tooltip ()
 
 			if (pi->plugin()->has_editor()) {
 				set_tooltip (_button,
-						string_compose (_("<b>%1</b>\nDouble-click to show GUI.\n%2+double-click to show generic GUI.%3"), name (Wide), Keyboard::secondary_modifier_name (), postfix));
+						string_compose (_("<b>%1</b>\nDouble-click to show GUI.\n%2+double-click to show generic GUI.%3"), label, Keyboard::secondary_modifier_name (), postfix));
 			} else {
 				set_tooltip (_button,
-						string_compose (_("<b>%1</b>\nDouble-click to show generic GUI.%2"), name (Wide), postfix));
+						string_compose (_("<b>%1</b>\nDouble-click to show generic GUI.%2"), label, postfix));
 			}
 			return;
 		}
@@ -2901,8 +2912,9 @@ ProcessorBox::show_processor_menu (int arg)
 	edit_generic_action->set_sensitive (one_processor_can_be_edited ());
 	edit_action->set_sensitive (pi && pi->plugin()->has_editor ());
 
-	/* disallow rename for multiple selections, for plugin inserts and for the fader */
-	rename_action->set_sensitive (single_selection
+	/* The label belongs to one selected insert, never to the installed plugin. */
+	rename_action->set_label (pi ? _("Rename Plugin...") : _("Rename"));
+	rename_action->set_sensitive (single_selection && (!pi || (_session && _session->writable ()))
 #ifdef MIXBUS
 			&& !mixbus_is_channelstrip (single_selection->processor ())
 #endif
@@ -3813,13 +3825,11 @@ ProcessorBox::rename_processors ()
 
 	get_selected_processors (to_be_renamed);
 
-	if (to_be_renamed.empty()) {
+	if (to_be_renamed.size () != 1) {
 		return;
 	}
 
-	for (ProcSelection::iterator i = to_be_renamed.begin(); i != to_be_renamed.end(); ++i) {
-		rename_processor (*i);
-	}
+	rename_processor (to_be_renamed.front ());
 }
 
 bool
@@ -4018,8 +4028,8 @@ ProcessorBox::rename_processor (std::shared_ptr<Processor> processor)
 	shared_ptr<PluginInsert> pi = std::dynamic_pointer_cast<PluginInsert> (processor);
 
 	Prompter name_prompter (true);
-	name_prompter.set_title (pi ? _("Rename Processor") : _("Rename Plugin"));
-	name_prompter.set_prompt (_("New name:"));
+	name_prompter.set_title (pi ? _("Rename Plugin") : _("Rename Processor"));
+	name_prompter.set_prompt (pi ? string_compose (_("Name for this instance of %1"), pi->plugin ()->name ()) : _("New name:"));
 	name_prompter.set_initial_text (processor->name());
 	name_prompter.add_button (_("Rename"), Gtk::RESPONSE_ACCEPT);
 	name_prompter.set_response_sensitive (Gtk::RESPONSE_ACCEPT, false);
@@ -4041,11 +4051,9 @@ ProcessorBox::rename_processor (std::shared_ptr<Processor> processor)
 	}
 
 	if (pi) {
-		processor->set_name (result);
-
-		PluginUIWindow* plugin_ui = dynamic_cast<PluginUIWindow*> (get_processor_ui (pi));
-		if (plugin_ui) {
-			plugin_ui->set_title (generate_processor_title (pi));
+		if (_session) {
+			KMPluginUndo::finish_pending (pi);
+			KMPluginRename::rename (*_session, pi, result, _("Rename Plugin"));
 		}
 		return;
 	}

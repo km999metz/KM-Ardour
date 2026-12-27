@@ -4,6 +4,14 @@ This is a custom build based on the upstream Ardour **9.10** tag
 (`820eaaa7f53daab5c4e48831018dc4bbd6ff625c`). It uses Ardour's normal
 session format and keeps the upstream license and credits.
 
+## Rename a plug-in on a track
+
+Right-click a single inserted plug-in in the editor or mixer and choose
+**Rename Plugin...** below **DELETE**. Enter a label and press Return.
+The name is local to that instance. The tooltip shows the original product
+name, and the reset arrow in the dialog restores it. Undo and Redo change
+only the label. Save the song to retain it when reopening.
+
 ## Track header menu
 
 Right-click a track header for **DELETE**, **Pin to Top**, **Duplicate...**,
@@ -89,8 +97,8 @@ still works. This requires native interactive testing.
 ## Delete actions and clip FX indicators
 
 Explicit Delete commands are red, uppercase and first in GTK popup menus.
-The processor menu starts with DELETE, New Plugin, New Insert and New
-External Send. The New Plugin submenu no longer offers Favorites; the
+The processor menu starts with DELETE, Rename, New Plugin, New Insert
+and New External Send. The New Plugin submenu no longer offers Favorites. The
 mixer's separate favorites browser and plugin preferences remain available.
 Single-choice track/bus/VCA, snapshot, last-capture and scratch-session
 deletion confirmations use just "Are you sure?", No and Delete. Existing

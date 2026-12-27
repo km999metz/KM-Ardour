@@ -18,6 +18,7 @@
 #include "ardour/audioregion.h"
 #include "ardour/automation_list.h"
 #include "ardour/file_source.h"
+#include "ardour/km_plugin_rename.h"
 #include "ardour/km_track_color.h"
 #include "ardour/lua_api.h"
 #include "ardour/midi_model.h"
@@ -270,6 +271,26 @@ void delete_routes (Session& session, std::vector<PBD::ID> const& ids)
 }
 
 constexpr uint32_t copied_color = 0x27a6bcff;
+const std::string eq_label = "Vocal EQ & Presence";
+
+void check_plugin_rename (Session& session, Fixture const& f)
+{
+	auto eq = std::dynamic_pointer_cast<PluginInsert> (session.processor_by_id (f.eq));
+	require (bool (eq), "find the inserted EQ");
+	auto original = eq->name ();
+	std::string const product = eq->plugin ()->name ();
+	auto depth = session.undo_depth ();
+	KMPluginRename::rename (session, eq, "   ", "Blank name");
+	KMPluginRename::rename (session, eq, "  " + eq_label + "  ", "Rename Plugin");
+	KMPluginRename::rename (session, eq, eq_label, "Identical name");
+	require (session.undo_depth () == depth + 1 && eq->display_name () == eq_label, "one undoable plugin rename");
+	session.undo (1);
+	require (eq->name () == original, "undo restores original plugin label");
+	session.redo (1);
+	require (eq->name () == eq_label && eq->plugin ()->name () == product, "redo preserves plugin identity");
+	check_audio_content (session, f);
+	std::cout << "PASS plugin instance rename, undo, redo and preserved settings\n";
+}
 
 void check_track_color (Session& session, Fixture const& f)
 {
@@ -518,6 +539,7 @@ Fixture run_checks (Session& session)
 	}
 	std::cout << "PASS repeated multi-route deletion undo/redo retains content, effects and routing\n";
 	check_track_color (session, f);
+	check_plugin_rename (session, f);
 	return f;
 }
 
@@ -538,6 +560,7 @@ void km_route_history_checks (std::string const& directory)
 	check_audio (*session, fixture);
 	check_midi (*session, fixture);
 	check_folder (*session, fixture);
+	require (route (*session, fixture.audio)->processor_by_id (fixture.eq)->name () == eq_label, "reopened instance label");
 	std::cout << "PASS save/reopen retains restored routes, media, plugins and folder routing\n";
 
 	const std::string audio = directory + "/Audio take.kmtrack";
@@ -586,6 +609,8 @@ void km_route_history_checks (std::string const& directory)
 		imported.audio_region = ar->id ();
 		imported.audio_source = ar->source ()->id ();
 		imported.eq = a->nth_plugin (0)->id ();
+		require (a->nth_plugin (0)->name () == eq_label && duplicate->nth_plugin (0) &&
+		         duplicate->nth_plugin (0)->name () == eq_label, "import retains renamed plugin");
 		imported.midi = m->id ();
 		imported.midi_region = mr->id ();
 		imported.midi_source = mr->source ()->id ();
