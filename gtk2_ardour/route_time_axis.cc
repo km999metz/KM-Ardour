@@ -752,15 +752,23 @@ RouteTimeAxisView::build_display_menu ()
 	bool active = _route->active ();
 
 	MenuList& items = display_menu->items();
-	km_build_folder_menu ();
-
-	/* now fill it with our stuff */
-	if (active) {
-		items.push_back (MenuElem (_("Color..."), sigc::bind (sigc::mem_fun (*this, &RouteUI::choose_color), PublicEditor::instance ().current_toplevel())));
+	// The base menu starts with Pin to Top (or Unpin from Top) and a separator.
+	if (!_route->is_singleton ()) {
+		items.push_front (MenuElem (_("DELETE"), sigc::mem_fun (_editor, &PublicEditor::remove_tracks)));
+		if (active) {
+			items.push_back (MenuElem (_("Duplicate..."), std::bind (&ARDOUR_UI::start_duplicate_routes, ARDOUR_UI::instance())));
+			items.push_back (SeparatorElem ());
+		}
 	}
 
+	items.push_back (MenuElem (_("Track copy"), sigc::bind (sigc::mem_fun (*this, &RouteTimeAxisView::km_track_file), true)));
+	items.back ().set_sensitive (is_track () && !_session->actively_recording ());
+	items.push_back (MenuElem (_("Track import"), sigc::bind (sigc::mem_fun (*this, &RouteTimeAxisView::km_track_file), false)));
+	items.back ().set_sensitive (_session->writable () && !_session->actively_recording ());
+	items.push_back (SeparatorElem());
+
 	static KMTrackColorClipboard track_color;
-	items.push_back (MenuElem (_("Color copy"), [this] () {
+	items.push_back (MenuElem (_("Color Copy"), [this] () {
 		track_color.copy (*_route);
 	}));
 	items.push_back (MenuElem (_("Color Paste"), [this] () {
@@ -777,8 +785,11 @@ RouteTimeAxisView::build_display_menu ()
 		track_color.paste (*_session, targets, _("Paste track color"));
 	}));
 	items.back ().set_sensitive (track_color.available () && _session->writable ());
+	items.push_back (SeparatorElem ());
 
 	if (active) {
+		items.push_back (MenuElem (_("Color..."), sigc::bind (sigc::mem_fun (*this, &RouteUI::choose_color), PublicEditor::instance ().current_toplevel())));
+
 		items.push_back (MenuElem (_("Comments..."), sigc::mem_fun (*this, &RouteUI::open_comment_editor)));
 
 		items.push_back (MenuElem (_("Inputs..."), sigc::mem_fun (*this, &RouteUI::edit_input_configuration)));
@@ -790,9 +801,6 @@ RouteTimeAxisView::build_display_menu ()
 		build_size_menu ();
 		items.push_back (MenuElem (_("Height"), *_size_menu));
 		items.push_back (SeparatorElem());
-
-		/* Hook for derived classes to add type specific stuff */
-		append_extra_display_menu_items ();
 	}
 
 	if (active && is_track()) {
@@ -933,29 +941,35 @@ RouteTimeAxisView::build_display_menu ()
 		items.push_back (SeparatorElem());
 	}
 
+	// Keep the other track and MIDI controls accessible without breaking
+	// up the main menu's ordering or separating related actions.
+	Menu* more = manage (new Menu);
+	more->set_name ("ArdourContextMenu");
+	MenuList& extra = more->items ();
+	km_build_folder_menu (extra);
+
 	if (active) {
 		items.push_back (MenuElem (_("Scale..."), sigc::mem_fun (*this, &RouteTimeAxisView::edit_scale)));
-		add_scale_related_menu_items (items);
-		items.push_back (SeparatorElem());
+		extra.push_back (SeparatorElem ());
+		append_extra_display_menu_items (extra);
+		add_scale_related_menu_items (extra);
 
 		std::shared_ptr<MidiTrack> mt (std::dynamic_pointer_cast<MidiTrack> (_route));
 		if (mt) {
-			items.push_back (CheckMenuElem (_("Chase MIDI notes")));
-			Gtk::CheckMenuItem* c = dynamic_cast<Gtk::CheckMenuItem*> (&items.back());
+			extra.push_back (CheckMenuElem (_("Chase MIDI notes")));
+			Gtk::CheckMenuItem* c = dynamic_cast<Gtk::CheckMenuItem*> (&extra.back());
 			c->set_active (mt->chase_notes());
 			c->signal_activate().connect ([mt]() { mt->set_chase_notes (!mt->chase_notes()); });
-			items.push_back (SeparatorElem());
+			extra.push_back (SeparatorElem());
 		}
 
 		if (!is_midi_track () && _route->the_instrument ()) {
 			/* MIDI Bus */
-			items.push_back (MenuElem (_("Patch Selector..."),
+			extra.push_back (MenuElem (_("Patch Selector..."),
 						sigc::mem_fun(*this, &RouteUI::select_midi_patch)));
-			items.push_back (SeparatorElem());
+			extra.push_back (SeparatorElem());
 		}
-	}
 
-	if (active) {
 		WeakRouteList r;
 		for (TrackSelection::iterator i = _editor.get_selection().tracks.begin(); i != _editor.get_selection().tracks.end(); ++i) {
 			RouteTimeAxisView* rtv = dynamic_cast<RouteTimeAxisView*> (*i);
@@ -970,14 +984,16 @@ RouteTimeAxisView::build_display_menu ()
 
 		if (!_route->is_singleton ()) {
 			route_group_menu->build (r);
-			items.push_back (MenuElem (_("Group"), *route_group_menu->menu ()));
+			extra.push_back (MenuElem (_("Group"), *route_group_menu->menu ()));
 		}
 
 		build_automation_action_menu (true);
-		items.push_back (MenuElem (_("Automation"), *automation_action_menu));
-		items.push_back (SeparatorElem());
+		extra.push_back (MenuElem (_("Automation"), *automation_action_menu));
 	}
-
+	items.push_back (MenuElem (_("More"), *more));
+	items.push_back (SeparatorElem ());
+	items.push_back (MenuElem (_("Hide"), sigc::bind (sigc::mem_fun (_editor, &PublicEditor::hide_track_in_display), this, !_editor.get_selection().tracks.empty ())));
+	items.push_back (SeparatorElem ());
 
 	int n_active = 0;
 	int n_inactive = 0;
@@ -1044,25 +1060,6 @@ RouteTimeAxisView::build_display_menu ()
 	}
 	i->set_sensitive(! _session->transport_rolling() && ! always_active);
 	i->signal_activate().connect (sigc::bind (sigc::mem_fun (*this, &RouteUI::set_route_active), click_sets_active, !_editor.get_selection().tracks.empty ()));
-
-	items.push_back (SeparatorElem ());
-	items.push_back (MenuElem (_("Track copy"), sigc::bind (sigc::mem_fun (*this, &RouteTimeAxisView::km_track_file), true)));
-	items.back ().set_sensitive (is_track () && !_session->actively_recording ());
-	items.push_back (MenuElem (_("Track import"), sigc::bind (sigc::mem_fun (*this, &RouteTimeAxisView::km_track_file), false)));
-	items.back ().set_sensitive (_session->writable () && !_session->actively_recording ());
-	items.push_back (SeparatorElem());
-	items.push_back (MenuElem (_("Hide"), sigc::bind (sigc::mem_fun(_editor, &PublicEditor::hide_track_in_display), this, !_editor.get_selection().tracks.empty ())));
-
-	if (!_route || _route->is_singleton ()) {
-		return;
-	}
-
-	if (active) {
-		items.push_back (SeparatorElem());
-		items.push_back (MenuElem (_("Duplicate..."), std::bind (&ARDOUR_UI::start_duplicate_routes, ARDOUR_UI::instance())));
-	}
-	items.push_back (SeparatorElem());
-	items.push_back (MenuElem (_("DELETE"), sigc::mem_fun(_editor, &PublicEditor::remove_tracks)));
 }
 
 void
@@ -3027,10 +3024,9 @@ RouteTimeAxisView::km_folder_gui_changed (std::string const& what)
 }
 
 void
-RouteTimeAxisView::km_build_folder_menu ()
+RouteTimeAxisView::km_build_folder_menu (Gtk::Menu_Helpers::MenuList& items)
 {
 	using namespace Gtk::Menu_Helpers;
-	MenuList& items = display_menu->items ();
 	items.push_back (MenuElem (_("New Folder from Selected Tracks..."), sigc::mem_fun (*this, &RouteTimeAxisView::km_create_folder)));
 	items.back ().set_sensitive (!_session->actively_recording ());
 	if (_route->km_is_folder ()) {
@@ -3057,5 +3053,4 @@ RouteTimeAxisView::km_build_folder_menu ()
 			items.back ().set_sensitive (!_session->actively_recording ());
 		}
 	}
-	items.push_back (SeparatorElem ());
 }

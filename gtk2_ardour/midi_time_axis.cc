@@ -708,11 +708,9 @@ MidiTimeAxisView::set_layer_display (LayerDisplay d)
 }
 
 void
-MidiTimeAxisView::append_extra_display_menu_items ()
+MidiTimeAxisView::append_extra_display_menu_items (Gtk::Menu_Helpers::MenuList& items)
 {
 	using namespace Menu_Helpers;
-
-	MenuList& items = display_menu->items();
 
 	// Note range
 	Menu *range_menu = manage(new Menu);

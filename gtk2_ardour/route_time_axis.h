@@ -223,10 +223,10 @@ protected:
 	virtual void label_view ();
 
 	virtual void build_automation_action_menu (bool);
-	virtual void append_extra_display_menu_items () {}
+	virtual void append_extra_display_menu_items (Gtk::Menu_Helpers::MenuList&) {}
 	void         build_display_menu ();
 	void km_track_file (bool copy);
-	void km_build_folder_menu ();
+	void km_build_folder_menu (Gtk::Menu_Helpers::MenuList&);
 	void km_create_folder ();
 	void km_move_selection_to_folder (std::shared_ptr<ARDOUR::Route>);
 	void km_toggle_folder ();

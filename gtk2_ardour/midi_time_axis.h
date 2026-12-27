@@ -138,7 +138,7 @@ private:
 	void model_changed(const std::string& model);
 	void custom_device_mode_changed(const std::string& mode);
 
-	void append_extra_display_menu_items ();
+	void append_extra_display_menu_items (Gtk::Menu_Helpers::MenuList&) override;
 	void build_automation_action_menu (bool);
 	Gtk::Menu* build_note_mode_menu();
 	Gtk::Menu* build_color_mode_menu();

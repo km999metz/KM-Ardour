@@ -4,9 +4,24 @@ This is a custom build based on the upstream Ardour **9.10** tag
 (`820eaaa7f53daab5c4e48831018dc4bbd6ff625c`). It uses Ardour's normal
 session format and keeps the upstream license and credits.
 
+## Track header menu
+
+Right-click a track header for **DELETE**, **Pin to Top**, **Duplicate...**,
+the two track package actions, then **Color Copy** and **Color Paste**.
+The color picker, comments, connections and display controls follow.
+**More** contains folder, MIDI, group and automation commands where
+applicable. **Hide** and **Active** are the last two commands.
+
+To unhide a track, open **View → Show Editor List** (Shift+L by default).
+Choose **Tracks** on the right. If needed, use the arrow on either
+selector and choose **Tracks & Busses**. Check **V** beside the track,
+or right-click the list and choose **Show All**. Expand collapsed folders
+with **+**. Hiding a track leaves its sound and processing unchanged.
+**Active** controls track processing independently of the Mute button.
+
 ## Track colors and muted clips
 
-Right-click the source track header and choose **Color copy**. Select one
+Right-click the source track header and choose **Color Copy**. Select one
 or more destination tracks, right-click one of their headers and choose
 **Color Paste**. The copied color is available until you copy another
 color or quit KM Ardour. This leaves the regular clipboard alone.
@@ -528,11 +543,11 @@ Source review does not establish physical trackpad or GUI runtime behavior.
 ## Folder tracks and track creation/deletion Undo
 
 Use **Track > New Folder Track...** (also in Session) for an empty stereo
-folder, or right-click a track header and choose **New Folder from Selected
+folder, or right-click a track header and choose **More → New Folder from Selected
 Tracks...**. The latter creates a bus wide enough for the selected tracks.
-Drag track headers onto a folder header, or use **Move to Folder**. Folder
+Drag track headers onto a folder header, or use **More → Move to Folder**. Folder
 headers have a **+/−** collapse control and their members appear directly
-below them, indented. **Remove from Folder** restores each member's previous
+below them, indented. **More → Remove from Folder** restores each member's previous
 audio output connections. The editor sidebar also accepts drops onto the center
 of a folder row; it remains a flat route-management list.
 
