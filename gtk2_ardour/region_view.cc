@@ -25,6 +25,7 @@
 
 #include <cmath>
 #include <algorithm>
+#include <cairomm/context.h>
 
 #include <ytkmm/ytkmm.h>
 
@@ -41,6 +42,7 @@
 #include "canvas/polygon.h"
 #include "canvas/debug.h"
 #include "canvas/pixbuf.h"
+#include "canvas/rectangle.h"
 #include "canvas/text.h"
 #include "canvas/line.h"
 
@@ -66,6 +68,60 @@ using namespace Gtk;
 using namespace ArdourCanvas;
 
 static const int32_t sync_mark_width = 9;
+
+namespace {
+
+class MutedClipDiagonal final : public ArdourCanvas::Rectangle
+{
+public:
+	explicit MutedClipDiagonal (ArdourCanvas::Item* parent)
+		: ArdourCanvas::Rectangle (parent)
+	{
+		set_ignore_events (true);
+		set_outline (false);
+	}
+
+	void render (ArdourCanvas::Rect const& area, Cairo::RefPtr<Cairo::Context> context) const override
+	{
+		auto const box = item_to_window (get (), false);
+		auto const visible = box.intersection (area);
+		double const side = std::min (box.width (), box.height ());
+		if (!visible || side < 3.) {
+			return;
+		}
+
+		// Space square dots from corner to corner. Use the full clip to keep
+		// their phase stable, but only send visible coordinates to Cairo.
+		double const dot = std::min ({side / 4., 12., std::max (3., box.height () / 29.)});
+		double const inset = .8 * dot;
+		double const dx = box.width () - 2. * inset;
+		double const dy = box.height () - 2. * inset;
+		double const length = std::hypot (dx, dy);
+		double const count = std::max (1., std::round (length / (2.05 * dot)));
+		double const step = dx / count;
+		double const first = std::max (0., std::floor ((visible.x0 - box.x0 - 2. * inset) / step));
+		double const last = std::min (count, std::ceil ((visible.x1 - box.x0) / step));
+		double const hx = .5 * dot * dx / length;
+		double const hy = .5 * dot * dy / length;
+
+		cairo_t* cr = context->cobj ();
+		cairo_save (cr);
+		cairo_new_path (cr);
+		cairo_set_source_rgb (cr, 0., 0., 0.);
+		cairo_set_line_cap (cr, CAIRO_LINE_CAP_BUTT);
+		cairo_set_line_width (cr, dot);
+		for (double i = first; i <= last; ++i) {
+			double const x = box.x0 + inset + i * step;
+			double const y = box.y1 - inset - i * dy / count;
+			cairo_move_to (cr, x - hx, y + hy);
+			cairo_line_to (cr, x + hx, y - hy);
+		}
+		cairo_stroke (cr);
+		cairo_restore (cr);
+	}
+};
+
+} // namespace
 
 PBD::Signal<void(RegionView*)> RegionView::RegionViewGoingAway;
 
@@ -508,6 +564,9 @@ RegionView::reset_width_dependent_items (double pixel_width)
 {
 	TimeAxisViewItem::reset_width_dependent_items (pixel_width);
 	_pixel_width = pixel_width;
+	if (_mute_diagonal) {
+		_mute_diagonal->set (frame->get ());
+	}
 
 	if (_xrun_markers_visible) {
 		const samplepos_t start = _region->start_sample();
@@ -646,7 +705,28 @@ void
 RegionView::region_muted ()
 {
 	set_frame_color ();
+	if (frame && !_automation && _region->muted ()) {
+		if (!_mute_diagonal) {
+			_mute_diagonal = new MutedClipDiagonal (group);
+		}
+		_mute_diagonal->set (frame->get ());
+		_mute_diagonal->show ();
+		raise_mute_diagonal ();
+	} else if (_mute_diagonal) {
+		_mute_diagonal->hide ();
+	}
 	region_renamed ();
+}
+
+void
+RegionView::raise_mute_diagonal ()
+{
+	if (_mute_diagonal && _region->muted ()) {
+		_mute_diagonal->raise_to_top ();
+		if (name_text) {
+			name_text->raise_to_top ();
+		}
+	}
 }
 
 void
@@ -951,6 +1031,9 @@ void
 RegionView::set_height (double h)
 {
 	TimeAxisViewItem::set_height(h);
+	if (_mute_diagonal) {
+		_mute_diagonal->set (frame->get ());
+	}
 
 	if (sync_line) {
 		Points points;

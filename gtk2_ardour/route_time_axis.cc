@@ -54,6 +54,7 @@
 #include "evoral/Parameter.h"
 
 #include "ardour/amp.h"
+#include "ardour/km_track_color.h"
 #include "ardour/meter.h"
 #include "ardour/midi_track.h"
 #include "ardour/pan_controllable.h"
@@ -756,7 +757,28 @@ RouteTimeAxisView::build_display_menu ()
 	/* now fill it with our stuff */
 	if (active) {
 		items.push_back (MenuElem (_("Color..."), sigc::bind (sigc::mem_fun (*this, &RouteUI::choose_color), PublicEditor::instance ().current_toplevel())));
+	}
 
+	static KMTrackColorClipboard track_color;
+	items.push_back (MenuElem (_("Color copy"), [this] () {
+		track_color.copy (*_route);
+	}));
+	items.push_back (MenuElem (_("Color Paste"), [this] () {
+		RouteList targets { _route };
+		auto& selection = _editor.get_selection ();
+		if (selection.selected (this)) {
+			for (auto* view : selection.tracks) {
+				auto* other = dynamic_cast<RouteTimeAxisView*> (view);
+				if (other && other != this) {
+					targets.push_back (other->route ());
+				}
+			}
+		}
+		track_color.paste (*_session, targets, _("Paste track color"));
+	}));
+	items.back ().set_sensitive (track_color.available () && _session->writable ());
+
+	if (active) {
 		items.push_back (MenuElem (_("Comments..."), sigc::mem_fun (*this, &RouteUI::open_comment_editor)));
 
 		items.push_back (MenuElem (_("Inputs..."), sigc::mem_fun (*this, &RouteUI::edit_input_configuration)));

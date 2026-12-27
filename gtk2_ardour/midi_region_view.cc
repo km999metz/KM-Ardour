@@ -165,6 +165,7 @@ MidiRegionView::init (bool /*wfd*/)
 	reset_width_dependent_items (_pixel_width);
 
 	_note_group->parent()->raise_to_top();
+	raise_mute_diagonal ();
 
 	Config->ParameterChanged.connect (*this, invalidator (*this), std::bind (&MidiRegionView::parameter_changed, this, _1), gui_context());
 	connect_to_diskstream ();

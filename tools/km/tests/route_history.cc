@@ -18,6 +18,7 @@
 #include "ardour/audioregion.h"
 #include "ardour/automation_list.h"
 #include "ardour/file_source.h"
+#include "ardour/km_track_color.h"
 #include "ardour/lua_api.h"
 #include "ardour/midi_model.h"
 #include "ardour/midi_region.h"
@@ -268,6 +269,40 @@ void delete_routes (Session& session, std::vector<PBD::ID> const& ids)
 	session.remove_routes (routes);
 }
 
+constexpr uint32_t copied_color = 0x27a6bcff;
+
+void check_track_color (Session& session, Fixture const& f)
+{
+	session.history ().clear ();
+	auto source = route (session, f.peer);
+	auto audio = route (session, f.audio);
+	auto midi = route (session, f.midi);
+	auto other = route (session, f.pure_midi);
+	auto const untouched = other->color ();
+	source->presentation_info ().set_color (copied_color);
+	audio->presentation_info ().set_color (0x275418ff);
+	midi->presentation_info ().set_color (0xb81c42ff);
+
+	KMTrackColorClipboard clipboard;
+	clipboard.paste (session, {audio}, "Empty");
+	require (!clipboard.available () && session.undo_depth () == 0, "empty color clipboard is inert");
+	clipboard.copy (*source);
+	source->presentation_info ().set_color (0x449922ff);
+	clipboard.paste (session, {audio}, "One track");
+	require (audio->color () == copied_color && midi->color () == 0xb81c42ff, "paste uses copied value on one track");
+	session.undo (1);
+	clipboard.paste (session, {audio, midi}, "Two tracks");
+	clipboard.paste (session, {audio, midi}, "No color change");
+	require (session.undo_depth () == 1 && audio->color () == copied_color && midi->color () == copied_color,
+	         "one undo for multiple changed tracks and no history for identical colors");
+	session.undo (1);
+	require (audio->color () == 0x275418ff && midi->color () == 0xb81c42ff, "undo restores distinct colors");
+	session.redo (1);
+	require (audio->color () == copied_color && midi->color () == copied_color &&
+	         source->color () == 0x449922ff && other->color () == untouched, "redo changes only the targets");
+	std::cout << "PASS track color copy, single and multi-track paste, undo and redo\n";
+}
+
 Fixture run_checks (Session& session)
 {
 	Fixture f;
@@ -482,6 +517,7 @@ Fixture run_checks (Session& session)
 		if (i < 2) { session.redo (1); }
 	}
 	std::cout << "PASS repeated multi-route deletion undo/redo retains content, effects and routing\n";
+	check_track_color (session, f);
 	return f;
 }
 
@@ -497,6 +533,8 @@ void km_route_history_checks (std::string const& directory)
 	session.reset ();
 	session.reset (SessionUtils::load_session (directory, "Route History Check", false));
 	require (bool (session), "reopen restored session");
+	require (route (*session, fixture.audio)->color () == copied_color && route (*session, fixture.midi)->color () == copied_color,
+	         "pasted audio and MIDI track colors survive reopening");
 	check_audio (*session, fixture);
 	check_midi (*session, fixture);
 	check_folder (*session, fixture);

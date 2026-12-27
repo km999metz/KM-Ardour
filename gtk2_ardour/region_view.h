@@ -178,6 +178,7 @@ protected:
 
 	virtual void region_resized (const PBD::PropertyChange&);
 	virtual void region_muted ();
+	void         raise_mute_diagonal ();
 	void         region_locked ();
 	void         region_opacity ();
 	virtual void region_renamed ();
@@ -202,6 +203,7 @@ protected:
 
 	ArdourCanvas::Polygon* sync_mark; ///< polygon for sync position
 	ArdourCanvas::Line* sync_line; ///< polygon for sync position
+	ArdourCanvas::Rectangle* _mute_diagonal = nullptr; // owned by the canvas group
 
 	ArdourWindow* _editor;
 

@@ -4,6 +4,24 @@ This is a custom build based on the upstream Ardour **9.10** tag
 (`820eaaa7f53daab5c4e48831018dc4bbd6ff625c`). It uses Ardour's normal
 session format and keeps the upstream license and credits.
 
+## Track colors and muted clips
+
+Right-click the source track header and choose **Color copy**. Select one
+or more destination tracks, right-click one of their headers and choose
+**Color Paste**. The copied color is available until you copy another
+color or quit KM Ardour. This leaves the regular clipboard alone.
+Undo restores each selected track's previous color in one step. Save the
+song normally to keep the changes. Shared group colors still take visual
+precedence over individual colors. Pasting leaves the group and other
+tracks unchanged.
+
+Muted audio and MIDI clips retain their shading and show a black dotted
+diagonal from bottom left to top right. Unmuting removes the diagonal.
+Check the line at different zoom levels and track heights, after trimming,
+and after reopening a song. Check that fade handles and clip FX remain
+usable. The native route history check covers color paste, undo, redo and
+reopening a song.
+
 ## Track copy and Track import
 
 Stop recording. Right-click an audio or MIDI track header, choose **Track

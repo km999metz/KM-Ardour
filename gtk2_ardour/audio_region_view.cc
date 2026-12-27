@@ -1656,6 +1656,7 @@ AudioRegionView::create_one_wave (uint32_t which, bool direct)
 
 		/* ensure trim handles stay on top when waveviews are added after init */
 		if (!direct) {
+			raise_mute_diagonal ();
 			if (_clip_fx_border) { raise_clip_indicators (); }
 			if (frame_handle_start) frame_handle_start->raise_to_top();
 			if (frame_handle_end) frame_handle_end->raise_to_top();
