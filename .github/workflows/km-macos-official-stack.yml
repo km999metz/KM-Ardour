@@ -2,7 +2,7 @@ name: KM Ardour official dependency stack
 
 on:
   push:
-    branches: [km/macos-official-stack, km/follow-drums-tempo-map, km/recovery-macos26]
+    branches: [km/macos-official-stack, km/follow-drums-tempo-map, km/recovery-macos26, km/track-copy-macos15]
     paths:
       - .github/workflows/km-macos-official-stack.yml
       - tools/km/**
