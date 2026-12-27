@@ -232,6 +232,7 @@ libardour_sources = [
         'session_process.cc',
         'session_rtevents.cc',
         'session_state.cc',
+        'km_track_package.cc',
         'session_state_utils.cc',
         'session_time.cc',
         'session_transport.cc',
@@ -406,7 +407,7 @@ def build(bld):
     obj.includes     = ['.', '../vst3/', '../ctrl-interface/control_protocol', '..']
     obj.name         = 'libardour'
     obj.target       = 'ardour'
-    obj.uselib       = ['GLIBMM','GTHREAD','AUBIO','SIGCPP','XML','UUID', 'LO', 'USB',
+    obj.uselib       = ['ARCHIVE','GLIBMM','GTHREAD','AUBIO','SIGCPP','XML','UUID', 'LO', 'USB',
                         'SNDFILE','SAMPLERATE','LRDF','AUDIOUNITS', 'GIOMM', 'FFTW3F',
                         'LILV','SERD','SORD', 'SRATOM',
                         'OSX','BOOST','CURL','TAGLIB','VAMPSDK','VAMPHOSTSDK','RUBBERBAND']

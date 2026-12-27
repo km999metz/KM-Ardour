@@ -37,10 +37,15 @@
 
 #include <sigc++/bind.h>
 
+#include <glibmm/fileutils.h>
+#include <glibmm/miscutils.h>
+#include <ytkmm/filechooserdialog.h>
+#include <ytkmm/filefilter.h>
 #include <ytkmm/menu.h>
 #include <ytkmm/menuitem.h>
 #include <ytkmm/stock.h>
 
+#include "pbd/compose.h"
 #include "pbd/error.h"
 #include "pbd/whitespace.h"
 #include "pbd/enumwriter.h"
@@ -61,6 +66,7 @@
 #include "ardour/session.h"
 #include "ardour/surround_send.h"
 #include "ardour/track.h"
+#include "ardour/utils.h"
 
 #include "canvas/debug.h"
 
@@ -1017,6 +1023,11 @@ RouteTimeAxisView::build_display_menu ()
 	i->set_sensitive(! _session->transport_rolling() && ! always_active);
 	i->signal_activate().connect (sigc::bind (sigc::mem_fun (*this, &RouteUI::set_route_active), click_sets_active, !_editor.get_selection().tracks.empty ()));
 
+	items.push_back (SeparatorElem ());
+	items.push_back (MenuElem (_("Track copy"), sigc::bind (sigc::mem_fun (*this, &RouteTimeAxisView::km_track_file), true)));
+	items.back ().set_sensitive (is_track () && !_session->actively_recording ());
+	items.push_back (MenuElem (_("Track import"), sigc::bind (sigc::mem_fun (*this, &RouteTimeAxisView::km_track_file), false)));
+	items.back ().set_sensitive (_session->writable () && !_session->actively_recording ());
 	items.push_back (SeparatorElem());
 	items.push_back (MenuElem (_("Hide"), sigc::bind (sigc::mem_fun(_editor, &PublicEditor::hide_track_in_display), this, !_editor.get_selection().tracks.empty ())));
 
@@ -1030,6 +1041,72 @@ RouteTimeAxisView::build_display_menu ()
 	}
 	items.push_back (SeparatorElem());
 	items.push_back (MenuElem (_("DELETE"), sigc::mem_fun(_editor, &PublicEditor::remove_tracks)));
+}
+
+void
+RouteTimeAxisView::km_track_file (bool copy)
+{
+	if (!_session || !_route || _session->actively_recording () || (copy ? !is_track () : !_session->writable ())) {
+		return;
+	}
+
+	/* Remember where a copy was saved when switching songs. */
+	static std::string last_folder;
+	Gtk::Window& parent = ARDOUR_UI::instance ()->main_window ();
+	Gtk::FileChooserDialog chooser (parent, copy ? _("Track copy") : _("Track import — open only files you created or trust"),
+	                                copy ? Gtk::FILE_CHOOSER_ACTION_SAVE : Gtk::FILE_CHOOSER_ACTION_OPEN);
+	chooser.add_button (Stock::CANCEL, RESPONSE_CANCEL);
+	chooser.add_button (copy ? Stock::SAVE : Stock::OPEN, RESPONSE_ACCEPT);
+	chooser.set_default_response (RESPONSE_ACCEPT);
+	Gtkmm2ext::add_volume_shortcuts (chooser);
+	if (!last_folder.empty ()) {
+		chooser.set_current_folder (last_folder);
+	}
+	Gtk::FileFilter filter;
+	filter.set_name (_("KM Ardour tracks (*.kmtrack)"));
+	filter.add_pattern ("*.kmtrack");
+	chooser.add_filter (filter);
+	if (copy) {
+		chooser.set_current_name (legalize_for_universal_path (_route->name ()) + ".kmtrack");
+	}
+
+	if (chooser.run () != RESPONSE_ACCEPT) {
+		return;
+	}
+	std::string path = chooser.get_filename ();
+	chooser.hide ();
+	if (path.empty ()) {
+		return;
+	}
+	last_folder = Glib::path_get_dirname (path);
+
+	try {
+		if (copy) {
+			/* Confirm the final path, including an extension added here. */
+			if (!g_str_has_suffix (path.c_str (), ".kmtrack")) {
+				path += ".kmtrack";
+			}
+			if (Glib::file_test (path, Glib::FILE_TEST_EXISTS) &&
+			    !ARDOUR_UI_UTILS::overwrite_file_dialog (parent, _("Track copy"), string_compose (_("Replace the existing file “%1”?"), path))) {
+				return;
+			}
+			_session->km_track_copy (track (), path);
+		} else {
+			PresentationInfo::order_t order = _route->presentation_info ().order ();
+			if (_route->is_master () || order == PresentationInfo::max_order) {
+				order = PresentationInfo::max_order;
+			} else {
+				++order;
+			}
+			std::string warnings;
+			_session->km_track_import (path, order, &warnings);
+			if (!warnings.empty ()) {
+				Gtk::MessageDialog (parent, warnings, false, MESSAGE_WARNING, BUTTONS_OK).run ();
+			}
+		}
+	} catch (std::exception const& e) {
+		Gtk::MessageDialog (parent, string_compose (copy ? _("Track copy failed.\n\n%1") : _("Track import failed.\n\n%1"), e.what ()), false, MESSAGE_ERROR, BUTTONS_OK).run ();
+	}
 }
 
 void

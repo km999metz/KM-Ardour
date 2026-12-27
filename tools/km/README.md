@@ -4,6 +4,39 @@ This is a custom build based on the upstream Ardour **9.10** tag
 (`820eaaa7f53daab5c4e48831018dc4bbd6ff625c`). It uses Ardour's normal
 session format and keeps the upstream license and credits.
 
+## Track copy and Track import
+
+Stop recording. Right-click an audio or MIDI track header, choose **Track
+copy** and save the suggested `.kmtrack` file. Unfreeze a frozen track
+first. In another song at the same sample rate, right-click the track
+above the desired position and choose **Track import**. From Master the
+new track goes at the end. This works even in a song with no tracks.
+Only open packages you trust. Like sessions, they can contain scripts
+and load installed plug-ins.
+
+The file holds the track's saved settings, mixer and processor state,
+automation, playlists, cue clips and original media, including material
+outside clip trims. Keep that in mind when sharing it. Each import gets
+its own media and IDs. Save the destination song normally. The package
+and the original song are no longer required. Track creation uses the
+usual in-session Undo and Redo.
+
+The destination keeps its tempo map. Beat-locked material follows that
+map. The plug-ins and their external sound libraries must be available
+on the destination machine. Embedded plug-in state and referenced LV2
+state files travel with the track. Import reports unavailable processors
+and missing internal port connections. Sends look for a matching bus name.
+Audio outputs whose destination is missing fall back to Master if possible.
+Solo, record arm, group, VCA and folder assignments stay in the original
+song. The package does not copy other tracks or buses.
+
+The standalone `tools/km/tests/track_archive.cc` checks the container
+with C++17 and libarchive. The native route-history driver exercises audio
+and MIDI import into a second session, repeat import, malformed files,
+plug-ins, automation and reopening after the packages have been removed.
+Interactive checks include menu placement, a cancelled or overwritten
+save, third-party plug-ins, missing bus warnings and Undo/Redo.
+
 ## Floating dialogs on macOS
 
 Dialog windows retain their existing floating level, but AppKit now hides

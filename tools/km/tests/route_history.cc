@@ -1,5 +1,7 @@
 /* KM Ardour route lifecycle integration checks. GPL-2.0-or-later. */
 #include <cmath>
+#include <cstdio>
+#include <fstream>
 #include <functional>
 #include <iostream>
 #include <memory>
@@ -15,6 +17,7 @@
 #include "ardour/audioengine.h"
 #include "ardour/audioregion.h"
 #include "ardour/automation_list.h"
+#include "ardour/file_source.h"
 #include "ardour/lua_api.h"
 #include "ardour/midi_model.h"
 #include "ardour/midi_region.h"
@@ -166,7 +169,7 @@ void seed_midi (Session& session, Fixture& f)
 	f.instrument = synth->id ();
 }
 
-void check_audio (Session& session, Fixture const& f)
+void check_audio_content (Session& session, Fixture const& f)
 {
 	settle_controls ();
 	auto a = std::dynamic_pointer_cast<AudioTrack> (route (session, f.audio));
@@ -185,8 +188,13 @@ void check_audio (Session& session, Fixture const& f)
 	auto eq = std::dynamic_pointer_cast<PluginInsert> (a->processor_by_id (f.eq));
 	require (eq && !eq->active () && close_to (eq->plugin ()->get_parameter (1), 5.5),
 		"audio plugin identity, parameter and bypass retained");
+}
+
+void check_audio (Session& session, Fixture const& f)
+{
+	check_audio_content (session, f);
 	require (close_to (route (session, f.peer)->gain_control ()->get_value (), 0.73), "other track gain retained");
-	check_audio_connection (route (session, f.peer), a);
+	check_audio_connection (route (session, f.peer), route (session, f.audio));
 }
 
 void check_midi (Session& session, Fixture const& f)
@@ -493,4 +501,75 @@ void km_route_history_checks (std::string const& directory)
 	check_midi (*session, fixture);
 	check_folder (*session, fixture);
 	std::cout << "PASS save/reopen retains restored routes, media, plugins and folder routing\n";
+
+	const std::string audio = directory + "/Audio take.kmtrack";
+	const std::string midi = directory + "/Instrument.kmtrack";
+	const std::string destination = directory + "-import";
+	{
+		auto gain = track (*session, fixture.audio)->gain_control ();
+		gain->alist ()->clear ();
+		gain->alist ()->add (timepos_t (samplepos_t (0)), 0.4, false, false);
+		gain->alist ()->add (timepos_t (samplepos_t (48000)), 0.75, false, false);
+		gain->set_automation_state (Play);
+		settle_controls ();
+	}
+	session->km_track_copy (track (*session, fixture.audio), audio);
+	session->km_track_copy (track (*session, fixture.midi), midi);
+	session.reset ();
+	session.reset (SessionUtils::create_session (destination, "Track Import", 48000));
+	require (bool (session), "create independent import session");
+	const auto before = session->get_routes ()->size ();
+	const std::string corrupt = directory + "/broken.kmtrack";
+	std::ofstream (corrupt, std::ios::binary) << "invalid package";
+	for (auto const& path : { directory + "/missing.kmtrack", corrupt }) {
+		bool rejected = false;
+		try { session->km_track_import (path); }
+		catch (std::runtime_error const&) { rejected = true; }
+		require (rejected && session->get_routes ()->size () == before, "bad package leaves routes unchanged");
+	}
+
+	Fixture imported;
+	imported.audio_position = fixture.audio_position;
+	{
+		auto a = session->km_track_import (audio);
+		auto m = session->km_track_import (midi);
+		auto duplicate = session->km_track_import (audio);
+		require (a && m && duplicate && session->get_routes ()->size () == before + 3, "import three new tracks");
+		require (a->id () != duplicate->id () && a->name () != duplicate->name ()
+			&& a->playlist ()->id () != duplicate->playlist ()->id (), "repeat import has independent name and playlist");
+		require (a->playlist ()->n_regions () == 1 && m->playlist ()->n_regions () == 1
+			&& duplicate->playlist ()->n_regions () == 1 && a->nth_plugin (0) && m->the_instrument (), "import regions and plugins");
+		auto ar = a->playlist ()->region_list ()->front ();
+		auto mr = m->playlist ()->region_list ()->front ();
+		auto dr = duplicate->playlist ()->region_list ()->front ();
+		require (ar->id () != dr->id () && ar->source ()->id () != dr->source ()->id (), "repeat import has independent media");
+		imported.audio = a->id ();
+		imported.audio_playlist = a->playlist ()->id ();
+		imported.audio_region = ar->id ();
+		imported.audio_source = ar->source ()->id ();
+		imported.eq = a->nth_plugin (0)->id ();
+		imported.midi = m->id ();
+		imported.midi_region = mr->id ();
+		imported.midi_source = mr->source ()->id ();
+		imported.instrument = m->the_instrument ()->id ();
+	}
+	auto verify_import = [&] {
+		check_audio_content (*session, imported);
+		check_midi (*session, imported);
+		for (auto const& id : { imported.audio_source, imported.midi_source }) {
+			auto file = std::dynamic_pointer_cast<FileSource> (session->source_by_id (id));
+			require (file && file->within_session (), "imported media resides in destination session");
+		}
+		auto gain = track (*session, imported.audio)->gain_control ();
+		require (gain->automation_state () == Play && close_to (gain->alist ()->eval (timepos_t (samplepos_t (48000))), 0.75),
+			"imported gain envelope and automation mode retained");
+	};
+	verify_import ();
+	require (session->save_state ("", false, false, false) == 0, "save imported tracks");
+	session.reset ();
+	require (std::remove (audio.c_str ()) == 0 && std::remove (midi.c_str ()) == 0, "remove portable packages");
+	session.reset (SessionUtils::load_session (destination, "Track Import", false));
+	require (bool (session), "reopen destination without packages");
+	verify_import ();
+	std::cout << "PASS independent audio and MIDI track imports retain media, automation and plugins after reopening\n";
 }

@@ -225,6 +225,7 @@ protected:
 	virtual void build_automation_action_menu (bool);
 	virtual void append_extra_display_menu_items () {}
 	void         build_display_menu ();
+	void km_track_file (bool copy);
 	void km_build_folder_menu ();
 	void km_create_folder ();
 	void km_move_selection_to_folder (std::shared_ptr<ARDOUR::Route>);
