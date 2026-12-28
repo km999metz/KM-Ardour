@@ -1552,9 +1552,14 @@ Route::set_fx_bypassed (bool bypass)
 				}
 				std::shared_ptr<PluginInsert> pi = std::dynamic_pointer_cast<PluginInsert> (proc);
 				std::shared_ptr<Send> send = std::dynamic_pointer_cast<Send> (proc);
-				if ((!pi && !send && !std::dynamic_pointer_cast<PortInsert> (proc)) ||
-				    (pi && (pi->is_channelstrip () || pi->is_instrument ())) ||
-				    (send && send->role () == Delivery::Listen)) {
+				if (is_master ()) {
+					/* A mastering audition compares plug-ins only. Preserve Master
+					 * sends, external routing and the native gain/output stages.
+					 */
+					if (!pi) { continue; }
+				} else if ((!pi && !send && !std::dynamic_pointer_cast<PortInsert> (proc)) ||
+				           (pi && (pi->is_channelstrip () || pi->is_instrument ())) ||
+				           (send && send->role () == Delivery::Listen)) {
 					continue;
 				}
 				/* emplace preserves the first snapshot on refresh. */

@@ -673,24 +673,30 @@ session and change theme; confirm the header follows its track, the selected
 header remains distinguishable, and the gray area behind the waveform stays
 gray. Compilation and package smoke checks do not constitute this visual test.
 
-## Track FX Bypass
+## Track and Master FX Bypass
 
 The FX button beside Solo in each audio and MIDI track header temporarily hard-bypasses
-user-visible effect inserts, external inserts and sends. Click again to restore
+user-visible effect inserts, external inserts and sends. Master has its own FX
+button in the matching header position. Master FX bypasses all user-inserted
+plug-ins, including both pre- and post-fader effects, while retaining the
+Master fader, sends and output routing. Click again to restore
 the original hard activation states; native plug-in bypass controls, parameter
 automation, fader, pan and routing are not rewritten. In the default theme the FX button turns yellow while
 bypassed. A MIDI instrument keeps playing while its track effects are bypassed. The route owns the snapshot; ordinary session saving writes the
 original activation states so a temporary audition does not permanently disable
 the effects on reopening. Newly added processors are picked up on chain change.
 Freezing a track ends the audition first so the normal chain is rendered.
-Instruments, internal monitoring, already-frozen tracks, region effects and
-downstream bus/master processing are outside this feature. Avoid changing individual
+Track FX leaves instruments, internal monitoring, already-frozen tracks,
+region effects and downstream bus/master processing unchanged. Master FX
+does not change the effects on any other track or bus. Avoid changing individual
 processor bypass controls during the temporary audition.
 
-Native verification: start with mixed enabled/disabled effects and sends,
-toggle FX twice during playback, inspect the individual states, save/reopen
-while bypassed, test a second track, and check that volume/pan are unchanged.
-These are manual tests to run, not completed validation.
+The native route-history test exercises Master pre- and post-fader inserts,
+mixed enabled/bypassed states, track independence, unchanged fader/output,
+and saving/reopening during the audition. Interactive Mac checks still
+include clicking the Master and track FX buttons during playback, verifying
+the yellow bypass indicator, adding a plug-in while bypassed, and testing
+with the user's mastering plug-ins.
 
 ## Undo for rendered pitch and time edits
 

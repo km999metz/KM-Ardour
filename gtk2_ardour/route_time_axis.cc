@@ -332,14 +332,16 @@ RouteTimeAxisView::set_route (std::shared_ptr<Route> rt)
 		controls_table.attach (gm.get_gain_slider(), 0, 2, 2, 3, Gtk::FILL|Gtk::EXPAND, Gtk::FILL|Gtk::EXPAND, 1, 0);
 	}
 
-	if (is_track ()) {
+	if (is_track () || _route->is_master ()) {
 		fx_bypass_button.set_name ("mute button");
 		fx_bypass_button.set_tweaks (ArdourButton::TrackHeader);
 		_route->FxBypassChanged.connect (*this, invalidator (*this), std::bind (&RouteTimeAxisView::update_fx_bypass, this), gui_context ());
 		update_fx_bypass ();
 		fx_bypass_button.set_act_on_release (true);
 		fx_bypass_button.signal_clicked.connect (sigc::mem_fun (*this, &RouteTimeAxisView::toggle_fx_bypass));
-		set_tooltip (fx_bypass_button, _("Bypass track effects and sends. Click again to restore them. Instruments keep playing."));
+		set_tooltip (fx_bypass_button, _route->is_master ()
+			? _("Bypass all Master plug-ins. Click again to restore their previous states.")
+			: _("Bypass track effects and sends. Click again to restore them. Instruments keep playing."));
 		controls_table.attach (fx_bypass_button, 5, 6, 0, 1, Gtk::SHRINK, Gtk::SHRINK, 0, 0);
 		fx_bypass_button.show ();
 	}
@@ -587,7 +589,8 @@ RouteTimeAxisView::update_track_number_visibility ()
 void
 RouteTimeAxisView::toggle_fx_bypass ()
 {
-	if (!is_track () || track ()->freeze_state () == Track::Frozen) {
+	if (!_route || (!is_track () && !_route->is_master ()) ||
+	    (is_track () && track ()->freeze_state () == Track::Frozen)) {
 		return;
 	}
 	_route->set_fx_bypassed (!_route->fx_bypassed ());
@@ -2480,7 +2483,8 @@ RouteTimeAxisView::drop_instrument_ref ()
 void
 RouteTimeAxisView::processors_changed (RouteProcessorChange c)
 {
-	if (is_track () && _route->fx_bypassed () && c.type != RouteProcessorChange::MeterPointChange) {
+	if (_route && (is_track () || _route->is_master ()) && _route->fx_bypassed () &&
+	    c.type != RouteProcessorChange::MeterPointChange) {
 		_route->set_fx_bypassed (true);
 	}
 	if (_route) {
