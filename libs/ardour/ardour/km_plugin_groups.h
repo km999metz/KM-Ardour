@@ -54,6 +54,36 @@ public:
 		return _route && blocked (_route->processor_by_id (id));
 	}
 
+	/* View state is independent of the members' audio bypass/undo state.
+	 * Route-owned XML keeps both processor boxes in sync and survives save/load.
+	 */
+	bool collapsed (std::string const& id) const
+	{
+		if (!_route || id.empty ()) { return false; }
+		bool value = false;
+		if (auto* xml = _route->extra_xml ("KMPluginGroupView", false)) {
+			xml->get_property (("group-" + id).c_str (), value);
+		}
+		return value;
+	}
+
+	bool set_collapsed (std::string const& id, bool value)
+	{
+		if (!_route) { return false; }
+		auto const all = groups ();
+		if (std::none_of (all.begin (), all.end (), [&] (Group const& g) { return g.id == id; }) ||
+		    collapsed (id) == value) { return false; }
+		auto* xml = _route->extra_xml ("KMPluginGroupView", true);
+		if (value) {
+			xml->set_property (("group-" + id).c_str (), true);
+		} else {
+			xml->remove_property ("group-" + id);
+		}
+		if (_route->session ().writable ()) { _route->session ().set_dirty (); }
+		Changed () (_route->id ());
+		return true;
+	}
+
 	/* The first member determines group order even after plug-in reordering. */
 	std::vector<Group> groups () const
 	{

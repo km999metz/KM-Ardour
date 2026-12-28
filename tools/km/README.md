@@ -14,6 +14,13 @@ name. Repeat for **B**, **C** and other groups. Group controls appear
 above the inserts. Each button shows the group name and member count.
 The prefix beside an effect shows its group. Hover to see the full name.
 
+- Click the triangle beside a group to collapse (**▶**) or expand (**▼**)
+  its member rows. This hides only that group's inserts, even if they are
+  separated by shared effects or the fader. It leaves processing, order,
+  group bypass and comparison controls unchanged. Collapsed members are
+  excluded from insert selection and drag targets. The view is shared by
+  the editor and mixer and saved with the song.
+
 - Click one group's button to bypass its effects together. Click again
   to restore them. An insert already bypassed stays bypassed.
 - Shift-click group buttons to highlight them in blue. This leaves the
@@ -37,9 +44,11 @@ their on/off state. Highlights are temporary. Undo and Redo work in the
 open session. Listen at a consistent level when comparing different chains.
 
 The native route checks use three pairs of EQs and one shared EQ to
-exercise toggling, cycling, undo, redo and session reopening. Also check
-Shift-click, individual LEDs, drag and drop, narrow mixer strips and
-audible switching with the intended plug-ins on a Mac.
+exercise toggling, cycling, undo, redo, collapse state and session reopening.
+On a Mac also check the two mixer/editor views, collapse of non-adjacent
+members, expanding restores row order, Select All and Shift-click skip
+hidden rows, drag around a collapsed group, group changes and removal,
+narrow mixer strips, individual LEDs, and audible group comparison.
 
 ## Rename a plug-in on a track
 

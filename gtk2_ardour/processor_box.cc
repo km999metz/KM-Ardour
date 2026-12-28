@@ -2893,13 +2893,14 @@ ProcessorBox::km_build_group_menu ()
 void
 ProcessorBox::km_refresh_groups ()
 {
-	auto const groups = KMPluginGroups (_route).groups ();
+	KMPluginGroups fx (_route);
+	auto const groups = fx.groups ();
 	bool rebuild = km_group_buttons.size () != groups.size ();
 	for (size_t i = 0; !rebuild && i < groups.size (); ++i) {
-		rebuild = km_group_buttons[i].first != groups[i].id;
+		rebuild = km_group_buttons[i].id != groups[i].id;
 	}
 	if (rebuild) {
-		for (auto const& button : km_group_buttons) { km_group_rows.remove (*button.second); }
+		for (auto const& button : km_group_buttons) { km_group_rows.remove (*button.row); }
 		km_group_buttons.clear ();
 		std::set<std::string> retained;
 		for (auto const& group : groups) {
@@ -2915,18 +2916,32 @@ ProcessorBox::km_refresh_groups ()
 			b->signal_button_press_event ().connect ([this, id] (GdkEventButton* ev) {
 				return km_group_click (ev, id);
 			}, false);
-			km_group_rows.pack_start (*b, false, false);
-			km_group_buttons.emplace_back (id, b);
-			b->show ();
+			auto* row = manage (new Gtk::HBox (false, 2));
+			auto* disclosure = manage (new Gtk::Button);
+			disclosure->set_relief (Gtk::RELIEF_NONE);
+			disclosure->signal_clicked ().connect ([this, id] {
+				KMPluginGroups state (_route);
+				state.set_collapsed (id, !state.collapsed (id));
+			});
+			row->pack_start (*disclosure, false, false);
+			row->pack_start (*b, true, true);
+			km_group_rows.pack_start (*row, false, false);
+			km_group_buttons.push_back ({id, row, disclosure, b});
+			row->show_all ();
 		}
 		km_selected_groups.swap (retained);
 	}
 
 	std::map<PBD::ID, std::string> labels;
+	std::set<PBD::ID> hidden;
 	bool const editable = _route && _session && _session->writable () && !_route->fx_bypassed ();
 	for (size_t i = 0; i < groups.size (); ++i) {
 		auto const& g = groups[i];
-		auto* b = km_group_buttons[i].second;
+		auto* b = km_group_buttons[i].toggle;
+		auto* disclosure = km_group_buttons[i].disclosure;
+		bool const collapsed = fx.collapsed (g.id);
+		disclosure->set_label (collapsed ? "▶" : "▼");
+		set_tooltip (*disclosure, collapsed ? _("Expand group (show member plugins)") : _("Collapse group (hide member plugins)"));
 		bool const highlighted = km_selected_groups.count (g.id) != 0;
 		b->set_text (string_compose (_("%1  (%2)"), g.name, g.members.size ()));
 		b->set_fixed_colors (highlighted ? 0x235d94ff : 0x33454aff, highlighted ? 0x235d94ff : 0x383838ff);
@@ -2936,11 +2951,12 @@ ProcessorBox::km_refresh_groups ()
 		std::string tip = "<b>" + Gtkmm2ext::markup_escape_text (g.name) + "</b>";
 		for (auto const& id : g.members) {
 			labels.emplace (id, g.name);
+			if (collapsed) { hidden.insert (id); }
 			if (auto p = _route->processor_by_id (id)) {
 				tip += "\n" + Gtkmm2ext::markup_escape_text (p->display_name ());
 			}
 		}
-		tip += _("\n\nClick to toggle. Shift-click groups to highlight them.\nClick any highlighted group to cycle. Right-click for options.");
+		tip += _("\n\nUse the triangle to hide or show members without changing audio.\nClick to toggle. Shift-click groups to highlight them.\nClick any highlighted group to cycle. Right-click for options.");
 		set_tooltip (*b, tip);
 	}
 	for (auto* entry : processor_display.children ()) {
@@ -2948,6 +2964,7 @@ ProcessorBox::km_refresh_groups ()
 		if (!p) { continue; }
 		auto label = labels.find (p->id ());
 		entry->set_km_plugin_group (label == labels.end () ? "" : label->second);
+		processor_display.set_child_visible (entry, hidden.count (p->id ()) == 0);
 	}
 }
 

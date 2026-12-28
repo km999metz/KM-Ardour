@@ -330,6 +330,14 @@ GroupFixture check_plugin_groups (Session& session)
 	auto const& a = f.ids[0];
 	auto const& b = f.ids[1];
 	auto const& c = f.ids[2];
+	require (!fx.collapsed (a) && !fx.collapsed (b) && !fx.collapsed (c), "groups default expanded");
+	auto const view_depth = session.undo_depth ();
+	require (fx.set_collapsed (a, true) && fx.set_collapsed (c, true), "collapse two independent groups");
+	require (fx.collapsed (a) && !fx.collapsed (b) && fx.collapsed (c), "only chosen groups collapse");
+	require (!fx.set_collapsed (a, true) && !fx.set_collapsed ("missing", true), "no-op and absent group do not change state");
+	require (fx.set_collapsed (a, false) && !fx.collapsed (a) && fx.collapsed (c), "expanding one group leaves another collapsed");
+	require (session.undo_depth () == view_depth, "view changes do not consume plugin undo steps");
+	expect_groups (session, f, {true, true, true});
 	require (fx.toggle (c), "bypass one group");
 	expect_groups (session, f, {true, true, false});
 	require (fx.toggle (c), "restore one group");
@@ -736,7 +744,13 @@ void km_route_history_checks (std::string const& directory)
 	verify_import ();
 	std::cout << "PASS independent audio and MIDI track imports retain media, automation and plugins after reopening\n";
 	expect_groups (*session, groups, {true, false, false});
-	require (KMPluginGroups (track (*session, groups.route_id)).toggle (groups.ids[2]), "restore bypassed group after reopening");
+	KMPluginGroups reopened (track (*session, groups.route_id));
+	require (!reopened.collapsed (groups.ids[0]) && !reopened.collapsed (groups.ids[1]) &&
+	         reopened.collapsed (groups.ids[2]), "group view state survives reopening");
+	require (reopened.toggle (groups.ids[2]), "restore bypassed group after reopening");
+	expect_groups (*session, groups, {true, false, true});
+	require (reopened.collapsed (groups.ids[2]) && reopened.set_collapsed (groups.ids[2], false),
+	         "bypass leaves view state unchanged; expanding is independent");
 	expect_groups (*session, groups, {true, false, true});
 	std::cout << "PASS plugin group bypass, two- and three-way cycling, undo, redo and persistence\n";
 }

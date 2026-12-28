@@ -30,6 +30,7 @@
 
 
 #include <ytkmm/box.h>
+#include <ytkmm/button.h>
 #include <ytkmm/eventbox.h>
 #include <ytkmm/menu.h>
 #include <ytkmm/scrolledwindow.h>
@@ -527,7 +528,13 @@ private:
 	Gtk::ScrolledWindow    processor_scroller;
 	Gtk::Menu km_group_menu;
 	std::set<std::string> km_selected_groups;
-	std::vector<std::pair<std::string, ArdourWidgets::ArdourButton*>> km_group_buttons;
+	struct KMGroupRow {
+		std::string id;
+		Gtk::HBox* row;
+		Gtk::Button* disclosure;
+		ArdourWidgets::ArdourButton* toggle;
+	};
+	std::vector<KMGroupRow> km_group_buttons;
 	void km_refresh_groups ();
 	bool km_group_click (GdkEventButton*, std::string const&);
 	void km_build_group_menu ();

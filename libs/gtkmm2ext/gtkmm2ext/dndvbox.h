@@ -174,6 +174,23 @@ public:
 		return (find (_selection.begin(), _selection.end(), child) != _selection.end());
 	}
 
+	/** Change only presentation, retaining the child and its full list index.
+	 * A hidden selection must never be copied, moved or deleted by accident.
+	 */
+	void set_child_visible (T* child, bool visible)
+	{
+		child->widget().set_no_show_all (!visible);
+		if (visible) {
+			child->widget().show ();
+			return;
+		}
+		child->widget().hide ();
+		if (selected (child)) {
+			remove_from_selection (child);
+			SelectionChanged ();
+		}
+	}
+
 	/** Clear all children from the widget */
 	void clear ()
 	{
@@ -304,51 +321,33 @@ private:
 	 */
 	double get_children_around_position (int y, T** before, T** at, T** after) const
 	{
-		if (_children.empty()) {
-			*before = *at = *after = 0;
-			return -1;
-		}
+		*before = *at = *after = 0;
 
-		*before = 0;
-
-		typename std::list<T*>::const_iterator j = _children.begin ();
-
-		/* index of current child */
-		int i = 0;
-		/* bottom of current child */
-		double bottom = bottom_of_child_ignoring_placeholder (*j);
-		/* With top padding, use the first child's actual top (also ignoring
-		 * a placeholder).  Otherwise part of a tall gap could be mistaken for
-		 * the bottom half of that child, or for a plugin-state-copy target.
+		/* GTK allocates no space to hidden children. Ignore their stale
+		 * rectangles, but count them in the index used by reorder_child.
+		 * The complete processor order is still returned by children().
 		 */
-		double top = _top_padding.get_parent ()
-			? bottom - (*j)->widget ().get_allocation ().get_height () : 0;
-
-		while (y >= bottom && j != _children.end()) {
-
-			top = bottom + _internal_vbox.get_spacing ();
-
-			*before = *j;
-			++i;
-			++j;
-
-			if (j != _children.end()) {
-				bottom = bottom_of_child_ignoring_placeholder (*j);
+		int i = 0;
+		for (auto j = _children.begin (); j != _children.end (); ++j, ++i) {
+			T* child = *j;
+			if (!child->widget().get_visible ()) {
+				*before = child;
+				continue;
 			}
+			double const bottom = bottom_of_child_ignoring_placeholder (child);
+			double const top = (i != 0 || _top_padding.get_parent ())
+				? bottom - child->widget().get_allocation ().get_height () : 0;
+			if (y >= bottom) {
+				*before = child;
+				continue;
+			}
+			*at = child;
+			auto next = j;
+			++next;
+			*after = next != _children.end () ? *next : 0;
+			return i + (y <= top || bottom <= top ? 0. : (y - top) / (bottom - top));
 		}
-
-		if (j == _children.end()) {
-			*at = 0;
-			*after = 0;
-			return -1;
-		}
-
-		*at = *j;
-
-		++j;
-		*after = j != _children.end() ? *j : 0;
-
-		return i + (y <= top ? 0. : ((y - top) / (bottom - top)));
+		return -1;
 	}
 
 	void drag_begin (Glib::RefPtr<Gdk::DragContext> const & context, T* child)
@@ -661,7 +660,7 @@ private:
 
 	void add_to_selection (T* child)
 	{
-		if (!child->is_selectable()) {
+		if (!child->is_selectable() || !child->widget().get_visible ()) {
 			return;
 		}
 		_selection.push_back (child);
