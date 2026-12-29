@@ -107,6 +107,16 @@ ExportDialog::set_session (ARDOUR::Session* s)
 	/* Load states */
 
 	profile_manager->load_profile ();
+
+	/* KM: start each export dialog with just the first saved format/filename
+	 * pair. Additional formats are opt-in for this export, not a surprise
+	 * restored from an earlier export. Explicitly loaded presets still work. */
+	while (profile_manager->get_formats ().size () > 1) {
+		profile_manager->remove_format_state (profile_manager->get_formats ().back ());
+	}
+	while (profile_manager->get_filenames ().size () > 1) {
+		profile_manager->remove_filename_state (profile_manager->get_filenames ().back ());
+	}
 	sync_with_manager ();
 
 	/* Warnings */

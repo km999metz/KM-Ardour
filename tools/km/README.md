@@ -58,6 +58,19 @@ The name is local to that instance. The tooltip shows the original product
 name, and the reset arrow in the dialog restores it. Undo and Redo change
 only the label. Save the song to retain it when reopening.
 
+## Export one format by default
+
+Every new export dialog restores only the first saved format and its
+filename/folder. Changing the format menu replaces that output without
+adding another. Click **Add another format** to create and select an
+additional output for this export. Explicitly loading a saved multi-format
+preset also remains supported. Duplicate-output protection is unchanged.
+
+On a Mac, open a song previously saved with two formats, confirm only one
+output is active, switch WAV to MP3 and back, enter a new filename, and
+export. Add another format, confirm the new tab is selected and configure
+it separately; close and reopen the dialog and confirm single-format mode.
+
 ## Choose the export time span
 
 In **Export** or **Stem Export**, use **Time Span** just below the preset

@@ -158,6 +158,8 @@ ExportFileNotebook::add_new_file_page ()
 	if ((page = dynamic_cast<FilePage *> (get_nth_page (get_current_page())))) {
 		add_file_page (profile_manager->duplicate_format_state (page->get_format_state()),
 		               profile_manager->duplicate_filename_state (page->get_filename_state()));
+		/* Edit the explicitly added output, not the one it was copied from. */
+		set_current_page (get_n_pages () - 2);
 	}
 }
 
