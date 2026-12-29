@@ -58,6 +58,22 @@ The name is local to that instance. The tooltip shows the original product
 name, and the reset arrow in the dialog restores it. Undo and Redo change
 only the label. Save the song to retain it when reopening.
 
+## Choose the export time span
+
+In **Export** or **Stem Export**, use **Time Span** just below the preset
+on the **File format** page. Each new dialog starts on **Session**.
+Choose a named range, a current time selection or **Loop** when available.
+The timecode beside the menu shows the chosen start and end. One choice
+applies to every file format, stem and **Only Analyze** in that dialog.
+Changing presets keeps the current choice if it still exists. Older
+multi-range selections no longer queue additional exports.
+
+**Export Range**, **Export Selection** and **Export Region** keep their
+specific target. The **Realtime Export** checkbox follows the same source
+restrictions as before. On a Mac, compare the export report duration for
+Session, a short range and Loop. Check multiple formats together, reopen
+Export after choosing Loop, and confirm Region still has a **Source** tab.
+
 ## Track header width
 
 Drag the vertical divider between the track headers and the timeline to

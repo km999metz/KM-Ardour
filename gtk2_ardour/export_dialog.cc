@@ -179,14 +179,18 @@ ExportDialog::init_gui ()
 	preset_align->add (*preset_selector);
 	preset_align->set_padding (6, 8, 6, 6);
 
+	Gtk::Alignment* span_align = Gtk::manage (new Gtk::Alignment ());
+	span_align->add (*timespan_selector);
+	span_align->set_padding (0, 8, 6, 6);
+
 	Gtk::VBox * file_format_selector = Gtk::manage (new Gtk::VBox());
 	file_format_selector->set_homogeneous (false);
 	file_format_selector->pack_start (*preset_align, false, false, 0);
+	file_format_selector->pack_start (*span_align, false, false, 0);
 	file_format_selector->pack_start (*file_notebook, false, false, 0);
 	file_format_selector->pack_start (*soundcloud_selector, false, false, 0);
 
 	export_notebook.append_page (*file_format_selector, _("File format"));
-	export_notebook.append_page (*timespan_selector, _("Time Span"));
 	export_notebook.append_page (*channel_selector, _("Channels"));
 
 	get_vbox()->pack_start (export_notebook, true, true, 0);
@@ -199,7 +203,7 @@ void
 ExportDialog::init_components ()
 {
 	preset_selector.reset (new ExportPresetSelector ());
-	timespan_selector.reset (new ExportTimespanSelectorMultiple (_session, profile_manager));
+	timespan_selector.reset (new ExportTimespanSelector (_session, profile_manager));
 	channel_selector.reset (new PortExportChannelSelector (_session, profile_manager));
 	soundcloud_selector.reset (new SoundcloudExportSelector ());
 	file_notebook.reset (new ExportFileNotebook ());
@@ -597,7 +601,7 @@ void
 ExportRangeDialog::init_components ()
 {
 	preset_selector.reset (new ExportPresetSelector ());
-	timespan_selector.reset (new ExportTimespanSelectorSingle (_session, profile_manager, range_id));
+	timespan_selector.reset (new ExportTimespanSelector (_session, profile_manager, range_id));
 	channel_selector.reset (new PortExportChannelSelector (_session, profile_manager));
 	soundcloud_selector.reset (new SoundcloudExportSelector ());
 	file_notebook.reset (new ExportFileNotebook ());
@@ -611,7 +615,7 @@ void
 ExportSelectionDialog::init_components ()
 {
 	preset_selector.reset (new ExportPresetSelector ());
-	timespan_selector.reset (new ExportTimespanSelectorSingle (_session, profile_manager, X_("selection")));
+	timespan_selector.reset (new ExportTimespanSelector (_session, profile_manager, X_("selection")));
 	channel_selector.reset (new PortExportChannelSelector (_session, profile_manager));
 	soundcloud_selector.reset (new SoundcloudExportSelector ());
 	file_notebook.reset (new ExportFileNotebook ());
@@ -627,7 +631,7 @@ void
 ExportRegionDialog::init_gui ()
 {
 	ExportDialog::init_gui ();
-	export_notebook.set_tab_label_text(*export_notebook.get_nth_page(2), _("Source"));
+	export_notebook.set_tab_label_text (*channel_selector, _("Source"));
 }
 
 void
@@ -636,7 +640,7 @@ ExportRegionDialog::init_components ()
 	string loc_id = profile_manager->set_single_range (region.position_sample(), (region.position() + region.length()).samples(), region.name());
 
 	preset_selector.reset (new ExportPresetSelector ());
-	timespan_selector.reset (new ExportTimespanSelectorSingle (_session, profile_manager, loc_id));
+	timespan_selector.reset (new ExportTimespanSelector (_session, profile_manager, loc_id));
 	channel_selector.reset (new RegionExportChannelSelector (_session, profile_manager, region, track));
 	soundcloud_selector.reset (new SoundcloudExportSelector ());
 	file_notebook.reset (new ExportFileNotebook ());
@@ -652,7 +656,7 @@ void
 StemExportDialog::init_components ()
 {
 	preset_selector.reset (new ExportPresetSelector ());
-	timespan_selector.reset (new ExportTimespanSelectorMultiple (_session, profile_manager));
+	timespan_selector.reset (new ExportTimespanSelector (_session, profile_manager));
 	channel_selector.reset (new TrackExportChannelSelector (_session, profile_manager));
 	soundcloud_selector.reset (new SoundcloudExportSelector ());
 	file_notebook.reset (new ExportFileNotebook ());

@@ -22,293 +22,168 @@
  * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
  */
 
-#include <sstream>
+#include <algorithm>
 #include <iomanip>
+#include <set>
+#include <sstream>
+#include <vector>
 
-#include "pbd/enumwriter.h"
-#include "pbd/string_convert.h"
+#include <ytkmm/cellrenderertext.h>
 
-#include "ardour/location.h"
-#include "ardour/types.h"
-#include "ardour/session.h"
 #include "ardour/export_handler.h"
 #include "ardour/export_timespan.h"
-
-#include "temporal/tempo.h"
+#include "ardour/session.h"
+#include "ardour/timecode.h"
 
 #include "export_timespan_selector.h"
 
 #include "pbd/i18n.h"
 
-using namespace Glib;
 using namespace ARDOUR;
-using namespace PBD;
-using std::string;
 
-ExportTimespanSelector::ExportTimespanSelector (ARDOUR::Session * session, ProfileManagerPtr manager, bool multi)
-	: manager (manager)
-	, _realtime_available (false)
-	, time_format_label (_("Show Times as:"), Gtk::ALIGN_START)
+ExportTimespanSelector::ExportTimespanSelector (Session* session, std::shared_ptr<ExportProfileManager> profile, std::string const& fixed_range)
+	: manager (profile)
+	, fixed_id (fixed_range)
+	, realtime_available (false)
+	, syncing (false)
+	, span_label (_("Time Span"), Gtk::ALIGN_START)
 	, realtime_checkbutton (_("Realtime Export"))
 {
 	set_session (session);
 
-	option_hbox.pack_start (time_format_label, false, false, 0);
-	option_hbox.pack_start (time_format_combo, false, false, 6);
-
-	if (multi) {
-		Gtk::Button* b = Gtk::manage (new Gtk::Button (_("Select All")));
-		b->signal_clicked().connect (
-				sigc::bind (
-					sigc::mem_fun (*this, &ExportTimespanSelector::set_selection_state_of_all_timespans), true
-					)
-				);
-		option_hbox.pack_start (*b, false, false, 6);
-
-		b = Gtk::manage (new Gtk::Button (_("Deselect All")));
-		b->signal_clicked().connect (
-				sigc::bind (
-					sigc::mem_fun (*this, &ExportTimespanSelector::set_selection_state_of_all_timespans), false
-					)
-				);
-		option_hbox.pack_start (*b, false, false, 6);
-	}
-	option_hbox.pack_start (realtime_checkbutton, false, false, 6);
-	realtime_checkbutton.set_active (session->config.get_realtime_export ());
-	realtime_checkbutton.set_sensitive (_realtime_available);
-
-	realtime_checkbutton.signal_toggled ().connect (
-			sigc::mem_fun (*this, &ExportTimespanSelector::toggle_realtime)
-			);
-
-	range_scroller.add (range_view);
-
-	pack_start (option_hbox, false, false, 0);
-	pack_start (range_scroller, true, true, 6);
-
-	/*** Combo boxes ***/
-
-	Gtk::TreeModel::iterator iter;
-	Gtk::TreeModel::Row row;
-
-	/* Time format combo */
-
-	time_format_list = Gtk::ListStore::create (time_format_cols);
-	time_format_combo.set_model (time_format_list);
-
-	iter = time_format_list->append();
-	row = *iter;
-	row[time_format_cols.format] = ExportProfileManager::Timecode;
-	row[time_format_cols.label] = _("Timecode");
-
-	iter = time_format_list->append();
-	row = *iter;
-	row[time_format_cols.format] = ExportProfileManager::MinSec;
-	row[time_format_cols.label] = _("Minutes:Seconds");
-
-	iter = time_format_list->append();
-	row = *iter;
-	row[time_format_cols.format] = ExportProfileManager::BBT;
-	row[time_format_cols.label] = _("Bars:Beats");
-
-	time_format_combo.pack_start (time_format_cols.label);
-	time_format_combo.set_active (0);
-
-	time_format_combo.signal_changed().connect (sigc::mem_fun (*this, &ExportTimespanSelector::change_time_format));
-
-	/* Range view */
-
 	range_list = Gtk::ListStore::create (range_cols);
-	// order by location start times
-	range_list->set_sort_column(range_cols.location, Gtk::SORT_ASCENDING);
-	range_list->set_sort_func(range_cols.location, sigc::mem_fun(*this, &ExportTimespanSelector::location_sorter));
-	range_view.set_model (range_list);
-	range_view.set_headers_visible (true);
+	range_combo.set_model (range_list);
+	Gtk::CellRendererText* text = Gtk::manage (new Gtk::CellRendererText ());
+	text->property_ellipsize () = Pango::ELLIPSIZE_END;
+	range_combo.pack_start (*text);
+	range_combo.add_attribute (text->property_text (), range_cols.label);
+	range_combo.set_size_request (140, -1);
+	range_combo.signal_changed ().connect (sigc::mem_fun (*this, &ExportTimespanSelector::selection_changed));
+
+	realtime_checkbutton.set_sensitive (false);
+	realtime_checkbutton.signal_toggled ().connect (sigc::mem_fun (*this, &ExportTimespanSelector::toggle_realtime));
+
+	pack_start (span_label, false, false);
+	pack_start (range_combo, true, true, 6);
+	pack_start (span_times, false, false, 6);
+	pack_end (realtime_checkbutton, false, false);
 }
 
-ExportTimespanSelector::~ExportTimespanSelector ()
+std::string
+ExportTimespanSelector::range_id (Location const* loc) const
 {
-
-}
-
-int
-ExportTimespanSelector::location_sorter(Gtk::TreeModel::iterator a, Gtk::TreeModel::iterator b)
-{
-	Location *l1 = (*a)[range_cols.location];
-	Location *l2 = (*b)[range_cols.location];
-	const Location *ls = _session->locations()->session_range_location();
-
-	// always sort session range first
-	if (l1 == ls)
-		return -1;
-	if (l2 == ls)
-		return +1;
-
-	return l2->start().distance (l1->start()).samples();
-}
-
-void
-ExportTimespanSelector::add_range_to_selection (ARDOUR::Location const * loc, bool rt)
-{
-	ExportTimespanPtr span = _session->get_export_handler()->add_timespan();
-
-	std::string id;
-	if (loc == state->selection_range.get()) {
-		id = "selection";
-	} else {
-		id = loc->id().to_s();
-	}
-
-	span->set_range (loc->start().samples(), loc->end().samples());
-	span->set_name (loc->name());
-	span->set_range_id (id);
-	span->set_realtime (rt);
-	state->timespans->push_back (span);
-}
-
-void
-ExportTimespanSelector::set_time_format_from_state ()
-{
-	Gtk::TreeModel::Children::iterator tree_it;
-	for (tree_it = time_format_list->children().begin(); tree_it != time_format_list->children().end(); ++tree_it) {
-		if (tree_it->get_value (time_format_cols.format) == state->time_format) {
-			time_format_combo.set_active (tree_it);
-		}
-	}
+	return loc == state->selection_range.get () ? "selection" : loc->id ().to_s ();
 }
 
 void
 ExportTimespanSelector::sync_with_manager ()
 {
-	state = manager->get_timespans().front();
-	fill_range_list ();
-	CriticalSelectionChanged();
+	// A preset may replace the profile and all its range objects. Preserve
+	// the choice made in this dialog by ID, never by name or row number.
+	syncing = true;
+	range_list->clear ();
+	state = manager->get_timespans ().front ();
+
+	std::set<std::string> seen;
+	std::vector<Location*> choices;
+	auto add_choice = [&] (Location* loc) {
+		if (!loc || loc->end_sample () <= loc->start_sample ()) {
+			return;
+		}
+		std::string const id = range_id (loc);
+		if ((!fixed_id.empty () && fixed_id != id) || !seen.insert (id).second) {
+			return;
+		}
+		choices.push_back (loc);
+	};
+	for (auto* loc : *state->ranges) {
+		add_choice (loc);
+	}
+	// A missing preset format may interrupt profile loading before the
+	// manager has included the editor selection in its shared range list.
+	add_choice (state->selection_range.get ());
+
+	// Session first, named ranges in timeline order, Loop last.
+	std::stable_sort (choices.begin (), choices.end (), [] (Location const* a, Location const* b) {
+		if (a->is_session_range () != b->is_session_range ()) {
+			return a->is_session_range ();
+		}
+		if (a->is_auto_loop () != b->is_auto_loop ()) {
+			return b->is_auto_loop ();
+		}
+		return a->start_sample () < b->start_sample ();
+	});
+
+	int active = -1;
+	int index = 0;
+	for (auto* loc : choices) {
+		std::string const label = loc->is_session_range () ? _("Session") : (loc->is_auto_loop () ? _("Loop") : loc->name ());
+		auto row = range_list->append ();
+		row->set_value (range_cols.location, loc);
+		row->set_value (range_cols.label, label);
+		if (!fixed_id.empty () || range_id (loc) == selected_id || (active < 0 && loc->is_session_range ())) {
+			active = index;
+		}
+		++index;
+	}
+	range_combo.set_active (active);
+	range_combo.set_sensitive (fixed_id.empty () && !choices.empty ());
+	syncing = false;
+	selection_changed ();
 }
 
 void
-ExportTimespanSelector::allow_realtime_export (bool yn)
+ExportTimespanSelector::selection_changed ()
 {
-	if (_realtime_available == yn) {
+	if (syncing || !state) {
 		return;
 	}
-	_realtime_available = yn;
-	realtime_checkbutton.set_sensitive (_realtime_available);
-	update_timespans ();
+
+	// Clear any multiple selections from older profiles, including the
+	// secondary states used by warnings and the export report.
+	for (auto const& ts : manager->get_timespans ()) {
+		ts->timespans->clear ();
+	}
+	selected_id.clear ();
+	span_times.set_text ("");
+	auto row = range_combo.get_active ();
+	if (row) {
+		Location const* loc = row->get_value (range_cols.location);
+		selected_id = range_id (loc);
+		ExportTimespanPtr span = _session->get_export_handler ()->add_timespan ();
+		span->set_range (loc->start_sample (), loc->end_sample ());
+		span->set_name (loc->name ());
+		span->set_range_id (selected_id);
+		span->set_realtime (realtime_available && _session->config.get_realtime_export ());
+		state->timespans->push_back (span);
+		span_times.set_text (timecode_str (loc->start_sample ()) + " – " + timecode_str (loc->end_sample ()));
+	}
+	CriticalSelectionChanged ();
+}
+
+void
+ExportTimespanSelector::allow_realtime_export (bool allowed)
+{
+	realtime_available = allowed;
+	bool const realtime = allowed && _session->config.get_realtime_export ();
+	syncing = true;
+	realtime_checkbutton.set_sensitive (allowed);
+	realtime_checkbutton.set_active (realtime);
+	syncing = false;
+	if (state && !state->timespans->empty ()) {
+		state->timespans->front ()->set_realtime (realtime);
+	}
 }
 
 void
 ExportTimespanSelector::toggle_realtime ()
 {
-	const bool realtime = !_session->config.get_realtime_export ();
-	_session->config.set_realtime_export (realtime);
-	realtime_checkbutton.set_inconsistent (false);
-	realtime_checkbutton.set_active (realtime);
-
-	for (Gtk::TreeStore::Children::iterator it = range_list->children().begin(); it != range_list->children().end(); ++it) {
-		it->set_value (range_cols.realtime, realtime);
+	if (syncing || !realtime_available) {
+		return;
 	}
-}
-
-void
-ExportTimespanSelector::change_time_format ()
-{
-	state->time_format = time_format_combo.get_active()->get_value (time_format_cols.format);
-
-	for (Gtk::ListStore::Children::iterator it = range_list->children().begin(); it != range_list->children().end(); ++it) {
-		Location * location = it->get_value (range_cols.location);
-		it->set_value (range_cols.label, construct_label (location));
-		it->set_value (range_cols.length, construct_length (location));
-	}
-}
-
-std::string
-ExportTimespanSelector::construct_label (ARDOUR::Location const * location) const
-{
-	std::string label;
-	std::string start;
-	std::string end;
-
-	samplepos_t start_sample = location->start().samples();
-	samplepos_t end_sample = location->end().samples();
-
-	switch (state->time_format) {
-	  case ExportProfileManager::BBT:
-		start = bbt_str (start_sample);
-		end = bbt_str (end_sample);
-		break;
-
-	  case ExportProfileManager::Timecode:
-		start = timecode_str (start_sample);
-		end = timecode_str (end_sample);
-		break;
-
-	  case ExportProfileManager::MinSec:
-		start = ms_str (start_sample);
-		end = ms_str (end_sample);
-		break;
-
-	  case ExportProfileManager::Samples:
-		start = to_string (start_sample);
-		end = to_string (end_sample);
-		break;
-	}
-
-	label += start;
-	label += _(" to ");
-	label += end;
-
-	return label;
-}
-
-std::string
-ExportTimespanSelector::construct_length (ARDOUR::Location const * location) const
-{
-	if (location->length() == 0) {
-		return "";
-	}
-
-	std::stringstream s;
-
-	switch (state->time_format) {
-	case ExportProfileManager::BBT:
-		s << bbt_str (location->length ().samples());
-		break;
-
-	case ExportProfileManager::Timecode:
-	{
-		Timecode::Time tc;
-		_session->timecode_duration (location->length().samples(), tc);
-		tc.print (s);
-		break;
-	}
-
-	case ExportProfileManager::MinSec:
-		s << ms_str (location->length ().samples());
-		break;
-
-	case ExportProfileManager::Samples:
-		s << location->length ().samples();
-		break;
-	}
-
-	return s.str ();
-}
-
-
-std::string
-ExportTimespanSelector::bbt_str (samplepos_t samples) const
-{
-	if (!_session) {
-		return "Error!";
-	}
-
-	std::ostringstream oss;
-	Temporal::BBT_Time time;
-	time = Temporal::TempoMap::use()->bbt_at (timepos_t (samples));
-
-	time.print_padded (oss);
-
-	return oss.str ();
+	_session->config.set_realtime_export (realtime_checkbutton.get_active ());
+	allow_realtime_export (realtime_available);
+	CriticalSelectionChanged ();
 }
 
 std::string
@@ -335,319 +210,3 @@ ExportTimespanSelector::timecode_str (samplecnt_t samples) const
 
 	return oss.str();
 }
-
-std::string
-ExportTimespanSelector::ms_str (samplecnt_t samples) const
-{
-	if (!_session) {
-		return "Error!";
-	}
-
-	std::ostringstream oss;
-	samplecnt_t left;
-	int hrs;
-	int mins;
-	int secs;
-	int sec_promilles;
-
-	left = samples;
-	hrs = (int) floor (left / (_session->sample_rate() * 60.0f * 60.0f));
-	left -= (samplecnt_t) floor (hrs * _session->sample_rate() * 60.0f * 60.0f);
-	mins = (int) floor (left / (_session->sample_rate() * 60.0f));
-	left -= (samplecnt_t) floor (mins * _session->sample_rate() * 60.0f);
-	secs = (int) floor (left / (float) _session->sample_rate());
-	left -= (samplecnt_t) floor ((double)(secs * _session->sample_rate()));
-	sec_promilles = (int) (left * 1000 / (float) _session->sample_rate() + 0.5);
-
-	oss << std::setfill('0') << std::right <<
-	  std::setw(2) <<
-	  hrs << ":" <<
-	  std::setw(2) <<
-	  mins << ":" <<
-	  std::setw(2) <<
-	  secs << "." <<
-	  std::setw(3) <<
-	  sec_promilles;
-
-	return oss.str();
-}
-
-void
-ExportTimespanSelector::update_range_name (std::string const & path, std::string const & new_text)
-{
-	Gtk::TreeStore::iterator it = range_list->get_iter (path);
-	it->get_value (range_cols.location)->set_name (new_text);
-
-	update_timespans ();
-	CriticalSelectionChanged();
-}
-
-void
-ExportTimespanSelector::set_selection_state_of_all_timespans (bool s)
-{
-	for (Gtk::ListStore::Children::iterator it = range_list->children().begin(); it != range_list->children().end(); ++it) {
-		it->set_value (range_cols.selected, s);
-	}
-
-	update_timespans ();
-	CriticalSelectionChanged ();
-}
-
-/*** ExportTimespanSelectorSingle ***/
-
-ExportTimespanSelectorSingle::ExportTimespanSelectorSingle (ARDOUR::Session * session, ProfileManagerPtr manager, std::string range_id) :
-	ExportTimespanSelector (session, manager, false),
-	range_id (range_id)
-{
-	range_scroller.set_policy (Gtk::POLICY_NEVER, Gtk::POLICY_NEVER);
-	range_view.append_column_editable (_("RT"), range_cols.realtime); // 0
-	range_view.append_column_editable (_("Range"), range_cols.name); // 1
-
-	if (Gtk::CellRendererToggle * renderer = dynamic_cast<Gtk::CellRendererToggle *> (range_view.get_column_cell_renderer (0))) {
-		renderer->signal_toggled().connect (sigc::hide (sigc::mem_fun (*this, &ExportTimespanSelectorSingle::update_timespans)));
-	}
-
-	if (Gtk::CellRendererText * renderer = dynamic_cast<Gtk::CellRendererText *> (range_view.get_column_cell_renderer (1))) {
-		renderer->signal_edited().connect (sigc::mem_fun (*this, &ExportTimespanSelectorSingle::update_range_name));
-	}
-
-	Gtk::CellRendererText * label_render = Gtk::manage (new Gtk::CellRendererText());
-	Gtk::TreeView::Column * label_col = Gtk::manage (new Gtk::TreeView::Column (_("Time Span"), *label_render));
-	label_col->add_attribute (label_render->property_markup(), range_cols.label);
-	range_view.append_column (*label_col); // 2
-
-	range_view.append_column (_("Length"), range_cols.length); // 3
-	range_view.append_column (_("Creation Date"), range_cols.date); // 4
-
-	Gtk::TreeViewColumn* range_col = range_view.get_column (1); // "Range"
-	range_col->set_sort_column (range_cols.name);
-
-	Gtk::TreeViewColumn* time_span_col = range_view.get_column (2); // "Time Span"
-	time_span_col->set_sort_column (range_cols.start);
-
-	Gtk::TreeViewColumn* length_col = range_view.get_column (3); // "Length"
-	length_col->set_sort_column (range_cols.length_actual);
-
-	Gtk::TreeViewColumn* date_col = range_view.get_column (4); // "Creation Date"
-	date_col->set_sort_column (range_cols.timestamp);
-}
-
-void
-ExportTimespanSelectorSingle::allow_realtime_export (bool yn)
-{
-	ExportTimespanSelector::allow_realtime_export (yn);
-	range_view.get_column (0)->set_visible (_realtime_available);
-}
-
-void
-ExportTimespanSelectorSingle::fill_range_list ()
-{
-	if (!state) { return; }
-	const bool realtime = _session->config.get_realtime_export ();
-
-	std::string id;
-	if (!range_id.compare (X_("selection"))) {
-		id = state->selection_range->id().to_s();
-	} else {
-		id = range_id;
-	}
-
-	range_list->clear();
-	state->timespans->clear();
-
-	Gtk::TreeModel::iterator iter;
-	Gtk::TreeModel::Row row;
-	for (LocationList::const_iterator it = state->ranges->begin(); it != state->ranges->end(); ++it) {
-
-		if (!(*it)->id().to_s().compare (id)) {
-			iter = range_list->append();
-			row = *iter;
-
-			row[range_cols.location] = *it;
-			row[range_cols.selected] = true;
-			row[range_cols.realtime] = realtime;
-			row[range_cols.name] = (*it)->name();
-			row[range_cols.label] = construct_label (*it);
-			row[range_cols.length] = construct_length (*it);
-			//the actual samplecnt_t for sorting
-			row[range_cols.length_actual] = (*it)->length().samples();
-
-			//start samplecnt_t for sorting
-			row[range_cols.start] = (*it)->start().samples();
-
-			Glib::DateTime gdt(Glib::DateTime::create_now_local ((*it)->timestamp()));
-			row[range_cols.timestamp] = (*it)->timestamp();
-			row[range_cols.date] = gdt.format ("%F %H:%M");;
-
-
-			add_range_to_selection (*it, false);
-
-			break;
-		}
-	}
-
-	set_time_format_from_state();
-}
-
-void
-ExportTimespanSelectorSingle::update_timespans ()
-{
-	state->timespans->clear();
-	const bool realtime = _session->config.get_realtime_export ();
-	bool inconsistent = false;
-	bool rt_match = false;
-
-	for (Gtk::TreeStore::Children::iterator it = range_list->children().begin(); it != range_list->children().end(); ++it) {
-		add_range_to_selection (it->get_value (range_cols.location), it->get_value (range_cols.realtime) && _realtime_available);
-		if (it->get_value (range_cols.realtime) != realtime) {
-			inconsistent = true;
-		} else {
-			rt_match = true;
-		}
-	}
-	if (!rt_match) {
-		realtime_checkbutton.set_inconsistent (false);
-		realtime_checkbutton.set_active (!realtime);
-	} else {
-		realtime_checkbutton.set_inconsistent (inconsistent);
-	}
-}
-
-/*** ExportTimespanSelectorMultiple ***/
-
-ExportTimespanSelectorMultiple::ExportTimespanSelectorMultiple (ARDOUR::Session * session, ProfileManagerPtr manager) :
-  ExportTimespanSelector (session, manager, true)
-{
-	range_scroller.set_policy (Gtk::POLICY_AUTOMATIC, Gtk::POLICY_AUTOMATIC);
-	range_view.append_column_editable ("", range_cols.selected);
-	range_view.append_column_editable (_("RT"), range_cols.realtime);
-	range_view.append_column_editable (_("Range"), range_cols.name);
-
-	if (Gtk::CellRendererToggle * renderer = dynamic_cast<Gtk::CellRendererToggle *> (range_view.get_column_cell_renderer (0))) {
-		renderer->signal_toggled().connect (sigc::hide (sigc::mem_fun (*this, &ExportTimespanSelectorMultiple::update_selection)));
-	}
-	if (Gtk::CellRendererToggle * renderer = dynamic_cast<Gtk::CellRendererToggle *> (range_view.get_column_cell_renderer (1))) {
-		renderer->signal_toggled().connect (sigc::hide (sigc::mem_fun (*this, &ExportTimespanSelectorMultiple::update_selection)));
-	}
-	if (Gtk::CellRendererText * renderer = dynamic_cast<Gtk::CellRendererText *> (range_view.get_column_cell_renderer (2))) {
-		renderer->signal_edited().connect (sigc::mem_fun (*this, &ExportTimespanSelectorMultiple::update_range_name));
-	}
-
-	Gtk::CellRendererText * label_render = Gtk::manage (new Gtk::CellRendererText());
-	Gtk::TreeView::Column * label_col = Gtk::manage (new Gtk::TreeView::Column (_("Time Span"), *label_render));
-	label_col->add_attribute (label_render->property_markup(), range_cols.label);
-	range_view.append_column (*label_col); // 3
-
-	range_view.append_column (_("Length"), range_cols.length); // 4
-	range_view.append_column (_("Creation Date"), range_cols.date); // 5
-
-	Gtk::TreeViewColumn* range_col = range_view.get_column (2); // "Range"
-	range_col->set_sort_column (range_cols.name);
-
-	Gtk::TreeViewColumn* time_span_col = range_view.get_column (3); // "Time Span"
-	time_span_col->set_sort_column (range_cols.start);
-
-	Gtk::TreeViewColumn* length_col = range_view.get_column (4); // "Length"
-	length_col->set_sort_column (range_cols.length_actual);
-
-	Gtk::TreeViewColumn* date_col = range_view.get_column (5); // "Creation Date"
-	date_col->set_sort_column (range_cols.timestamp);
-}
-
-void
-ExportTimespanSelectorMultiple::allow_realtime_export (bool yn)
-{
-	ExportTimespanSelector::allow_realtime_export (yn);
-	range_view.get_column (1)->set_visible (_realtime_available);
-}
-
-void
-ExportTimespanSelectorMultiple::fill_range_list ()
-{
-	if (!state) { return; }
-	const bool realtime = _session->config.get_realtime_export ();
-
-	range_list->clear();
-
-	Gtk::TreeModel::iterator iter;
-	Gtk::TreeModel::Row row;
-	for (LocationList::const_iterator it = state->ranges->begin(); it != state->ranges->end(); ++it) {
-
-		iter = range_list->append();
-		row = *iter;
-
-		row[range_cols.location] = *it;
-		row[range_cols.selected] = false;
-		row[range_cols.realtime] = realtime;
-		row[range_cols.name] = (*it)->name();
-		row[range_cols.label] = construct_label (*it);
-		row[range_cols.length] = construct_length (*it);
-		//the actual samplecnt_t for sorting
-		row[range_cols.length_actual] = (*it)->length().samples();
-
-		//start samplecnt_t for sorting
-		row[range_cols.start] = (*it)->start().samples();
-
-		Glib::DateTime gdt(Glib::DateTime::create_now_local ((*it)->timestamp()));
-		row[range_cols.timestamp] = (*it)->timestamp();
-		row[range_cols.date] = gdt.format ("%F %H:%M");;
-
-	}
-
-	set_selection_from_state ();
-}
-
-void
-ExportTimespanSelectorMultiple::set_selection_from_state ()
-{
-	Gtk::TreeModel::Children::iterator tree_it;
-
-	for (TimespanList::iterator it = state->timespans->begin(); it != state->timespans->end(); ++it) {
-		string id = (*it)->range_id();
-		for (tree_it = range_list->children().begin(); tree_it != range_list->children().end(); ++tree_it) {
-			Location * loc = tree_it->get_value (range_cols.location);
-
-			if ((id == "selection" && loc == state->selection_range.get()) ||
-			    (id == loc->id().to_s())) {
-				tree_it->set_value (range_cols.selected, true);
-				tree_it->set_value (range_cols.realtime, (*it)->realtime ());
-			}
-		}
-	}
-
-	set_time_format_from_state();
-}
-
-void
-ExportTimespanSelectorMultiple::update_selection ()
-{
-	update_timespans ();
-	CriticalSelectionChanged ();
-}
-
-void
-ExportTimespanSelectorMultiple::update_timespans ()
-{
-	state->timespans->clear();
-	const bool realtime = _session->config.get_realtime_export ();
-	bool inconsistent = false;
-	bool rt_match = false;
-
-	for (Gtk::TreeStore::Children::iterator it = range_list->children().begin(); it != range_list->children().end(); ++it) {
-		if (it->get_value (range_cols.selected)) {
-			add_range_to_selection (it->get_value (range_cols.location), it->get_value (range_cols.realtime) && _realtime_available);
-		}
-		if (it->get_value (range_cols.realtime) != realtime) {
-			inconsistent = true;
-		} else {
-			rt_match = true;
-		}
-	}
-	if (!rt_match) {
-		realtime_checkbutton.set_inconsistent (false);
-		realtime_checkbutton.set_active (!realtime);
-	} else {
-		realtime_checkbutton.set_inconsistent (inconsistent);
-	}
-}
-

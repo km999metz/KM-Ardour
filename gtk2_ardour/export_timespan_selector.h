@@ -23,177 +23,56 @@
 
 #pragma once
 
-#include <ctime>
-#include <list>
 #include <memory>
-
-#include "audio_clock.h"
-
-#ifdef interface
-#undef interface
-#endif
-
+#include <string>
 
 #include <ytkmm/box.h>
 #include <ytkmm/checkbutton.h>
 #include <ytkmm/combobox.h>
 #include <ytkmm/label.h>
 #include <ytkmm/liststore.h>
-#include <ytkmm/scrolledwindow.h>
-#include <ytkmm/treemodel.h>
-#include <ytkmm/treestore.h>
-#include <ytkmm/treeview.h>
 
 #include "ardour/export_profile_manager.h"
 #include "ardour/session_handle.h"
-#include "ardour/types.h"
 
-namespace ARDOUR {
-	class Location;
-	class ExportTimespan;
-	class ExportHandler;
-}
-
-using ARDOUR::CDMarkerFormat;
-using ARDOUR::samplecnt_t;
-
-/// Timespan Selector base
-class ExportTimespanSelector : public Gtk::VBox, public ARDOUR::SessionHandlePtr
+/** One time span shared by every output on the File format page. */
+class ExportTimespanSelector : public Gtk::HBox, public ARDOUR::SessionHandlePtr
 {
-protected:
-	typedef std::list<ARDOUR::Location*>                    LocationList;
-	typedef std::shared_ptr<ARDOUR::ExportHandler>        HandlerPtr;
-	typedef std::shared_ptr<ARDOUR::ExportProfileManager> ProfileManagerPtr;
-
-	typedef std::list<ARDOUR::ExportTimespanPtr>           TimespanList;
-	typedef std::shared_ptr<TimespanList>                TimespanListPtr;
-	typedef ARDOUR::ExportProfileManager::TimespanStatePtr TimespanStatePtr;
-
 public:
-	ExportTimespanSelector (ARDOUR::Session* session, ProfileManagerPtr manager, bool multi);
-
-	virtual ~ExportTimespanSelector ();
+	ExportTimespanSelector (ARDOUR::Session*, std::shared_ptr<ARDOUR::ExportProfileManager>,
+	                        std::string const& fixed_range = std::string ());
 
 	void sync_with_manager ();
-	virtual void allow_realtime_export (bool);
-
+	void allow_realtime_export (bool);
 	sigc::signal<void> CriticalSelectionChanged;
 
-protected:
-	ProfileManagerPtr manager;
-	TimespanStatePtr  state;
-	bool              _realtime_available;
+private:
+	std::string range_id (ARDOUR::Location const*) const;
+	std::string timecode_str (ARDOUR::samplecnt_t) const;
+	void        selection_changed ();
+	void        toggle_realtime ();
 
-	virtual void fill_range_list ()  = 0;
-	virtual void update_timespans () = 0;
-
-	void add_range_to_selection (ARDOUR::Location const* loc, bool rt);
-	void set_time_format_from_state ();
-	void toggle_realtime ();
-
-	void change_time_format ();
-
-	std::string construct_label (ARDOUR::Location const* location) const;
-	std::string construct_length (ARDOUR::Location const* location) const;
-	std::string bbt_str (samplepos_t samples) const;
-	std::string timecode_str (samplecnt_t samples) const;
-	std::string ms_str (samplecnt_t samples) const;
-
-	void update_range_name (std::string const& path, std::string const& new_text);
-
-	void set_selection_state_of_all_timespans (bool);
-	int  location_sorter (Gtk::TreeModel::iterator a, Gtk::TreeModel::iterator b);
-
-	/*** GUI components ***/
-
-	Gtk::HBox        option_hbox;
-	Gtk::Label       time_format_label;
-	Gtk::CheckButton realtime_checkbutton;
-
-	/* Time format */
-
-	typedef ARDOUR::ExportProfileManager::TimeFormat TimeFormat;
-
-	struct TimeFormatCols : public Gtk::TreeModelColumnRecord {
-	public:
-		Gtk::TreeModelColumn<TimeFormat>  format;
-		Gtk::TreeModelColumn<std::string> label;
-
-		TimeFormatCols ()
-		{
-			add (format);
-			add (label);
-		}
-	};
-	TimeFormatCols               time_format_cols;
-	Glib::RefPtr<Gtk::ListStore> time_format_list;
-	Gtk::ComboBox                time_format_combo;
-
-	/* View */
+	std::shared_ptr<ARDOUR::ExportProfileManager> manager;
+	ARDOUR::ExportProfileManager::TimespanStatePtr state;
+	const std::string fixed_id;
+	std::string       selected_id;
+	bool              realtime_available;
+	bool              syncing;
 
 	struct RangeCols : public Gtk::TreeModelColumnRecord {
-	public:
-		Gtk::TreeModelColumn<ARDOUR::Location*>   location;
-		Gtk::TreeModelColumn<std::string>         label;
-		Gtk::TreeModelColumn<bool>                selected;
-		Gtk::TreeModelColumn<bool>                realtime;
-		Gtk::TreeModelColumn<std::string>         name;
-		Gtk::TreeModelColumn<std::string>         length;
-		Gtk::TreeModelColumn<std::string>         date;
-		Gtk::TreeModelColumn<time_t>              timestamp;
-		Gtk::TreeModelColumn<ARDOUR::samplecnt_t> length_actual;
-		Gtk::TreeModelColumn<ARDOUR::samplecnt_t> start;
+		Gtk::TreeModelColumn<ARDOUR::Location*> location;
+		Gtk::TreeModelColumn<std::string>       label;
 
 		RangeCols ()
 		{
 			add (location);
 			add (label);
-			add (selected);
-			add (realtime);
-			add (name);
-			add (length);
-			add (date);
-			add (timestamp);
-			add (length_actual);
-			add (start);
 		}
-	};
-	RangeCols range_cols;
+	} range_cols;
 
 	Glib::RefPtr<Gtk::ListStore> range_list;
-	Gtk::TreeView                range_view;
-
-	Gtk::ScrolledWindow range_scroller;
+	Gtk::Label                   span_label;
+	Gtk::ComboBox                range_combo;
+	Gtk::Label                   span_times;
+	Gtk::CheckButton             realtime_checkbutton;
 };
-
-/// Allows selecting multiple timespans
-class ExportTimespanSelectorMultiple : public ExportTimespanSelector
-{
-public:
-	ExportTimespanSelectorMultiple (ARDOUR::Session* session, ProfileManagerPtr manager);
-
-	void allow_realtime_export (bool);
-
-private:
-	virtual void fill_range_list ();
-
-	void set_selection_from_state ();
-	void update_selection ();
-	void update_timespans ();
-};
-
-/// Displays one timespan
-class ExportTimespanSelectorSingle : public ExportTimespanSelector
-{
-public:
-	ExportTimespanSelectorSingle (ARDOUR::Session* session, ProfileManagerPtr manager, std::string range_id);
-
-	void allow_realtime_export (bool);
-
-private:
-	virtual void fill_range_list ();
-	void         update_timespans ();
-
-	std::string range_id;
-};
-
