@@ -1284,7 +1284,7 @@ Route::plugin_state_for_history (std::shared_ptr<Processor> const& processor) co
 	} guard (pi);
 	PBD::Mutex::Lock lx (AudioEngine::instance ()->process_lock ());
 	XMLNode& state = processor->get_state ();
-	/* The track FX button is a temporary audition. History, like session
+	/* The FX button is a temporary audition. History, like session
 	 * saving, retains the underlying activation state. */
 	PBD::Mutex::Lock lm (_fx_bypass_lock);
 	auto i = _fx_bypass_states.find (processor);
@@ -1534,6 +1534,10 @@ Route::km_update_bypassed_fx (std::shared_ptr<Processor> const& processor, bool 
 void
 Route::set_fx_bypassed (bool bypass)
 {
+	if (!is_normal_route () && !is_master ()) {
+		return;
+	}
+	bool const plugins_only = !is_track ();
 	/* Keep the processors alive while notifying observers outside both locks. */
 	ProcessorList enable, disable;
 	bool changed;
@@ -1552,10 +1556,9 @@ Route::set_fx_bypassed (bool bypass)
 				}
 				std::shared_ptr<PluginInsert> pi = std::dynamic_pointer_cast<PluginInsert> (proc);
 				std::shared_ptr<Send> send = std::dynamic_pointer_cast<Send> (proc);
-				if (is_master ()) {
-					/* A mastering audition compares plug-ins only. Preserve Master
-					 * sends, external routing and the native gain/output stages.
-					 */
+				if (plugins_only) {
+					/* Master, regular buses and folders keep their sends,
+					 * external routing and native gain/output stages. */
 					if (!pi) { continue; }
 				} else if ((!pi && !send && !std::dynamic_pointer_cast<PortInsert> (proc)) ||
 				           (pi && (pi->is_channelstrip () || pi->is_instrument ())) ||

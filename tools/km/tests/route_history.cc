@@ -365,38 +365,48 @@ GroupFixture check_plugin_groups (Session& session)
 	return f;
 }
 
-struct MasterFXFixture {
-	PBD::ID pre, post, off;
+struct BusFXFixture {
+	PBD::ID route_id, pre, post, off;
 };
 
-MasterFXFixture check_master_fx (Session& session)
+BusFXFixture check_bus_fx (Session& session, std::shared_ptr<Route> const& bus)
 {
-	auto master = session.master_out ();
-	require (master && master->is_master (), "find Master bus");
+	require (bus && !bus->is_track (), "find FX test bus");
 	auto pre = insert (session, "urn:ardour:a-eq");
 	auto post = insert (session, "urn:ardour:a-comp");
 	auto off = insert (session, "urn:ardour:a-eq");
-	require (master->add_processor (pre, PreFader) == 0 &&
-	         master->add_processor (post, PostFader) == 0 &&
-	         master->add_processor (off, PostFader) == 0, "add pre- and post-fader Master plug-ins");
+	require (bus->add_processor (pre, PreFader) == 0 &&
+	         bus->add_processor (post, PostFader) == 0 &&
+	         bus->add_processor (off, PostFader) == 0, "add pre- and post-fader bus plug-ins");
 	pre->activate ();
 	post->activate ();
 	off->deactivate ();
-	auto const gain = master->gain_control ()->get_value ();
-	bool const amp_active = master->amp ()->active ();
-	bool const outs_active = master->main_outs ()->active ();
-	master->set_fx_bypassed (true);
-	require (master->fx_bypassed () && !pre->active () && !post->active () && !off->active (),
-	         "Master FX bypasses every inserted plug-in");
-	require (master->gain_control ()->get_value () == gain &&
-	         master->amp ()->active () == amp_active && master->main_outs ()->active () == outs_active,
-	         "Master fader and output remain unchanged");
-	master->set_fx_bypassed (true);
-	master->set_fx_bypassed (false);
-	require (!master->fx_bypassed () && pre->active () && post->active () && !off->active (),
-	         "Master FX restores mixed original activation states");
-	master->set_fx_bypassed (true);
-	return {pre->id (), post->id (), off->id ()};
+	auto const gain = bus->gain_control ()->get_value ();
+	bool const amp_active = bus->amp ()->active ();
+	bool const outs_active = bus->main_outs ()->active ();
+	bus->set_fx_bypassed (true);
+	require (bus->fx_bypassed () && !pre->active () && !post->active () && !off->active (),
+	         "FX bypasses every inserted plug-in on " + bus->name ());
+	require (bus->gain_control ()->get_value () == gain &&
+	         bus->amp ()->active () == amp_active && bus->main_outs ()->active () == outs_active,
+	         "fader and output remain unchanged on " + bus->name ());
+	bus->set_fx_bypassed (true);
+	bus->set_fx_bypassed (false);
+	require (!bus->fx_bypassed () && pre->active () && post->active () && !off->active (),
+	         "FX restores mixed original activation states on " + bus->name ());
+	bus->set_fx_bypassed (true);
+	return {bus->id (), pre->id (), post->id (), off->id ()};
+}
+
+void check_bus_fx_reopened (Session& session, BusFXFixture const& f)
+{
+	auto bus = route (session, f.route_id);
+	require (!bus->fx_bypassed (), "FX audition is temporary on " + bus->name ());
+	auto pre = bus->processor_by_id (f.pre);
+	auto post = bus->processor_by_id (f.post);
+	auto off = bus->processor_by_id (f.off);
+	require (pre && post && off && pre->active () && post->active () && !off->active (),
+	         "normal activation states saved during bypass on " + bus->name ());
 }
 
 void check_plugin_rename (Session& session, Fixture const& f)
@@ -696,6 +706,23 @@ void km_route_history_checks (std::string const& directory)
 	SessionPointer session (SessionUtils::create_session (directory, "Route History Check", 48000), SessionUtils::unload_session);
 	require (bool (session), "create lifecycle test session");
 	Fixture fixture = run_checks (*session);
+	BusFXFixture folder_fx, sink_fx;
+	{
+		auto folder = route (*session, fixture.folder);
+		auto sink = route (*session, fixture.sink);
+		auto senders = std::make_shared<RouteList> ();
+		senders->push_back (folder);
+		session->add_internal_sends (sink, PostFader, senders);
+		auto send = folder->internal_send_for (sink);
+		require (bool (send), "create outgoing folder send");
+		send->activate ();
+		folder_fx = check_bus_fx (*session, folder);
+		require (send->active () && folder->internal_send_for (sink) == send, "folder FX preserves its outgoing send");
+		require (!sink->fx_bypassed () && !route (*session, fixture.audio)->fx_bypassed (),
+		         "folder FX leaves downstream bus and member track independent");
+		sink_fx = check_bus_fx (*session, sink);
+		check_folder (*session, fixture);
+	}
 	require (session->save_state ("", false, false, false) == 0, "save restored routes");
 	session.reset ();
 	session.reset (SessionUtils::load_session (directory, "Route History Check", false));
@@ -705,6 +732,9 @@ void km_route_history_checks (std::string const& directory)
 	check_audio (*session, fixture);
 	check_midi (*session, fixture);
 	check_folder (*session, fixture);
+	check_bus_fx_reopened (*session, folder_fx);
+	check_bus_fx_reopened (*session, sink_fx);
+	std::cout << "PASS bus and folder FX bypass, mixed states, routing, sends and save/reopen\n";
 	require (route (*session, fixture.audio)->processor_by_id (fixture.eq)->name () == eq_label, "reopened instance label");
 	std::cout << "PASS save/reopen retains restored routes, media, plugins and folder routing\n";
 
@@ -774,7 +804,8 @@ void km_route_history_checks (std::string const& directory)
 	};
 	verify_import ();
 	auto const groups = check_plugin_groups (*session);
-	auto const master_fx = check_master_fx (*session);
+	require (session->master_out () && session->master_out ()->is_master (), "find Master bus");
+	auto const master_fx = check_bus_fx (*session, session->master_out ());
 	expect_groups (*session, groups, {true, false, false});
 	require (session->save_state ("", false, false, false) == 0, "save imported tracks");
 	session.reset ();
@@ -782,13 +813,7 @@ void km_route_history_checks (std::string const& directory)
 	session.reset (SessionUtils::load_session (destination, "Track Import", false));
 	require (bool (session), "reopen destination without packages");
 	verify_import ();
-	auto master = session->master_out ();
-	require (master && !master->fx_bypassed (), "Master audition is temporary after reopening");
-	auto pre = master->processor_by_id (master_fx.pre);
-	auto post = master->processor_by_id (master_fx.post);
-	auto off = master->processor_by_id (master_fx.off);
-	require (pre && post && off && pre->active () && post->active () && !off->active (),
-	         "Master saves normal activation states even during bypass");
+	check_bus_fx_reopened (*session, master_fx);
 	std::cout << "PASS Master FX bypass, restoration, track independence and save/reopen\n";
 	std::cout << "PASS independent audio and MIDI track imports retain media, automation and plugins after reopening\n";
 	expect_groups (*session, groups, {true, false, false});

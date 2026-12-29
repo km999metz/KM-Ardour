@@ -290,7 +290,7 @@ Editor::Editor ()
 	, videotl_group (nullptr)
 	, videotl_bar_height (4)
 	, _region_boundary_cache_dirty (true)
-	, edit_packer (5, 4, true)
+	, edit_packer (2, 6, false)
 	, unused_adjustment (0.0, 0.0, 10.0, 400.0)
 	, controls_layout (unused_adjustment, vertical_adjustment)
 	, _scroll_callbacks (0)
@@ -479,11 +479,10 @@ Editor::Editor ()
 		controls_layout.signal_expose_event ().connect (sigc::bind (sigc::ptr_fun (&ArdourWidgets::ArdourIcon::expose_with_text), &controls_layout, ArdourWidgets::ArdourIcon::ShadedPlusSign, _("Right-click\nor Double-click here\nto add Track, Bus,\n or VCA.")));
 	}
 
-	HSeparator* separator = manage (new HSeparator());
-	separator->set_name("TrackSeparator");
-	separator->set_size_request(-1, 1);
-	separator->show();
-	edit_controls_vbox.pack_end (*separator, false, false);
+	_track_header_separator.set_name ("TrackSeparator");
+	_track_header_separator.set_size_request (-1, 1);
+	_track_header_separator.show ();
+	edit_controls_vbox.pack_end (_track_header_separator, false, false);
 
 	controls_layout.set_name ("EditControlsBase");
 	g_object_set_data (G_OBJECT (controls_layout.gobj ()), "km-scroll-navigation", GINT_TO_POINTER (1));
@@ -533,12 +532,22 @@ Editor::Editor ()
 	/* track controls */
 	edit_packer.attach (_group_tabs_column,      1, 2, 1, 2,    FILL,        FILL|EXPAND, 0, 0);
 	edit_packer.attach (_track_controls_column,  2, 3, 1, 2,    FILL,        FILL|EXPAND, 0, 0);
+	/* Keep the divider outside both the track drag targets and the canvas. */
+	_track_header_divider.set_name ("Divider");
+	_track_header_divider.set_size_request (std::max (6, (int) ceil (6 * UIConfiguration::instance().get_ui_scale ())), -1);
+	_track_header_divider.add_events (Gdk::BUTTON_PRESS_MASK | Gdk::BUTTON_RELEASE_MASK | Gdk::POINTER_MOTION_MASK |
+	                                 Gdk::ENTER_NOTIFY_MASK | Gdk::LEAVE_NOTIFY_MASK);
+	_track_header_divider.add (*manage (new Gtk::VSeparator));
+	_track_header_divider.signal_event ().connect (sigc::mem_fun (*this, &Editor::track_header_divider_event), false);
+	set_tooltip (_track_header_divider, _("Drag to resize track headers. Double-click to restore automatic width."));
+	edit_packer.attach (_track_header_divider,   3, 4, 0, 2,    FILL,        FILL|EXPAND, 0, 0);
+	_track_header_divider.show_all ();
 	/* canvas */
-	edit_packer.attach (*_track_canvas_viewport, 3, 4, 0, 2,    FILL|EXPAND, FILL|EXPAND, 0, 0);
+	edit_packer.attach (*_track_canvas_viewport, 4, 5, 0, 2,    FILL|EXPAND, FILL|EXPAND, 0, 0);
 	/* vertical summary */
 	_vsummary_frame.set_name("SummaryFrame");
 	_vsummary_frame.add(*_vsummary);
-	edit_packer.attach (_vsummary_frame,         4, 5, 1, 2,    FILL,        FILL|EXPAND, 0, 0);
+	edit_packer.attach (_vsummary_frame,         5, 6, 1, 2,    FILL,        FILL|EXPAND, 0, 0);
 	_vsummary->set_size_request(20 * UIConfiguration::instance().get_ui_scale(), -1);
 
 	PresentationInfo::Change.connect (*this, MISSING_INVALIDATOR, std::bind (&Editor::presentation_info_changed, this, _1), gui_context());
@@ -2301,6 +2310,10 @@ Editor::set_state (const XMLNode& node, int version)
 	update_section_box ();
 
 	node.get_property ("mixer-width", editor_mixer_strip_width);
+	_track_header_drag_width = 0;
+	_track_header_width = 0;
+	node.get_property ("km-track-header-width", _track_header_width);
+	reset_controls_layout_width ();
 
 	ZoomFocus zf;
 	if (!node.get_property ("zoom-focus", zf)) {
@@ -2443,6 +2456,7 @@ Editor::get_state () const
 	node->add_child_nocopy (Tabbable::get_state());
 
 	node->set_property("edit-vertical-pane-size", editor_summary_pane.get_absolute_divider());
+	node->set_property ("km-track-header-width", _track_header_width);
 
 	maybe_add_mixer_strip_width (*node);
 
@@ -3443,6 +3457,55 @@ Editor::override_visible_track_count ()
 {
 	_visible_track_count = -1;
 	visible_tracks_selector.set_text (_("*"));
+}
+
+bool
+Editor::track_header_divider_event (GdkEvent* ev)
+{
+	switch (ev->type) {
+	case GDK_ENTER_NOTIFY:
+		_track_header_divider.get_window ()->set_cursor (*_cursors->expand_left_right);
+		_track_header_divider.set_state (Gtk::STATE_ACTIVE);
+		return false;
+	case GDK_LEAVE_NOTIFY:
+		_track_header_divider.set_state (Gtk::STATE_NORMAL);
+		return false;
+	case GDK_2BUTTON_PRESS:
+		if (ev->button.button != 1) { return false; }
+		_track_header_drag_width = 0;
+		_track_header_width = 0;
+		reset_controls_layout_width ();
+		instant_save ();
+		return true;
+	case GDK_BUTTON_PRESS:
+		if (ev->button.button != 1) { return false; }
+		_track_header_drag_width = _track_controls_column.get_width ();
+		_track_header_drag_x = ev->button.x_root;
+		return true;
+	case GDK_MOTION_NOTIFY: {
+		if (!_track_header_drag_width || !(ev->motion.state & GDK_BUTTON1_MASK)) { return false; }
+		// Use screen coordinates because the divider moves under the pointer.
+		int const delta = (int) std::round (ev->motion.x_root - _track_header_drag_x);
+		int const width = std::max (0, std::min (_track_header_drag_width + delta, track_header_width_limit ()));
+		if (width != _track_header_width) {
+			_track_header_width = width;
+			reset_controls_layout_width ();
+		}
+		return true;
+	}
+	case GDK_BUTTON_RELEASE:
+		if (ev->button.button != 1 || !_track_header_drag_width) { return false; }
+		_track_header_drag_width = 0;
+		instant_save ();
+		return true;
+	case GDK_GRAB_BROKEN:
+	case GDK_UNMAP:
+		_track_header_drag_width = 0;
+		break;
+	default:
+		break;
+	}
+	return false;
 }
 
 bool

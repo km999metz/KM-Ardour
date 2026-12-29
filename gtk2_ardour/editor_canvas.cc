@@ -427,14 +427,23 @@ Editor::motion_track (ArdourCanvas::Duple const & pos)
 	xcursor->set_position (xc);
 }
 
+int
+Editor::track_header_width_limit () const
+{
+	// Leave room for the timeline even if a song reopens on a smaller screen.
+	return edit_packer.get_width () * 2 / 3;
+}
+
 void
 Editor::reset_controls_layout_width ()
 {
-	GtkRequisition req = { 0, 0 };
-	gint w;
-
-	req = edit_controls_vbox.size_request ();
-	w = std::max (req.width, _pinned_master_controls.size_request ().width);
+	// Gtk::Layout sizes its child to its requisition. Widen the existing
+	// bottom separator so the name cells expand, while the actual controls
+	// still determine the minimum width when dragging back to the left.
+	int const pinned = _pinned_master_controls.size_request ().width;
+	int const requested = std::min (_track_header_width, track_header_width_limit ());
+	_track_header_separator.set_size_request (std::max (1, std::max (pinned, requested)), 1);
+	int const w = std::max (edit_controls_vbox.size_request ().width, pinned);
 
 	/* the controls layout has no horizontal scrolling, its visible
 	   width is always equal to the total width of its contents.

@@ -58,6 +58,19 @@ The name is local to that instance. The tooltip shows the original product
 name, and the reset arrow in the dialog restores it. Undo and Redo change
 only the label. Save the song to retain it when reopening.
 
+## Track header width
+
+Drag the vertical divider between the track headers and the timeline to
+give longer names more space. Pinned and scrolling headers resize together.
+The width is saved with the song's editor settings when you release the
+mouse. Double-click the divider to restore automatic sizing.
+
+The controls set the minimum width. The divider lets the headers use up to
+two thirds of the editor, with the saved value retained if the window
+temporarily gets smaller. On Mac, check a long name beside the FX button,
+pin and unpin a track, expand a folder, scroll, and reopen the song. Check
+that dragging a track or its bottom edge still moves or resizes the row.
+
 ## Track header menu
 
 Right-click a track header for **DELETE**, **Pin to Top**, **Duplicate...**,
@@ -681,30 +694,29 @@ session and change theme; confirm the header follows its track, the selected
 header remains distinguishable, and the gray area behind the waveform stays
 gray. Compilation and package smoke checks do not constitute this visual test.
 
-## Track and Master FX Bypass
+## FX bypass on tracks, buses and Master
 
-The FX button beside Solo in each audio and MIDI track header temporarily hard-bypasses
-user-visible effect inserts, external inserts and sends. Master has its own FX
-button in the matching header position. Master FX bypasses all user-inserted
-plug-ins, including both pre- and post-fader effects, while retaining the
-Master fader, sends and output routing. Click again to restore
-the original hard activation states; native plug-in bypass controls, parameter
-automation, fader, pan and routing are not rewritten. In the default theme the FX button turns yellow while
-bypassed. A MIDI instrument keeps playing while its track effects are bypassed. The route owns the snapshot; ordinary session saving writes the
-original activation states so a temporary audition does not permanently disable
-the effects on reopening. Newly added processors are picked up on chain change.
-Freezing a track ends the audition first so the normal chain is rendered.
-Track FX leaves instruments, internal monitoring, already-frozen tracks,
-region effects and downstream bus/master processing unchanged. Master FX
-does not change the effects on any other track or bus. Avoid changing individual
-processor bypass controls during the temporary audition.
+Click **FX** on a header to bypass processing temporarily. The button
+turns yellow in the default theme. Click again to restore each plug-in's
+previous state, including any that were already bypassed.
 
-The native route-history test exercises Master pre- and post-fader inserts,
-mixed enabled/bypassed states, track independence, unchanged fader/output,
-and saving/reopening during the audition. Interactive Mac checks still
-include clicking the Master and track FX buttons during playback, verifying
-the yellow bypass indicator, adding a plug-in while bypassed, and testing
-with the user's mastering plug-ins.
+- **Master, ordinary buses and folder buses** bypass the plug-ins before
+  and after that bus's fader. Sends, external routing, gain, pan and
+  output stay active. A folder's FX button leaves its member tracks alone.
+- **Audio and MIDI tracks** bypass effect inserts, external inserts and
+  sends. Instruments, internal monitoring, region effects and downstream
+  processing keep running. Freezing a track ends the audition before
+  rendering. Already frozen tracks keep FX disabled.
+
+The host bypass leaves native plug-in controls and automation intact.
+Saving while bypassed preserves the original states for reopening. Newly
+added processors join the audition. Avoid changing individual bypass
+controls during the audition.
+
+The native route-history checks cover Master, regular and folder buses,
+pre- and post-fader effects, mixed states, sends, routing and reopening a
+saved song. On Mac, also click the header buttons during playback, check
+the yellow indicator and add a plug-in while bypassed.
 
 ## Undo for rendered pitch and time edits
 

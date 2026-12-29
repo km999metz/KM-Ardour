@@ -44,6 +44,7 @@
 
 #include <ytkmm/comboboxtext.h>
 #include <ytkmm/layout.h>
+#include <ytkmm/separator.h>
 
 #include "gtkmm2ext/bindings.h"
 #include "gtkmm2ext/dndtreeview.h"
@@ -1012,6 +1013,13 @@ private:
 
 	Gtk::Adjustment     unused_adjustment; // yes, really; Gtk::Layout constructor requires refs
 	Gtk::Layout         controls_layout;
+	Gtk::EventBox       _track_header_divider;
+	Gtk::HSeparator     _track_header_separator;
+	int                 _track_header_width = 0; // zero follows the controls
+	int                 _track_header_drag_width = 0;
+	double              _track_header_drag_x = 0;
+	bool track_header_divider_event (GdkEvent*);
+	int track_header_width_limit () const;
 	bool control_layout_scroll (GdkEventScroll* ev);
 	void reset_controls_layout_width ();
 	void reset_controls_layout_height (int32_t height);
