@@ -597,9 +597,17 @@ Source review does not establish physical trackpad or GUI runtime behavior.
 
 ## Folder tracks and track creation/deletion Undo
 
-Use **Track > New Folder Track...** (also in Session) for an empty stereo
-folder, or right-click a track header and choose **More → New Folder from Selected
-Tracks...**. The latter creates a bus wide enough for the selected tracks.
+**Track → New Folder Track...** (also in **Session**) creates an empty stereo
+folder below the lowest highlighted track. Selecting a folder or one of its
+members puts the new folder after that whole group. Selecting only pinned
+headers places it at the top of the scrolling tracks. With no track selected
+it goes at the bottom. The selection stays outside the new folder.
+
+The editor header shows the name you typed, with a small folder icon beneath
+the disclosure arrow. Click either mark to expand or collapse the folder.
+To group existing tracks instead, right-click a track header and choose
+**More → New Folder from Selected Tracks...**. This creates a bus wide
+enough for the selected tracks.
 Drag a track by its name or an empty part of its header. Release anywhere
 on the folder header when it lights up blue. To move several tracks, select
 them first and drag one of their headers. The folder opens on a successful

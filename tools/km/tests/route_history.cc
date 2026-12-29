@@ -234,6 +234,9 @@ void check_folder (Session& session, Fixture const& f, bool collapsed = true)
 	auto pure_midi = route (session, f.pure_midi);
 	require (!folder->is_track () && folder->km_is_folder () && folder->km_folder_collapsed () == collapsed,
 		"folder bus identity and expected expansion state retained");
+	require (route (session, f.peer)->presentation_info ().order () < folder->presentation_info ().order ()
+		&& folder->presentation_info ().order () < route (session, f.midi)->presentation_info ().order (),
+		"folder stays between the selected audio track and the next MIDI track");
 	require (close_to (folder->gain_control ()->get_value (), 0.65), "folder bus gain retained");
 	require (audio->km_folder_parent () == folder && pure_midi->km_folder_parent () == folder,
 		"audio and pure MIDI folder membership retained");
@@ -489,7 +492,8 @@ Fixture run_checks (Session& session)
 	}
 	session.history ().clear ();
 	{
-		auto buses = session.new_audio_route (2, 2, {}, 1, "Lifecycle Folder", PresentationInfo::AudioBus, PresentationInfo::max_order);
+		auto const after_peer = route (session, f.peer)->presentation_info ().order () + 1;
+		auto buses = session.new_audio_route (2, 2, {}, 1, "Lifecycle Folder", PresentationInfo::AudioBus, after_peer);
 		require (buses.size () == 1, "create folder bus");
 		auto folder = buses.front ();
 		f.folder = folder->id ();

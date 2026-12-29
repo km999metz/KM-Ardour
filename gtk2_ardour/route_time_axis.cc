@@ -115,21 +115,42 @@ using std::list;
 
 sigc::signal<void, bool> RouteTimeAxisView::signal_ctrl_touched;
 
-// Draw the disclosure arrow at the button's actual scale, independently of
-// the available fonts. Right means closed, down means open.
+// Both marks share the existing disclosure target, including on compact rows.
 static void
-km_draw_folder_arrow (cairo_t* cr, int w, int h, uint32_t color, void* data)
+km_draw_folder_button (cairo_t* cr, int w, int h, uint32_t color, void* data)
 {
+	if (w <= 0 || h <= 0) {
+		return;
+	}
 	auto* view = static_cast<RouteTimeAxisView*> (data);
 	bool const closed = view->route () && view->route ()->km_folder_collapsed ();
-	double const size = std::min (w, h) * .28;
+	double const size = std::min (w * .24, h * .16);
 	cairo_save (cr);
-	cairo_translate (cr, w * .5, h * .5);
-	if (!closed) { cairo_rotate (cr, 1.5707963267948966); }
 	cairo_set_source_rgb (cr, ((color >> 24) & 255) / 255., ((color >> 16) & 255) / 255., ((color >> 8) & 255) / 255.);
+	cairo_save (cr);
+	cairo_translate (cr, w * .5, h * .25);
+	if (!closed) { cairo_rotate (cr, 1.5707963267948966); }
 	cairo_move_to (cr, -.65 * size, -size);
 	cairo_line_to (cr, size, 0);
 	cairo_line_to (cr, -.65 * size, size);
+	cairo_close_path (cr);
+	cairo_fill (cr);
+	cairo_restore (cr);
+
+	// A tabbed folder underneath the arrow. Keep it upright in both states.
+	double const width = std::min (w * .72, h * .62);
+	cairo_translate (cr, (w - width) * .5, h * .70 - width * .36);
+	cairo_scale (cr, width / 16., width / 16.);
+	cairo_move_to (cr, 0, 1);
+	cairo_curve_to (cr, 0, .45, .45, 0, 1, 0);
+	cairo_line_to (cr, 6, 0);
+	cairo_line_to (cr, 8, 2);
+	cairo_line_to (cr, 15, 2);
+	cairo_curve_to (cr, 15.55, 2, 16, 2.45, 16, 3);
+	cairo_line_to (cr, 16, 10.5);
+	cairo_curve_to (cr, 16, 11.05, 15.55, 11.5, 15, 11.5);
+	cairo_line_to (cr, 1, 11.5);
+	cairo_curve_to (cr, .45, 11.5, 0, 11.05, 0, 10.5);
 	cairo_close_path (cr);
 	cairo_fill (cr);
 	cairo_restore (cr);
@@ -419,7 +440,7 @@ RouteTimeAxisView::set_route (std::shared_ptr<Route> rt)
 		km_folder_column.set_no_show_all ();
 		km_folder_button.set_name ("route button");
 		km_folder_button.set_tweaks (ArdourButton::TrackHeader);
-		km_folder_button.set_icon (km_draw_folder_arrow, this);
+		km_folder_button.set_icon (km_draw_folder_button, this);
 		km_folder_button.set_act_on_release (true);
 		km_folder_button.signal_clicked.connect (sigc::mem_fun (*this, &RouteTimeAxisView::km_toggle_folder));
 		km_folder_column.pack_start (km_folder_button, false, false, 1);
@@ -527,9 +548,7 @@ void
 RouteTimeAxisView::label_view ()
 {
 	string x = _route->name ();
-	if (_route->km_is_folder ()) {
-		x = string (_("Folder")) + ": " + x;
-	} else if (_route->km_folder_parent ()) {
+	if (_route->km_folder_parent ()) {
 		x = "    " + x;
 	}
 	if (_route->is_master ()) {
@@ -1276,6 +1295,11 @@ RouteTimeAxisView::set_height (uint32_t h, TrackHeightMode m, bool from_idle)
 	gm.get_level_meter().setup_meters (gmlen, meter_width);
 
 	TimeAxisView::set_height (h, m, from_idle);
+
+	if (_route && !is_track ()) {
+		uint32_t const normal = preset_height (HeightNormal);
+		km_folder_button.set_size_request (-1, height >= normal ? static_cast<int> (normal / 2) : -1);
+	}
 
 	if (_view) {
 		_view->set_height ((double) current_height());

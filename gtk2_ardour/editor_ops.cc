@@ -8232,6 +8232,30 @@ Editor::new_folder_track ()
 	if (!_session || !_session->engine ().running () || _session->actively_recording ()) {
 		return;
 	}
+
+	// Capture the lowest selected row in display order before opening the
+	// dialog. A new folder is a top-level bus, so keep existing groups intact.
+	PresentationInfo::order_t order = PresentationInfo::max_order;
+	for (auto i = track_views.rbegin (); i != track_views.rend (); ++i) {
+		if (!selection->tracks.contains (*i)) {
+			continue;
+		}
+		auto* row = dynamic_cast<RouteTimeAxisView*> (*i);
+		if (!row || !row->route ()) {
+			continue;
+		}
+		if (row->is_master () || track_pin_order (row)) {
+			order = 0; // first scrolling row, below the pinned headers
+			break;
+		}
+		auto parent = row->route ()->km_folder_parent ();
+		auto const& info = (parent ? parent : row->route ())->presentation_info ();
+		if (info.order_set () && info.order () < PresentationInfo::max_order) {
+			order = info.order () + 1;
+			break;
+		}
+	}
+
 	Prompter prompt (true);
 	prompt.set_title (_("New Folder Track"));
 	prompt.set_prompt (_("Folder name:"));
@@ -8248,7 +8272,7 @@ Editor::new_folder_track ()
 		return;
 	}
 	try {
-		RouteList folders = _session->new_audio_route (2, 2, std::shared_ptr<RouteGroup> (), 1, name, PresentationInfo::AudioBus, PresentationInfo::max_order);
+		RouteList folders = _session->new_audio_route (2, 2, std::shared_ptr<RouteGroup> (), 1, name, PresentationInfo::AudioBus, order);
 		if (!folders.empty ()) {
 			folders.front ()->km_set_folder (true);
 		}
