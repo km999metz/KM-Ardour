@@ -87,7 +87,12 @@ restrictions as before. On a Mac, compare the export report duration for
 Session, a short range and Loop. Check multiple formats together, reopen
 Export after choosing Loop, and confirm Region still has a **Source** tab.
 
-## Track header width
+## Track header width and height
+
+The divider and the lower edge of each header now have a 16-pixel grab
+area at normal UI scale. For height, drag the blank background along the
+bottom of a header. This area uses at most one third of a compact row so
+you can still move the track from above it. Buttons retain their own actions.
 
 Drag the vertical divider between the track headers and the timeline to
 give longer names more space. Pinned and scrolling headers resize together.
@@ -99,6 +104,23 @@ two thirds of the editor, with the saved value retained if the window
 temporarily gets smaller. On Mac, check a long name beside the FX button,
 pin and unpin a track, expand a folder, scroll, and reopen the song. Check
 that dragging a track or its bottom edge still moves or resizes the row.
+
+## Audio clip fade handles
+
+In Grab mode, including Smart mode, drag the upper-right handle to the
+left to add a fade-out, or the upper-left handle to the right for a fade-in.
+For an existing fade, look for the handle at the top end of the fade curve.
+The handles are 22 by 18 pixels at normal scale when space permits. They
+shrink on narrow or shallow clips to leave room for trimming. The pointer
+can grab anywhere inside the handle without moving the fade to that spot.
+Grid snapping still applies.
+
+On Mac, approach each handle from above and below with Smart mode on and
+off. Check that the fade cursor stays visible and the preview matches the
+released fade. With snap off, try a small drag from either side of a handle.
+Check the lower trims, ordinary edge trims and upper-half range selection
+away from handles. Repeat on a short clip, with overlapping clips and after
+a vertical resize. Undo and redo both fades.
 
 ## Track header menu
 

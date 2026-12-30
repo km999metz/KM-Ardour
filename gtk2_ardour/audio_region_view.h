@@ -230,6 +230,9 @@ private:
 	void sync_clip_plug ();
 	void position_clip_plug ();
 	void raise_clip_indicators ();
+	// Keep both preview endpoints while either fade is being dragged.
+	double _fade_in_x = 0.;
+	double _fade_out_x = 0.;
 	void setup_fade_handle_positions ();
 
 	void parameter_changed (std::string const &);

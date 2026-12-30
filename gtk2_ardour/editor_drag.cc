@@ -4181,9 +4181,8 @@ FadeInDrag::setup_pointer_offset ()
 void
 FadeInDrag::motion (GdkEvent* event, bool first_motion)
 {
-	timepos_t tpos (timepos_t (editing_context.canvas_event_sample (event)) + snap_delta (event->button.state));
-	editing_context.snap_to_with_modifier (tpos, event);
-	tpos.shift_earlier (snap_delta (event->button.state));
+	timecnt_t const sd = snap_delta (event->button.state);
+	timepos_t const tpos = adjusted_time (timepos_t (editing_context.canvas_event_sample (event)) + sd, event).earlier (sd);
 
 	samplepos_t pos = tpos.samples ();
 
@@ -4193,7 +4192,7 @@ FadeInDrag::motion (GdkEvent* event, bool first_motion)
 
 	if (pos < (region->position_sample () + 64)) {
 		fade_length = 64; // this should be a minimum defined somewhere
-	} else if (pos > region->position_sample () + region->length_samples () - region->fade_out ()->back ()->when.samples ()) {
+	} else if (pos >= region->position_sample () + region->length_samples () - region->fade_out ()->back ()->when.samples ()) {
 		fade_length = region->length_samples () - region->fade_out ()->back ()->when.samples () - 1;
 	} else {
 		fade_length = pos - region->position_sample ();
@@ -4224,9 +4223,8 @@ FadeInDrag::finished (GdkEvent* event, bool movement_occurred)
 		return;
 	}
 
-	timepos_t tpos (timepos_t (editing_context.canvas_event_sample (event)) + snap_delta (event->button.state));
-	editing_context.snap_to_with_modifier (tpos, event);
-	tpos.shift_earlier (snap_delta (event->button.state));
+	timecnt_t const sd = snap_delta (event->button.state);
+	timepos_t const tpos = adjusted_time (timepos_t (editing_context.canvas_event_sample (event)) + sd, event).earlier (sd);
 
 	samplepos_t pos = tpos.samples ();
 	samplecnt_t fade_length;
@@ -4312,7 +4310,8 @@ FadeOutDrag::setup_pointer_offset ()
 	AudioRegionView*             arv = dynamic_cast<AudioRegionView*> (_primary);
 	std::shared_ptr<AudioRegion> r   = arv->audio_region ();
 
-	_pointer_offset = (r->position () + (r->length () - r->fade_out ()->back ()->when)).distance (raw_grab_time ());
+	/* Match the last-sample anchor used for both preview and commit. */
+	_pointer_offset = timepos_t (r->last_sample () - r->fade_out ()->back ()->when.samples ()).distance (raw_grab_time ());
 }
 
 void
@@ -4320,9 +4319,8 @@ FadeOutDrag::motion (GdkEvent* event, bool first_motion)
 {
 	samplecnt_t fade_length;
 
-	timepos_t tpos (timepos_t (editing_context.canvas_event_sample (event)) + snap_delta (event->button.state));
-	editing_context.snap_to_with_modifier (tpos, event);
-	tpos.shift_earlier (snap_delta (event->button.state));
+	timecnt_t const sd = snap_delta (event->button.state);
+	timepos_t const tpos = adjusted_time (timepos_t (editing_context.canvas_event_sample (event)) + sd, event).earlier (sd);
 
 	samplepos_t pos (tpos.samples ());
 
@@ -4361,9 +4359,8 @@ FadeOutDrag::finished (GdkEvent* event, bool movement_occurred)
 		return;
 	}
 
-	timepos_t tpos (timepos_t (editing_context.canvas_event_sample (event)) + snap_delta (event->button.state));
-	editing_context.snap_to_with_modifier (tpos, event);
-	tpos.shift_earlier (snap_delta (event->button.state));
+	timecnt_t const sd = snap_delta (event->button.state);
+	timepos_t const tpos = adjusted_time (timepos_t (editing_context.canvas_event_sample (event)) + sd, event).earlier (sd);
 
 	samplepos_t pos (tpos.samples ());
 

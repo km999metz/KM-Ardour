@@ -114,6 +114,7 @@ public:
 	static PBD::Signal<void(TimeAxisView*)> CatchDeletion;
 
 	static void setup_sizes ();
+	static int header_resize_handle_size ();
 
 	/** @return index of this TimeAxisView within its parent */
 	int order () const { return _order; }

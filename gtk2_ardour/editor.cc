@@ -534,7 +534,7 @@ Editor::Editor ()
 	edit_packer.attach (_track_controls_column,  2, 3, 1, 2,    FILL,        FILL|EXPAND, 0, 0);
 	/* Keep the divider outside both the track drag targets and the canvas. */
 	_track_header_divider.set_name ("Divider");
-	_track_header_divider.set_size_request (std::max (6, (int) ceil (6 * UIConfiguration::instance().get_ui_scale ())), -1);
+	_track_header_divider.set_size_request (TimeAxisView::header_resize_handle_size (), -1);
 	_track_header_divider.add_events (Gdk::BUTTON_PRESS_MASK | Gdk::BUTTON_RELEASE_MASK | Gdk::POINTER_MOTION_MASK |
 	                                 Gdk::ENTER_NOTIFY_MASK | Gdk::LEAVE_NOTIFY_MASK);
 	_track_header_divider.add (*manage (new Gtk::VSeparator));

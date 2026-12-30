@@ -81,8 +81,6 @@ using namespace PBD;
 using namespace Editing;
 using namespace ArdourCanvas;
 
-static double const handle_size = 10; /* height of fade handles */
-
 namespace {
 
 // Draw only the visible dots, keeping them anchored to the clip when
@@ -332,6 +330,7 @@ AudioRegionView::init (bool wfd)
 		fade_in_handle->set_outline_color (Gtkmm2ext::rgba_to_color (0, 0, 0, 1.0));
 		fade_in_handle->set_fill_color (UIConfiguration::instance().color ("inactive fade handle"));
 		fade_in_handle->set_data ("regionview", this);
+		fade_in_handle->set_data ("fade-handle", this);
 		fade_in_handle->hide ();
 
 		fade_out_handle = new ArdourCanvas::Rectangle (group);
@@ -339,6 +338,7 @@ AudioRegionView::init (bool wfd)
 		fade_out_handle->set_outline_color (Gtkmm2ext::rgba_to_color (0, 0, 0, 1.0));
 		fade_out_handle->set_fill_color (UIConfiguration::instance().color ("inactive fade handle"));
 		fade_out_handle->set_data ("regionview", this);
+		fade_out_handle->set_data ("fade-handle", this);
 		fade_out_handle->hide ();
 
 		fade_in_trim_handle = new ArdourCanvas::Rectangle (group);
@@ -346,6 +346,7 @@ AudioRegionView::init (bool wfd)
 		fade_in_trim_handle->set_outline_color (Gtkmm2ext::rgba_to_color (0, 0, 0, 1.0));
 		fade_in_trim_handle->set_fill_color (UIConfiguration::instance().color ("inactive fade handle"));
 		fade_in_trim_handle->set_data ("regionview", this);
+		fade_in_trim_handle->set_data ("fade-handle", this);
 		fade_in_trim_handle->hide ();
 
 		fade_out_trim_handle = new ArdourCanvas::Rectangle (group);
@@ -353,6 +354,7 @@ AudioRegionView::init (bool wfd)
 		fade_out_trim_handle->set_outline_color (Gtkmm2ext::rgba_to_color (0, 0, 0, 1.0));
 		fade_out_trim_handle->set_fill_color (UIConfiguration::instance().color ("inactive fade handle"));
 		fade_out_trim_handle->set_data ("regionview", this);
+		fade_out_trim_handle->set_data ("fade-handle", this);
 		fade_out_trim_handle->hide ();
 	}
 
@@ -737,28 +739,29 @@ AudioRegionView::region_muted ()
 void
 AudioRegionView::setup_fade_handle_positions()
 {
-	/* position of fade handle offset from the top of the region view */
-	double const handle_pos = 0.0;
-
-	if (fade_in_handle) {
-		fade_in_handle->set_y0 (handle_pos);
-		fade_in_handle->set_y1 (handle_pos + handle_size);
+	if (!fade_in_handle || !fade_out_handle) {
+		return;
 	}
 
-	if (fade_out_handle) {
-		fade_out_handle->set_y0 (handle_pos);
-		fade_out_handle->set_y1 (handle_pos + handle_size);
-	}
+	/* The rectangles are both the visible grips and the hit targets. Center
+	 * them on the two fade endpoints, then slide them inside the region.
+	 * Leave a gap even when the fades meet, and space below for trimming. */
+	double const scale = std::max (1.0, (double) UIConfiguration::instance ().get_ui_scale ());
+	double const w = std::min (round (22. * scale), _pixel_width / 3.);
+	double const h = std::min (round (18. * scale), _height * .4);
+	double const gap = std::min (1., _pixel_width / 6.);
+	double const mid = std::max (w + gap, std::min (_pixel_width - w - gap, (_fade_in_x + _fade_out_x) * .5));
+	double const left = std::max (0., std::min (mid - gap - w, _fade_in_x - w * .5));
+	double const right = std::min (_pixel_width, std::max (mid + gap + w, _fade_out_x + w * .5));
 
-	if (fade_in_trim_handle) {
-		fade_in_trim_handle->set_y0 (_height - handle_size);
-		fade_in_trim_handle->set_y1 (_height);
-	}
+	fade_in_handle->set (ArdourCanvas::Rect (left, 0., left + w, h));
+	fade_out_handle->set (ArdourCanvas::Rect (right - w, 0., right, h));
 
-	if (fade_out_trim_handle) {
-		fade_out_trim_handle->set_y0 (_height - handle_size );
-		fade_out_trim_handle->set_y1 (_height);
-	}
+	/* Keep the separate lower trim grips clear of the top grips, including
+	 * on short or vertically stacked regions. */
+	double const trim = std::min (10., std::min (w, _height * .4));
+	fade_in_trim_handle->set (ArdourCanvas::Rect (0., _height - trim, trim, _height));
+	fade_out_trim_handle->set (ArdourCanvas::Rect (_pixel_width - trim, _height - trim, _pixel_width, _height));
 }
 
 void
@@ -859,14 +862,8 @@ AudioRegionView::reset_fade_in_shape_width (std::shared_ptr<AudioRegion> ar, sam
 	double const pwidth  = (double) width /  samples_per_pixel;
 	double const handle_left = pwidth;
 
-	/* Put the fade in handle so that its left side is at the end-of-fade line */
-	fade_in_handle->set_x0 (handle_left);
-	fade_in_handle->set_x1 (handle_left + handle_size);
-
-	if (fade_in_trim_handle) {
-		fade_in_trim_handle->set_x0 (0);
-		fade_in_trim_handle->set_x1 (handle_size);
-	}
+	_fade_in_x = handle_left;
+	setup_fade_handle_positions ();
 
 	if (fade_in_handle->visible()) {
 		//see comment for drag_start
@@ -902,10 +899,11 @@ AudioRegionView::reset_fade_in_shape_width (std::shared_ptr<AudioRegion> ar, sam
 
 	redraw_start_xfade_to (ar, width, points, _effective_height, handle_left);
 
-	/* ensure trim handle stays on top */
+	/* Trim above the curve, with the visible fade grips above both. */
 	if (frame_handle_start) {
 		frame_handle_start->raise_to_top();
 	}
+	raise_clip_indicators ();
 }
 
 void
@@ -934,16 +932,8 @@ AudioRegionView::reset_fade_out_shape_width (std::shared_ptr<AudioRegion> ar, sa
 	 */
 
 	double const handle_right = rint(trackview.editor().sample_to_pixel (_region->length_samples()) - pwidth);
-	double const trim_handle_right = rint(trackview.editor().sample_to_pixel (_region->length_samples()));
-
-	/* Put the fade out handle so that its right side is at the end-of-fade line;
-	 */
-	fade_out_handle->set_x0 (handle_right - handle_size);
-	fade_out_handle->set_x1 (handle_right);
-	if (fade_out_trim_handle) {
-		fade_out_trim_handle->set_x0 (1 + trim_handle_right - handle_size);
-		fade_out_trim_handle->set_x1 (1 + trim_handle_right);
-	}
+	_fade_out_x = handle_right;
+	setup_fade_handle_positions ();
 
 	if (fade_out_handle->visible()) {
 		//see comment for drag_start
@@ -981,10 +971,11 @@ AudioRegionView::reset_fade_out_shape_width (std::shared_ptr<AudioRegion> ar, sa
 
 	redraw_end_xfade_to (ar, width, points, _effective_height, handle_right, pwidth);
 
-	/* ensure trim handle stays on top */
+	/* Trim above the curve, with the visible fade grips above both. */
 	if (frame_handle_end) {
 		frame_handle_end->raise_to_top();
 	}
+	raise_clip_indicators ();
 }
 
 samplepos_t
@@ -1657,9 +1648,9 @@ AudioRegionView::create_one_wave (uint32_t which, bool direct)
 		/* ensure trim handles stay on top when waveviews are added after init */
 		if (!direct) {
 			raise_mute_diagonal ();
-			if (_clip_fx_border) { raise_clip_indicators (); }
 			if (frame_handle_start) frame_handle_start->raise_to_top();
 			if (frame_handle_end) frame_handle_end->raise_to_top();
+			raise_clip_indicators ();
 		}
 	}
 

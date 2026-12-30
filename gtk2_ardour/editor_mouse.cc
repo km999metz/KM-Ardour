@@ -1936,12 +1936,20 @@ Editor::motion_handler (ArdourCanvas::Item* item, GdkEvent* event, bool from_aut
 		return true;
 	}
 
-	update_join_object_range_location (event->motion.y);
+	/* The fade handles use object drags even in the range half of Smart
+	 * mode. Preserve the cursor selected on entry and consume this motion
+	 * so the parent region cannot turn it back into a range cursor. */
+	bool const fade_handle = item && item->get_data ("fade-handle");
+	if (fade_handle && get_smart_mode ()) {
+		_join_object_range_state = JOIN_OBJECT_RANGE_OBJECT;
+	} else {
+		update_join_object_range_location (event->motion.y);
+	}
 
 	if (_drags->active ()) {
 		_region_peak_cursor->hide ();
 		//drags change the snapped_cursor location, because we are snapping the thing being dragged, not the actual mouse cursor
-		return _drags->motion_handler (event, from_autoscroll);
+		return _drags->motion_handler (event, from_autoscroll) || fade_handle;
 	} else {
 
 		bool ignored;
@@ -1985,7 +1993,7 @@ Editor::motion_handler (ArdourCanvas::Item* item, GdkEvent* event, bool from_aut
 		}
 	}
 
-	return false;
+	return fade_handle;
 }
 
 bool
@@ -2363,11 +2371,6 @@ Editor::update_join_object_range_location (double y)
 			_join_object_range_state = JOIN_OBJECT_RANGE_NONE;
 			return;
 		}
-
-		/* TODO: there is currently a bug here(?)
-		 * when we are inside a region fade handle, it acts as though we are in range mode because it is in the top half of the region
-		 * can it be fixed here?
-		 */
 
 		ArdourCanvas::Duple const item_space = entered_regionview->get_canvas_group()->canvas_to_item (ArdourCanvas::Duple (0, y));
 		double const c = item_space.y / entered_regionview->height();

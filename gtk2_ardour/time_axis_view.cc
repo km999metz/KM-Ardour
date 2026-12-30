@@ -96,6 +96,13 @@ TimeAxisView::setup_sizes()
 	name_width_px = ceilf (100.f * UIConfiguration::instance().get_ui_scale());
 }
 
+int
+TimeAxisView::header_resize_handle_size ()
+{
+	// Shared by the vertical divider and each track header's lower edge.
+	return static_cast<int> (PX_SCALE (16));
+}
+
 TimeAxisView::TimeAxisView (ARDOUR::Session* sess, PublicEditor& ed, TimeAxisView* rent, Canvas& /*canvas*/)
 	: controls_table (5, 4)
 	, controls_button_size_group (Gtk::SizeGroup::create (Gtk::SIZE_GROUP_BOTH))
@@ -462,6 +469,7 @@ TimeAxisView::controls_ebox_button_press (GdkEventButton* event)
 		*/
 
 		_editor.end_track_drag ();
+		_resize_drag_start = -1;
 
 		if (inside_name_label) {
 
@@ -485,10 +493,12 @@ TimeAxisView::controls_ebox_button_press (GdkEventButton* event)
 
 	_ebox_release_can_act = true;
 
-	if (maybe_set_cursor (event->y) > 0) {
-		_resize_drag_start = event->y_root;
-	} else if (event->button == 1 && event->type == GDK_BUTTON_PRESS) {
-		_editor.start_track_drag (*this, event->y, controls_ebox, !inside_name_label);
+	if (event->button == 1 && event->type == GDK_BUTTON_PRESS) {
+		if (maybe_set_cursor (event->y)) {
+			_resize_drag_start = event->y_root;
+		} else {
+			_editor.start_track_drag (*this, event->y, controls_ebox, !inside_name_label);
+		}
 	}
 
 	return true;
@@ -551,10 +561,11 @@ TimeAxisView::maybe_set_cursor (int y)
 	/* XXX no Gtkmm Gdk::Window::get_cursor() */
 	Glib::RefPtr<Gdk::Window> win = controls_ebox.get_window();
 
-	// Reserve only the bottom edge for resizing. The rest of a tall
-	// track header must still start a track drag.
-	int const edge = std::min (controls_ebox.get_height () / 4, std::max (4, (int) (6 * UIConfiguration::instance ().get_ui_scale ())));
-	if (y >= controls_ebox.get_height () - edge) {
+	// Keep at least two thirds of compact headers available for track drags.
+	// This runs on the background, so buttons and faders keep their own targets.
+	int const h = controls_ebox.get_height ();
+	int const edge = std::min (h / 3, header_resize_handle_size ());
+	if (y >= h - edge && y < h) {
 
 		if (!_have_preresize_cursor) {
 			_preresize_cursor = gdk_window_get_cursor (win->gobj());
@@ -562,16 +573,14 @@ TimeAxisView::maybe_set_cursor (int y)
 			win->set_cursor (Gdk::Cursor(Gdk::SB_V_DOUBLE_ARROW));
 		}
 
-		return 1;
+		return true;
 
 	} else if (_have_preresize_cursor) {
 		gdk_window_set_cursor (win->gobj(), _preresize_cursor);
 		_have_preresize_cursor = false;
-
-		return -1;
 	}
 
-	return 0;
+	return false;
 }
 
 bool
