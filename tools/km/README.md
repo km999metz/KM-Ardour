@@ -90,10 +90,11 @@ Export after choosing Loop, and confirm Region still has a **Source** tab.
 
 ## Track header width and height
 
-The divider and the lower edge of each header now have a 16-pixel grab
-area at normal UI scale. For height, drag the blank background along the
-bottom of a header. This area uses at most one third of a compact row so
-you can still move the track from above it. Buttons retain their own actions.
+Drag the vertical double arrow at the bottom right of the track header
+to adjust height. It has its own 26 by 22 pixel target at normal scale.
+You can also drag the blank background along the bottom edge. The grip
+takes some extra horizontal space beside the meter and leaves the existing
+header controls and saved track heights intact.
 
 Drag the vertical divider between the track headers and the timeline to
 give longer names more space. Pinned and scrolling headers resize together.
@@ -105,6 +106,34 @@ two thirds of the editor, with the saved value retained if the window
 temporarily gets smaller. On Mac, check a long name beside the FX button,
 pin and unpin a track, expand a folder, scroll, and reopen the song. Check
 that dragging a track or its bottom edge still moves or resizes the row.
+
+## Trim a clip or move it
+
+In Grab mode, with Smart mode on or off, point near the middle of either
+vertical edge. A tinted strip marks the trim area. Drag there to change
+that boundary. To move the clip, drag from the center of its body. The
+trim area extends up to 24 pixels inward at normal scale and shrinks for
+short clips, keeping the middle third free. Fade grips keep priority at
+the corners. The chosen end stays fixed even on a coarse snap grid.
+
+On Mac, test both sides of a clip with a cached waveform, a short clip,
+and two adjacent clips. Check after horizontal scrolling and zooming.
+Verify an upper-half selection away from the edges, a center drag, and
+Undo. Try height drags in compact, expanded and pinned headers.
+
+## Internal aux send timing
+
+When a connected aux bus adds latency, the send can delay the dry path
+to keep the two paths aligned. Bypassing that send still runs the dry
+delay. Route and port compensation now count that delay throughout the
+bypass, including after the wet signal fades to zero. This leaves the
+session audio, clip positions and saved send settings unchanged.
+
+For a playback test with compensation enabled, use identical impulses
+on two aligned tracks. On one track add a post-fader send to a bus with
+a plug-in reporting latency. Silence the wet return. Compare the main
+outputs with the send on at minus infinity, off, and on again. Check the
+dry transients stay aligned across playback restarts and export.
 
 ## Audio clip fade handles
 
@@ -673,10 +702,15 @@ the disclosure arrow. Click either mark to expand or collapse the folder.
 To group existing tracks instead, right-click a track header and choose
 **More → New Folder from Selected Tracks...**. This creates a bus wide
 enough for the selected tracks.
-Drag a track by its name or an empty part of its header. Release anywhere
-on the folder header when it lights up blue. To move several tracks, select
-them first and drag one of their headers. The folder opens on a successful
-drop and its members appear indented underneath. You can also use
+On Mac, Command-click track headers to select separate tracks or Shift-click
+to extend the selection. Selected headers have gold outlines. Drag the
+name or blank header of any selected track onto a folder. The folder turns
+blue and shows a count for a multi-track drop. Release to group the tracks
+and expand the folder. One Undo restores the previous memberships while
+the session is open. A drop into an incompatible folder is rejected and
+the editor attempts to restore any routes already moved. Check a selection
+of nonadjacent tracks, an existing folder member, a collapsed destination
+and Undo/Redo. Pinned tracks retain their pins. You can also use
 **More → Move to Folder**. Click **▼** at the left of the folder name to
 hide its tracks and automation lanes, or **▶** to show them again. A track
 individually hidden with **Hide** stays hidden. Collapsing keeps playback,
@@ -691,9 +725,8 @@ MIDI tracks can be folder members without changing their MIDI output routing.
 Membership, original audio destinations and collapse state are saved in the
 session. Deleting a folder releases its members and restores their original
 audio destinations. Unavailable external ports cannot be recreated. Nested
-folders and routing that would create feedback are rejected. A track with
-more audio outputs than an existing folder's inputs is left unchanged; a new
-folder made from the selection uses the required width.
+folders and routing that would create feedback are rejected. A folder must have enough inputs for each track. A new folder made from
+the selection uses the required width.
 
 Normal track and bus creation/deletion now enters the existing **Edit > Undo**
 history (Cmd+Z on Mac), with Redo supported. Creating multiple tracks in one

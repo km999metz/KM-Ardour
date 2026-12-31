@@ -76,6 +76,7 @@ public:
 
 	void set_valid (bool yn) { valid = yn; }
 
+	ArdourCanvas::Item* trim_handle_at (double canvas_x, double canvas_y) const;
 	virtual void set_height (double);
 	virtual void set_samples_per_pixel (double);
 	virtual bool set_duration (Temporal::timecnt_t const &, void*);

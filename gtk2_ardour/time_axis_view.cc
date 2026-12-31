@@ -120,7 +120,8 @@ TimeAxisView::TimeAxisView (ARDOUR::Session* sess, PublicEditor& ed, TimeAxisVie
 	, control_parent (0)
 	, _order (0)
 	, _effective_height (0)
-	, _resize_drag_start (-1)
+	, _resize_drag_start (0)
+	, _resizing (false)
 	, _did_resize (false)
 	, _preresize_cursor (0)
 	, _have_preresize_cursor (false)
@@ -240,6 +241,18 @@ TimeAxisView::TimeAxisView (ARDOUR::Session* sess, PublicEditor& ed, TimeAxisVie
 	time_axis_vbox.pack_start (time_axis_frame, true, true);
 	time_axis_vbox.show();
 	time_axis_hbox.pack_start (time_axis_vbox, true, true);
+	/* Give the height control its own input window beside the meter.
+	 * This stays accessible even when buttons fill a compact header.
+	 * Pack at the bottom without changing the row's saved height. */
+	Gtk::VBox* grip_column = manage (new Gtk::VBox);
+	_height_grip.set_size_request (PX_SCALE (26), PX_SCALE (22));
+	_height_grip.add_events (Gdk::BUTTON_PRESS_MASK | Gdk::BUTTON_RELEASE_MASK | Gdk::POINTER_MOTION_MASK |
+	                         Gdk::ENTER_NOTIFY_MASK | Gdk::LEAVE_NOTIFY_MASK);
+	_height_grip.signal_event ().connect (sigc::mem_fun (*this, &TimeAxisView::height_grip_event), false);
+	set_tooltip (_height_grip, _("Drag up or down to resize this track"));
+	grip_column->pack_end (_height_grip, false, false);
+	time_axis_hbox.pack_end (*grip_column, false, false);
+	grip_column->show_all ();
 	time_axis_hbox.show();
 	top_hbox.pack_start (scroomer_placeholder, false, false); // OR pack_end to move after meters ?
 
@@ -436,6 +449,74 @@ TimeAxisView::controls_ebox_scroll (GdkEventScroll* ev)
 }
 
 bool
+TimeAxisView::height_grip_event (GdkEvent* ev)
+{
+	switch (ev->type) {
+	case GDK_EXPOSE: {
+		/* An up/down arrow, large enough to see at compact heights. */
+		auto cr = _height_grip.get_window ()->create_cairo_context ();
+		double const w = _height_grip.get_width ();
+		double const h = _height_grip.get_height ();
+		double const r = std::min (w, h) * .32;
+		cr->set_source_rgb (.15, .16, .18);
+		cr->paint ();
+		cr->translate (w / 2., h / 2.);
+		cr->set_line_width (std::max (1.5, r * .25));
+		if (_height_grip.get_state () == Gtk::STATE_PRELIGHT) {
+			cr->set_source_rgb (.34, .85, 1.);
+		} else {
+			cr->set_source_rgb (.86, .88, .90);
+		}
+		cr->move_to (0, -r);
+		cr->line_to (0, r);
+		for (int sign : {-1, 1}) {
+			cr->move_to (-r * .6, sign * r * .4);
+			cr->line_to (0, sign * r);
+			cr->line_to (r * .6, sign * r * .4);
+		}
+		cr->stroke ();
+		return true;
+	}
+	case GDK_ENTER_NOTIFY:
+		_height_grip.get_window ()->set_cursor (Gdk::Cursor (Gdk::SB_V_DOUBLE_ARROW));
+		_height_grip.set_state (Gtk::STATE_PRELIGHT);
+		return true;
+	case GDK_LEAVE_NOTIFY:
+		_height_grip.set_state (Gtk::STATE_NORMAL);
+		return true;
+	case GDK_BUTTON_PRESS:
+		if (ev->button.button != 1) { return false; }
+		_resize_drag_start = ev->button.y_root;
+		_resizing = true;
+		_did_resize = false;
+		_ebox_release_can_act = false;
+		return true;
+	case GDK_2BUTTON_PRESS:
+	case GDK_3BUTTON_PRESS:
+		return ev->button.button == 1;
+	case GDK_MOTION_NOTIFY:
+		if (_resizing) {
+			controls_ebox_motion (&ev->motion);
+		}
+		return true;
+	case GDK_BUTTON_RELEASE:
+		if (ev->button.button != 1) { return false; }
+		controls_ebox_button_release (&ev->button);
+		return true;
+	case GDK_GRAB_BROKEN:
+	case GDK_UNMAP:
+		if (_resizing) {
+			_editor.stop_canvas_autoscroll ();
+			_resizing = _did_resize = false;
+		}
+		break;
+	default:
+		break;
+	}
+	return false;
+}
+
+bool
 TimeAxisView::controls_ebox_button_press (GdkEventButton* event)
 {
 	bool inside_name_label = false;
@@ -469,7 +550,7 @@ TimeAxisView::controls_ebox_button_press (GdkEventButton* event)
 		*/
 
 		_editor.end_track_drag ();
-		_resize_drag_start = -1;
+		_resizing = false;
 
 		if (inside_name_label) {
 
@@ -494,7 +575,9 @@ TimeAxisView::controls_ebox_button_press (GdkEventButton* event)
 	_ebox_release_can_act = true;
 
 	if (event->button == 1 && event->type == GDK_BUTTON_PRESS) {
-		if (maybe_set_cursor (event->y)) {
+		if (maybe_set_cursor (event->y_root)) {
+			_resizing = true;
+			_did_resize = false;
 			_resize_drag_start = event->y_root;
 		} else {
 			_editor.start_track_drag (*this, event->y, controls_ebox, !inside_name_label);
@@ -519,7 +602,7 @@ TimeAxisView::controls_ebox_motion (GdkEventMotion* ev)
 		return true;
 	}
 
-	if (_resize_drag_start >= 0) {
+	if (_resizing) {
 
 		/* (ab)use the DragManager to do autoscrolling - basically we
 		 * are pretending that the drag is taking place over the canvas
@@ -530,15 +613,18 @@ TimeAxisView::controls_ebox_motion (GdkEventMotion* ev)
 		_editor.maybe_autoscroll (false, true, true);
 
 		/* now schedule the actual TAV resize */
-		int32_t const delta = (int32_t) floor (ev->y_root - _resize_drag_start);
-		_editor.add_to_idle_resize (this, delta);
-		_resize_drag_start = ev->y_root;
-		_did_resize = true;
+		/* Keep the fractional remainder on scaled displays. */
+		int32_t const delta = (int32_t) std::round (ev->y_root - _resize_drag_start);
+		if (delta) {
+			_editor.add_to_idle_resize (this, delta);
+			_resize_drag_start += delta;
+			_did_resize = true;
+		}
 		gdk_event_request_motions (ev);
 		return true;
 	} else {
 		/* not dragging but ... */
-		maybe_set_cursor (ev->y);
+		maybe_set_cursor (ev->y_root);
 	}
 
 	gdk_event_request_motions (ev);
@@ -556,10 +642,15 @@ TimeAxisView::controls_ebox_leave (GdkEventCrossing*)
 }
 
 bool
-TimeAxisView::maybe_set_cursor (int y)
+TimeAxisView::maybe_set_cursor (double root_y)
 {
 	/* XXX no Gtkmm Gdk::Window::get_cursor() */
 	Glib::RefPtr<Gdk::Window> win = controls_ebox.get_window();
+
+	// Events forwarded by children may have child-local coordinates.
+	int left, top;
+	win->get_origin (left, top);
+	double const y = root_y - top;
 
 	// Keep at least two thirds of compact headers available for track drags.
 	// This runs on the background, so buttons and faders keep their own targets.
@@ -591,20 +682,20 @@ TimeAxisView::controls_ebox_button_release (GdkEventButton* ev)
 			return true; // Do not run a second selection click after a drop.
 		}
 	} else {
-		if (_resize_drag_start >= 0) {
+		if (_resizing) {
 			if (_have_preresize_cursor) {
 				gdk_window_set_cursor (controls_ebox.get_window()->gobj(), _preresize_cursor);
 				_preresize_cursor = 0;
 				_have_preresize_cursor = false;
 			}
 			_editor.stop_canvas_autoscroll ();
-			_resize_drag_start = -1;
+			_resizing = false;
 			if (_did_resize) {
 				_did_resize = false;
 				// don't change selection
 				return true;
 			}
-	}
+		}
 
 		if (!_ebox_release_can_act) {
 			return true;

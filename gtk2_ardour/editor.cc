@@ -48,6 +48,7 @@
 
 #include <sigc++/bind.h>
 
+#include "pbd/command.h"
 #include "pbd/convert.h"
 #include "pbd/error.h"
 #include "pbd/enumwriter.h"
@@ -5946,22 +5947,7 @@ Editor::start_track_drag (TimeAxisView& tav, int y, Gtk::Widget& w, bool can_cha
 	track_drag = new TrackDrag (rtav, *_session);
 	DEBUG_TRACE (DEBUG::TrackDrag, string_compose ("start track drag with %1\n", track_drag));
 
-	// Remember the pressed header even if selection notifications are
-	// deferred. Drag peers only when the source was already selected.
-	auto source = rtav->route ();
-	if (!source->is_singleton () && !source->km_is_folder ()) {
-		track_drag->members.push_back (source);
-		if (source->is_selected ()) {
-			for (auto* tv : track_views) {
-				auto* peer = dynamic_cast<RouteTimeAxisView*> (tv);
-				if (!peer || peer == rtav || !peer->route () || !peer->marked_for_display ()) { continue; }
-				auto r = peer->route ();
-				if (r->is_selected () && !r->is_singleton () && !r->km_is_folder ()) {
-					track_drag->members.push_back (r);
-				}
-			}
-		}
-	}
+	km_capture_folder_drag ();
 	yo += _pinned_master_height;
 
 	if (can_change_cursor) {
@@ -5974,6 +5960,28 @@ Editor::start_track_drag (TimeAxisView& tav, int y, Gtk::Widget& w, bool can_cha
 	track_drag->bump_track = nullptr;
 	track_drag->previous = yo;
 	track_drag->start = yo;
+}
+
+void
+Editor::km_capture_folder_drag ()
+{
+	// Capture the displayed order before live reordering. A selected source
+	// can be anywhere in the set. Do not use the widget's cached paint state.
+	auto* source = track_drag->track;
+	track_drag->source_selected = selection->tracks.contains (source) || source->route ()->is_selected ();
+	track_drag->members.clear ();
+	auto eligible = [] (std::shared_ptr<Route> const& r) {
+		return r && !r->is_singleton () && !r->is_auditioner () && !r->is_foldbackbus () && !r->km_is_folder ();
+	};
+	if (!eligible (source->route ())) { return; }
+	for (auto* tv : track_views) {
+		auto* row = dynamic_cast<RouteTimeAxisView*> (tv);
+		if (!row || !row->marked_for_display () || !eligible (row->route ())) { continue; }
+		if (row == source || (track_drag->source_selected &&
+		    (selection->tracks.contains (row) || row->route ()->is_selected ()))) {
+			track_drag->members.push_back (row->route ());
+		}
+	}
 }
 
 // Both the event box and GtkLayout have their own GdkWindows. Use
@@ -6011,11 +6019,11 @@ Editor::km_mark_folder (RouteTimeAxisView* target)
 	if (previous) {
 		for (auto* tv : track_views) {
 			auto* row = dynamic_cast<RouteTimeAxisView*> (tv);
-			if (row && row->route () == previous) { row->km_show_folder_drop (false); break; }
+			if (row && row->route () == previous) { row->km_show_folder_drop (0); break; }
 		}
 	}
 	track_drag->folder_target = next;
-	if (target) { target->km_show_folder_drop (true); }
+	if (target) { target->km_show_folder_drop (track_drag->members.size ()); }
 }
 
 void
@@ -6033,8 +6041,24 @@ Editor::mid_track_drag (GdkEventMotion* ev, Gtk::Widget& w)
 			return;
 		}
 
-		if (!track_drag->track->selected()) {
-			set_selected_track (*track_drag->track, SelectionSet, false);
+		if (!track_drag->source_selected) {
+			// Command/Shift can add the last header and start dragging it
+			// in one gesture. A plain drag on an unselected row stays single.
+			auto const op = ArdourKeyboard::selection_type (ev->state);
+			set_selected_track (*track_drag->track, op, true);
+			if (op != SelectionSet) {
+				km_capture_folder_drag ();
+			}
+		}
+
+		// A regular reorder still runs live. Only a folder drop rolls back
+		// the incidental swaps that happened while crossing other headers.
+		if (!track_drag->members.empty ()) {
+			StripableList strips;
+			_session->get_stripables (strips);
+			for (auto const& strip : strips) {
+				track_drag->original_order.emplace (strip->id (), strip->presentation_info ().order ());
+			}
 		}
 
 		if (!track_drag->have_predrag_cursor) {
@@ -6078,6 +6102,96 @@ Editor::mid_track_drag (GdkEventMotion* ev, Gtk::Widget& w)
 	track_drag->previous = yo;
 }
 
+namespace {
+
+// Folder moves belong to the open session's route history. Resolve stable
+// IDs for replay because Delete and Undo may recreate a route object.
+class KMFolderDropCommand final : public PBD::Command
+{
+	struct Member {
+		PBD::ID id;
+		std::string old_parent;
+		size_t original_rank;
+	};
+	ARDOUR::Session& session;
+	PBD::ID folder_id;
+	bool collapsed;
+	std::vector<Member> members;
+	bool changed;
+
+public:
+	KMFolderDropCommand (ARDOUR::Session& s, std::shared_ptr<Route> const& folder,
+	                     std::vector<std::weak_ptr<Route>> const& rows)
+		: session (s), folder_id (folder->id ()), collapsed (folder->km_folder_collapsed ()), changed (collapsed)
+	{
+		std::vector<PresentationInfo::order_t> slots;
+		for (auto const& weak : rows) {
+			auto r = weak.lock ();
+			if (!r || s.route_by_id (r->id ()) != r) { members.clear (); return; }
+			members.push_back ({ r->id (), r->km_folder_parent_id (), 0 });
+			slots.push_back (r->presentation_info ().order ());
+			changed |= r->km_folder_parent () != folder;
+		}
+		// Folder blocks and pins can put rows in a different order from the
+		// mixer. Permute only the selected slots to retain visible order.
+		auto sorted = slots;
+		std::sort (sorted.begin (), sorted.end ());
+		for (size_t i = 0; i < slots.size (); ++i) {
+			members[i].original_rank = std::lower_bound (sorted.begin (), sorted.end (), slots[i]) - sorted.begin ();
+			changed |= slots[i] != sorted[i];
+		}
+	}
+
+	~KMFolderDropCommand () override { drop_references (); }
+	XMLNode& get_state () const override { return *new XMLNode (X_("KMRouteHistorySessionOnly")); }
+	bool empty () const override { return !changed; }
+	void undo () override { if (!apply (false)) { warning << _("Could not undo folder move.") << endmsg; } }
+	void operator() () override { if (!apply (true)) { warning << _("Could not redo folder move.") << endmsg; } }
+
+	bool apply (bool forward)
+	{
+		if (members.empty () || session.actively_recording () || session.deletion_in_progress ()) { return false; }
+		auto folder = session.route_by_id (folder_id);
+		if (!folder || !folder->km_is_folder ()) { return false; }
+		std::vector<std::shared_ptr<Route>> routes, previous, target;
+		std::vector<PresentationInfo::order_t> slots;
+		for (auto const& m : members) {
+			auto r = session.route_by_id (m.id);
+			auto parent = forward ? folder : m.old_parent.empty () ? std::shared_ptr<Route> () : session.route_by_id (PBD::ID (m.old_parent));
+			if (!r || r == folder || r->km_is_folder () || (!forward && !m.old_parent.empty () && !parent) ||
+			    (parent && (!parent->km_is_folder () || parent->n_inputs ().n_audio () < r->n_outputs ().n_audio ()))) {
+				return false;
+			}
+			routes.push_back (r);
+			previous.push_back (r->km_folder_parent ());
+			target.push_back (parent);
+			slots.push_back (r->presentation_info ().order ());
+		}
+		// Route handles audio output restoration and feedback detection.
+		// If any member fails, unwind the already-applied changes.
+		for (size_t i = 0; i < routes.size (); ++i) {
+			if (previous[i] != target[i] && !routes[i]->km_set_folder_parent (target[i])) {
+				while (i > 0) {
+					--i;
+					if (previous[i] != target[i] && !routes[i]->km_set_folder_parent (previous[i])) {
+						warning << _("Could not restore folder routing for ") << routes[i]->name () << endmsg;
+					}
+				}
+				return false;
+			}
+		}
+		std::sort (slots.begin (), slots.end ());
+		PresentationInfo::ChangeSuspender cs;
+		for (size_t i = 0; i < routes.size (); ++i) {
+			routes[i]->set_presentation_order (slots[forward ? i : members[i].original_rank]);
+		}
+		folder->km_set_folder_collapsed (!forward && collapsed);
+		return true;
+	}
+};
+
+} // namespace
+
 bool
 Editor::end_track_drag (GdkEventButton* release)
 {
@@ -6098,22 +6212,28 @@ Editor::end_track_drag (GdkEventButton* release)
 	std::unique_ptr<TrackDrag> drag (track_drag);
 	track_drag = nullptr;
 	if (folder) {
-		bool failed = false;
-		bool added = false;
-		for (auto const& weak : drag->members) {
-			if (auto member = weak.lock ()) {
-				if (member->km_set_folder_parent (folder)) { added = true; }
-				else { failed = true; }
+		if (drag->did_reorder) {
+			StripableList strips;
+			_session->get_stripables (strips);
+			auto const& order = drag->original_order;
+			if (strips.size () == order.size () && std::all_of (strips.begin (), strips.end (),
+			    [&order] (std::shared_ptr<Stripable> const& strip) { return order.count (strip->id ()); })) {
+				PresentationInfo::ChangeSuspender cs;
+				for (auto const& strip : strips) {
+					strip->set_presentation_order (order.at (strip->id ()));
+				}
 			}
 		}
-		if (added) {
-			folder->km_set_folder_collapsed (false);
-			queue_redisplay_track_views ();
-		}
-		if (failed) {
-			ArdourMessageDialog msg (_("Some tracks could not be moved into this folder. Check their channel routing."), false, MESSAGE_WARNING, BUTTONS_OK);
+
+		std::unique_ptr<KMFolderDropCommand> change (new KMFolderDropCommand (*_session, folder, drag->members));
+		if (!change->apply (true)) {
+			ArdourMessageDialog msg (_("Could not move the selected tracks into this folder. Check channel counts and feedback routing."), false, MESSAGE_WARNING, BUTTONS_OK);
 			msg.run ();
+		} else if (!change->empty ()) {
+			_session->begin_reversible_command (_("Move tracks to folder"));
+			_session->commit_reversible_command (change.release ());
 		}
+		queue_redisplay_track_views ();
 	}
 
 	DEBUG_TRACE (DEBUG::TrackDrag, string_compose ("ending track drag with %1\n", drag.get ()));

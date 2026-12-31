@@ -2767,11 +2767,14 @@ TrimDrag::start_grab (GdkEvent* event, Gdk::Cursor*)
 	timepos_t const region_end    = _primary->region ()->end_position ();
 	timecnt_t const region_length = _primary->region ()->length ();
 
-	timepos_t const pf = adjusted_current_time (event);
+	/* Decide the side before grid snapping. Only the name strip and
+	 * other non-edge trim gestures need a midpoint test. */
+	bool const left = _item && _item->get_data ("trim-handle")
+		? _item->get_data ("isleft") != nullptr
+		: adjusted_current_time (event, false) < region_start + region_length.scale (ratio_t (1, 2));
 	setup_snap_delta (region_start);
 
-	/* These will get overridden for a point trim.*/
-	if (pf < (region_start + region_length.scale (ratio_t (1, 2)))) {
+	if (left) {
 		/* closer to front */
 		_operation = StartTrim;
 		if (Keyboard::modifier_state_equals (event->button.state, ArdourKeyboard::trim_anchored_modifier ())) {

@@ -579,7 +579,7 @@ Route::process_output_buffers (BufferSet& bufs,
 		 * repeat.
 		 */
 
-		if (proc->active ()) {
+		if (proc->active_for_latency ()) {
 			if (speed < 0) {
 				latency -= proc->effective_latency ();
 			} else {
@@ -5127,7 +5127,7 @@ Route::update_signal_latency (bool apply_to_delayline, bool* delayline_update_ne
 			}
 		}
 		(*i)->set_output_latency (l_out);
-		if ((*i)->active ()) { // XXX
+		if ((*i)->active_for_latency ()) {
 			l_out += (*i)->effective_latency ();
 		}
 	}
@@ -5173,7 +5173,7 @@ Route::update_signal_latency (bool apply_to_delayline, bool* delayline_update_ne
 
 		proc->set_input_latency (l_in);
 		proc->set_capture_offset (in_latency);
-		if (proc->active ()) {
+		if (proc->active_for_latency ()) {
 			l_in += proc->effective_latency ();
 		}
 	}
@@ -5911,7 +5911,7 @@ Route::set_private_port_latencies (bool playback) const
 	*/
 
 	for (auto & proc : _processors) {
-		if (proc->active ()) {
+		if (proc->active_for_latency ()) {
 			own_latency += proc->effective_latency ();
 		}
 	}

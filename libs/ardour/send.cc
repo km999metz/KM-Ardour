@@ -164,8 +164,8 @@ Send::deactivate ()
 samplecnt_t
 Send::signal_latency () const
 {
-	if (!_pending_active && !_active) {
-		 return 0;
+	if (!active_for_latency () && !_active) {
+		return 0;
 	}
 	if (_delay_out > _delay_in) {
 		return _delay_out - _delay_in;

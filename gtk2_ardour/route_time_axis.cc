@@ -197,7 +197,8 @@ RouteTimeAxisView::RouteTimeAxisView (PublicEditor& ed, Session* sess, ArdourCan
 			return false;
 		}
 		MixerStrip* strip = _editor.get_current_mixer_strip ();
-		if ((!km_folder_drop && (!strip || strip->km_editor_target_route () != _route)) || !controls_ebox.get_window ()) {
+		bool const mixer_target = strip && strip->km_editor_target_route () == _route;
+		if ((!km_folder_drop && !selected () && !mixer_target) || !controls_ebox.get_window ()) {
 			return false;
 		}
 		int x, y;
@@ -216,6 +217,9 @@ RouteTimeAxisView::RouteTimeAxisView (PublicEditor& ed, Session* sess, ArdourCan
 			cr->set_source_rgba (.15, .72, 1, .22);
 			cr->paint ();
 			cr->set_source_rgb (.25, .8, 1);
+		} else if (selected ()) {
+			// Mark every selected header, not just the current mixer strip.
+			cr->set_source_rgb (1., .77, .32);
 		} else {
 			cr->set_source_rgb (1, 1, 1);
 		}
@@ -552,6 +556,9 @@ void
 RouteTimeAxisView::label_view ()
 {
 	string x = _route->name ();
+	if (km_folder_drop > 1) {
+		x = string_compose (_("%1 tracks → %2"), km_folder_drop, x);
+	}
 	if (_route->km_folder_parent ()) {
 		x = "    " + x;
 	}
@@ -1413,6 +1420,7 @@ RouteTimeAxisView::set_selected (bool yn)
 {
 	StripableTimeAxisView::set_selected (yn);
 	update_track_header_color ();
+	controls_ebox.queue_draw ();
 }
 
 void
@@ -3073,11 +3081,12 @@ RouteTimeAxisView::km_move_selection_to_folder (std::shared_ptr<Route> folder)
 }
 
 void
-RouteTimeAxisView::km_show_folder_drop (bool hover)
+RouteTimeAxisView::km_show_folder_drop (size_t count)
 {
-	if (km_folder_drop == hover) { return; }
-	km_folder_drop = hover;
-	if (hover) {
+	if (km_folder_drop == count) { return; }
+	km_folder_drop = count;
+	label_view ();
+	if (count) {
 		km_folder_button.set_fixed_colors (0x128cccff, 0x128cccff);
 	} else {
 		km_folder_button.reset_fixed_colors ();

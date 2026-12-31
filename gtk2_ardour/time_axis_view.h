@@ -321,7 +321,9 @@ private:
 	Gtk::VBox*            control_parent;
 	int                  _order;
 	uint32_t             _effective_height;
+	Gtk::DrawingArea     _height_grip;
 	double               _resize_drag_start;
+	bool                 _resizing;
 	bool                 _did_resize;
 	GdkCursor*           _preresize_cursor;
 	bool                 _have_preresize_cursor;
@@ -334,7 +336,8 @@ private:
 	SelectionRect* get_selection_rect(uint32_t id);
 
 	void compute_heights ();
-	bool maybe_set_cursor (int y);
+	bool height_grip_event (GdkEvent*);
+	bool maybe_set_cursor (double root_y);
 	void popup_display_menu (int button, guint32 when);
 
 

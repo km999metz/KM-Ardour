@@ -1470,6 +1470,23 @@ Editor::locate_canvas_click (GdkEventButton* event)
 bool
 Editor::button_press_handler (ArdourCanvas::Item* item, GdkEvent* event, ItemType item_type)
 {
+	/* A plain waveform press can bubble to the region even inside a trim
+	 * handle. Resolve it before selection, click-to-locate or move handling.
+	 * Fade handles, markers and other dedicated controls keep their actions. */
+	if (item_type == RegionItem && clicked_regionview && event->type == GDK_BUTTON_PRESS &&
+	    event->button.button == 1 && current_mouse_mode () == MouseObject &&
+	    !internal_editing () && !_drags->active () && clicked_regionview->sensitive ()) {
+		if (auto* edge = clicked_regionview->trim_handle_at (event->button.x, event->button.y)) {
+			item = edge;
+			item_type = edge->get_data ("isleft") ? LeftFrameHandle : RightFrameHandle;
+		}
+	}
+
+	/* Cover clicks arriving before a motion event in the upper half. */
+	if ((item_type == LeftFrameHandle || item_type == RightFrameHandle) && get_smart_mode ()) {
+		_join_object_range_state = JOIN_OBJECT_RANGE_OBJECT;
+	}
+
 	bool const surface = item_type == StreamItem || item_type == DropZoneItem || item_type == SelectionItem ||
 	        (item_type == RegionItem && !dynamic_cast<AutomationRegionView*> (clicked_regionview));
 	begin_canvas_click (&event->button, surface);
@@ -1936,11 +1953,11 @@ Editor::motion_handler (ArdourCanvas::Item* item, GdkEvent* event, bool from_aut
 		return true;
 	}
 
-	/* The fade handles use object drags even in the range half of Smart
-	 * mode. Preserve the cursor selected on entry and consume this motion
-	 * so the parent region cannot turn it back into a range cursor. */
-	bool const fade_handle = item && item->get_data ("fade-handle");
-	if (fade_handle && get_smart_mode ()) {
+	/* Keep the cursor and the click consistent over the full trim strip
+	 * and the corner grips, including the range half of Smart mode. */
+	bool const region_handle = item && (item->get_data ("fade-handle") ||
+	                                   (mouse_mode == MouseObject && item->get_data ("trim-handle")));
+	if (region_handle && get_smart_mode ()) {
 		_join_object_range_state = JOIN_OBJECT_RANGE_OBJECT;
 	} else {
 		update_join_object_range_location (event->motion.y);
@@ -1949,7 +1966,7 @@ Editor::motion_handler (ArdourCanvas::Item* item, GdkEvent* event, bool from_aut
 	if (_drags->active ()) {
 		_region_peak_cursor->hide ();
 		//drags change the snapped_cursor location, because we are snapping the thing being dragged, not the actual mouse cursor
-		return _drags->motion_handler (event, from_autoscroll) || fade_handle;
+		return _drags->motion_handler (event, from_autoscroll) || region_handle;
 	} else {
 
 		bool ignored;
@@ -1993,7 +2010,7 @@ Editor::motion_handler (ArdourCanvas::Item* item, GdkEvent* event, bool from_aut
 		}
 	}
 
-	return fade_handle;
+	return region_handle;
 }
 
 bool

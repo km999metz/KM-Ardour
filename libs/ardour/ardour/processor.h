@@ -74,6 +74,8 @@ class LIBARDOUR_API Processor : public SessionObject, public Automatable, public
 	virtual void set_display_to_user (bool);
 
 	bool active () const { return _pending_active; } ///< ardour hard bypass
+	/** Does this processor still delay the through signal? */
+	virtual bool active_for_latency () const { return active (); }
 	virtual bool enabled () const { return _pending_active; } ///< processor enabled/bypass
 	virtual bool bypassable () const { return true; } ///< enable is not automated or locked
 

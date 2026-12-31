@@ -1645,13 +1645,13 @@ AudioRegionView::create_one_wave (uint32_t which, bool direct)
 			update_coverage_frame (layer_display);
 		}
 
-		/* ensure trim handles stay on top when waveviews are added after init */
 		if (!direct) {
 			raise_mute_diagonal ();
-			if (frame_handle_start) frame_handle_start->raise_to_top();
-			if (frame_handle_end) frame_handle_end->raise_to_top();
-			raise_clip_indicators ();
 		}
+		/* A cached waveform can also be created during redisplay. */
+		if (frame_handle_start) frame_handle_start->raise_to_top ();
+		if (frame_handle_end) frame_handle_end->raise_to_top ();
+		raise_clip_indicators ();
 	}
 
 	/* channel wave created, don't hook into peaks ready anymore */
@@ -1780,6 +1780,9 @@ AudioRegionView::entered ()
 	hovered = true;
 
 	if ((trackview.editor().current_mouse_mode() == Editing::MouseObject)) {
+		/* Keep ordinary trims over the waveform but below the corner grips. */
+		if (frame_handle_start) frame_handle_start->raise_to_top ();
+		if (frame_handle_end) frame_handle_end->raise_to_top ();
 		if (start_xfade_rect) {
 			start_xfade_rect->set_outline (true);
 		}

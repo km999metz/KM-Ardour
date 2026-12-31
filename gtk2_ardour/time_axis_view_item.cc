@@ -63,7 +63,7 @@ using namespace Gtkmm2ext;
 Pango::FontDescription TimeAxisViewItem::NAME_FONT;
 const double TimeAxisViewItem::NAME_X_OFFSET = 15.0;
 const double TimeAxisViewItem::GRAB_HANDLE_TOP = 0.0;
-const double TimeAxisViewItem::GRAB_HANDLE_WIDTH = 10.0;
+const double TimeAxisViewItem::GRAB_HANDLE_WIDTH = 24.0;
 
 int    TimeAxisViewItem::NAME_HEIGHT;
 double TimeAxisViewItem::NAME_Y_OFFSET;
@@ -743,23 +743,12 @@ TimeAxisViewItem::set_frame_gradient ()
 void
 TimeAxisViewItem::set_trim_handle_colors()
 {
-#if 1
-	/* Leave them transparent for now */
 	if (frame_handle_start) {
-		frame_handle_start->set_fill_color (0x00000000);
-		frame_handle_end->set_fill_color (0x00000000);
+		/* Fill is enabled only while pointing at this edge in Grab mode. */
+		uint32_t const tint = UINT_RGBA_CHANGE_A (UIConfiguration::instance ().color ("selected time axis frame"), 0x60);
+		frame_handle_start->set_fill_color (tint);
+		frame_handle_end->set_fill_color (tint);
 	}
-#else
-	if (frame_handle_start) {
-		if (position_locked) {
-			frame_handle_start->set_fill_color (UIConfiguration::instance().get_TrimHandleLocked());
-			frame_handle_end->set_fill_color (UIConfiguration::instance().get_TrimHandleLocked());
-		} else {
-			frame_handle_start->set_fill_color (UIConfiguration::instance().get_TrimHandle());
-			frame_handle_end->set_fill_color (UIConfiguration::instance().get_TrimHandle());
-		}
-	}
-#endif
 }
 
 bool
@@ -771,7 +760,7 @@ TimeAxisViewItem::frame_handle_crossing (GdkEvent* ev, ArdourCanvas::Rectangle* 
 		item->set_fill (false);
 		break;
 	case GDK_ENTER_NOTIFY:
-		if (trackview.editor().effective_mouse_mode() == Editing::MouseObject) {
+		if (trackview.editor().current_mouse_mode() == Editing::MouseObject) {
 			/* Never set this to be visible in other modes.  Note, however,
 			   that we do need to undo visibility (LEAVE_NOTIFY case above) no
 			   matter what the mode is. */
@@ -840,24 +829,17 @@ TimeAxisViewItem::reset_width_dependent_items (double pixel_width)
 		}
 
 		if (frame_handle_start) {
-			if (pixel_width < (3 * TimeAxisViewItem::GRAB_HANDLE_WIDTH)) {
-				/*
-				 * there's less than GRAB_HANDLE_WIDTH of the region between
-				 * the right-hand end of frame_handle_start and the left-hand
-				 * end of frame_handle_end, so disable the handles
-				 */
-
-				frame_handle_start->hide();
-				frame_handle_end->hide();
-			} else {
-				frame_handle_start->show();
-				frame_handle_end->set_x0 (pixel_width - (TimeAxisViewItem::GRAB_HANDLE_WIDTH));
-				frame_handle_end->set_x1 (pixel_width);
-				frame_handle_end->show();
-
-				frame_handle_start->raise_to_top ();
-				frame_handle_end->raise_to_top ();
-			}
+			/* Keep the middle free for moving, even on short clips. Update
+			 * both edges on zoom rather than dropping the handles entirely. */
+			double const scale = std::max (1., static_cast<double> (UIConfiguration::instance ().get_ui_scale ()));
+			double const width = std::min (pixel_width / 3., ceil (GRAB_HANDLE_WIDTH * scale));
+			frame_handle_start->set_x1 (width);
+			frame_handle_end->set_x0 (pixel_width - width);
+			frame_handle_end->set_x1 (pixel_width);
+			frame_handle_start->show ();
+			frame_handle_end->show ();
+			frame_handle_start->raise_to_top ();
+			frame_handle_end->raise_to_top ();
 		}
 	}
 }

@@ -1224,6 +1224,7 @@ private:
 	bool end_track_drag (GdkEventButton* release = nullptr) override;
 	RouteTimeAxisView* km_folder_at (double, double);
 	void km_mark_folder (RouteTimeAxisView*);
+	void km_capture_folder_drag ();
 	void maybe_move_tracks ();
 	bool track_dragging() const;
 
@@ -2311,6 +2312,8 @@ private:
 		TimeAxisView*      bump_track;
 		std::weak_ptr<ARDOUR::Route> folder_target;
 		std::vector<std::weak_ptr<ARDOUR::Route>> members;
+		std::map<PBD::ID, uint32_t> original_order;
+		bool source_selected = false;
 		double             start;
 		double             current;
 		double             previous;

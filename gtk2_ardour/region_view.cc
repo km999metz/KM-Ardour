@@ -249,6 +249,7 @@ RegionView::init (bool wfd)
 
 	if (frame_handle_start) {
 		frame_handle_start->set_data ("regionview", this);
+		frame_handle_start->set_data ("trim-handle", this);
 		frame_handle_start->set_data ("isleft", (void*) 1);
 		frame_handle_start->Event.connect (sigc::bind (sigc::mem_fun (PublicEditor::instance(), &PublicEditor::canvas_frame_handle_event), frame_handle_start, this));
 		frame_handle_start->raise_to_top();
@@ -256,6 +257,7 @@ RegionView::init (bool wfd)
 
 	if (frame_handle_end) {
 		frame_handle_end->set_data ("regionview", this);
+		frame_handle_end->set_data ("trim-handle", this);
 		frame_handle_end->set_data ("isleft", (void*) 0);
 		frame_handle_end->Event.connect (sigc::bind (sigc::mem_fun (PublicEditor::instance(), &PublicEditor::canvas_frame_handle_event), frame_handle_end, this));
 		frame_handle_end->raise_to_top();
@@ -328,6 +330,20 @@ RegionView::~RegionView ()
 	drop_silent_frames ();
 
 	delete _editor;
+}
+
+ArdourCanvas::Item*
+RegionView::trim_handle_at (double canvas_x, double canvas_y) const
+{
+	/* A waveform or crossfade can get picked first. Test the actual
+	 * rectangles in their local coordinates before starting a move. */
+	ArdourCanvas::Duple const point (canvas_x, canvas_y);
+	for (auto* edge : {frame_handle_start, frame_handle_end}) {
+		if (edge && edge->visible () && edge->get ().contains (edge->canvas_to_item (point))) {
+			return edge;
+		}
+	}
+	return nullptr;
 }
 
 bool

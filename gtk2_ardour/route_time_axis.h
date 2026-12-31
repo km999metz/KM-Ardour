@@ -84,7 +84,7 @@ public:
 	bool marked_for_display () const;
 	bool set_marked_for_display (bool);
 	Gtk::Widget& km_header_widget () { return controls_ebox; }
-	void km_show_folder_drop (bool);
+	void km_show_folder_drop (size_t);
 
 	std::shared_ptr<ARDOUR::Stripable> stripable() const { return RouteUI::stripable(); }
 
@@ -265,7 +265,7 @@ protected:
 	ArdourWidgets::ArdourButton fx_bypass_button;
 	Gtk::VBox km_folder_column;
 	ArdourWidgets::ArdourButton km_folder_button;
-	bool km_folder_drop = false;
+	size_t km_folder_drop = 0;
 	void toggle_fx_bypass ();
 	void update_fx_bypass ();
 	ArdourWidgets::ArdourButton number_label;

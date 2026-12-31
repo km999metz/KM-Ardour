@@ -47,6 +47,13 @@ public:
 	int  set_block_size (pframes_t);
 	bool actually_active() const { return _active; }
 
+	/* Aux bypass silences the send, but run() still processes the dry
+	 * signal through _thru_delay. Keep that delay in the route's budget
+	 * even after the gain ramp finishes. Listen and foldback are unchanged. */
+	bool active_for_latency () const override {
+		return role () == Delivery::Aux ? static_cast<bool> (_send_to) : active ();
+	}
+
 	std::shared_ptr<Route> source_route() const { return _send_from; }
 	std::shared_ptr<Route> target_route() const { return _send_to; }
 	const PBD::ID& target_id() const { return _send_to_id; }
