@@ -60,9 +60,10 @@ only the label. Save the song to retain it when reopening.
 
 ## Export one format by default
 
-Every new export dialog restores only the first saved format and its
-filename/folder. Changing the format menu replaces that output without
-adding another. Click **Add another format** to create and select an
+Each new export dialog restores the first saved format and destination
+folder. The filename starts with the current song file's base name.
+Changing the format menu replaces that output without adding another.
+Click **Add another format** to create and select an
 additional output for this export. Explicitly loading a saved multi-format
 preset also remains supported. Duplicate-output protection is unchanged.
 
@@ -1164,15 +1165,21 @@ perceived localization or actual headphone sound pressure.
 
 ## Simplified export filename and track menu
 
-The export dialog uses one editable filename (base name, without extension),
-initially populated from the snapshot or a previously saved custom label.
-The selected format supplies the extension; the existing export engine retains
-necessary disambiguation for multiple ranges, channels and formats. Empty input
-falls back to the snapshot name. Track context menus say Delete instead of
-Remove, with the existing confirmation and deletion action unchanged.
-Manual checks: export a single WAV under a custom name, reopen the dialog,
-check empty input, export multiple ranges and split channels, and verify the
-track deletion confirmation. Native UI behavior has not yet been validated.
+The Filename field starts with the open snapshot's name each time you
+open Export. For example, opening `Passing thru v67.ardour` suggests
+`Passing thru v67`. Selecting WAV adds `.wav` to the output. You can edit
+the name for this export or load a preset with its own names. Clearing
+the field uses the current snapshot name. The export engine still handles
+separate channels, stems and multiple formats.
+
+To check on Mac, export a file under a custom name. Reopen Export and
+verify that the song name returns and the folder stays the same. Switch
+to another snapshot and confirm the new version appears. Type a different
+name, switch formats and check the preview. Verify that a matching file
+still triggers the overwrite warning.
+
+Track context menus say Delete instead of Remove. The confirmation and
+deletion action are unchanged.
 
 ## Optional first-track freezing and scrolling correction
 

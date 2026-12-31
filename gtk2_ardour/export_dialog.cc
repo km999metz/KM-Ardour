@@ -36,6 +36,7 @@
 
 #include "ardour/audioregion.h"
 #include "ardour/export_channel_configuration.h"
+#include "ardour/export_filename.h"
 #include "ardour/export_format_specification.h"
 #include "ardour/export_format_manager.h"
 #include "ardour/export_status.h"
@@ -108,14 +109,19 @@ ExportDialog::set_session (ARDOUR::Session* s)
 
 	profile_manager->load_profile ();
 
-	/* KM: start each export dialog with just the first saved format/filename
-	 * pair. Additional formats are opt-in for this export, not a surprise
-	 * restored from an earlier export. Explicitly loaded presets still work. */
+	/* Start with the first saved format and its destination folder. */
 	while (profile_manager->get_formats ().size () > 1) {
 		profile_manager->remove_format_state (profile_manager->get_formats ().back ());
 	}
 	while (profile_manager->get_filenames ().size () > 1) {
 		profile_manager->remove_filename_state (profile_manager->get_filenames ().back ());
+	}
+
+	/* Let ExportFilenameSelector use the open snapshot's name on entry.
+	 * Only discard the remembered label here so edits and explicit presets
+	 * still work when the notebook is refreshed during this export. */
+	if (!profile_manager->get_filenames ().empty ()) {
+		profile_manager->get_filenames ().front ()->filename->include_label = false;
 	}
 	sync_with_manager ();
 
