@@ -386,7 +386,7 @@ or reopen a session. Faders, sends and other controls are unchanged.
 ## Clip context menu
 
 Right-click an audio clip to see the track name, **Plugins**, **Mute**,
-**Color** and **Combine** in that order. The track name opens the existing region
+**Lock**, **Color** and **Combine** in that order. The track name opens the existing region
 submenu. **Plugins** opens **Region Properties** for the clicked audio
 clip, including when several clips are selected. Double-click empty
 space in **Region Effects** to add an effect. **Mute** and **Color**
@@ -407,6 +407,8 @@ Both indicators pass clicks through to the existing clip controls.
 
 On Mac, open the menu over split clips and clips on different tracks.
 Check the first row follows the track name and its submenu still opens.
+**Lock** uses the same toggle as **Region > Position > Lock**. Check that
+both menus agree, then unlock a clip and try moving and trimming it.
 Check the Mute checkmark, color picker, Undo and multi-selection. Try
 Combine with a single clip, two on one track, and one on each of two tracks.
 Verify Plugins targets the clicked clip and that repeated clicks do
