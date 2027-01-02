@@ -1929,6 +1929,9 @@ Editor::add_region_context_items (Menu_Helpers::MenuList& edit_items, std::share
 
 	// Use the same actions as the Region menu for selection, checkmark and undo.
 	edit_items.push_back (*manage (_region_actions->get_action ("toggle-region-mute")->create_menu_item ()));
+	MenuItem* lock_item = manage (_region_actions->get_action ("toggle-region-lock")->create_menu_item ());
+	lock_item->set_label (_("Lock"));
+	edit_items.push_back (*lock_item);
 	MenuItem* color_item = manage (_region_actions->get_action ("choose-region-color")->create_menu_item ());
 	color_item->set_label (_("Color"));
 	edit_items.push_back (*color_item);
